@@ -138,13 +138,16 @@ pub struct PowerbankSettings {
     pub screen_off: bool,
     /// Space out Barwatch's own menu bar updates to cut the app's share of the heat.
     pub slow_updates: bool,
+    /// Switch macOS Low Power Mode on while the mode runs (needs the power helper; it reduces
+    /// background activity system-wide). Turned off again when the mode stops.
+    pub low_power: bool,
     /// Notification when the mode starts or stops.
     pub notify: bool,
 }
 
 impl Default for PowerbankSettings {
     fn default() -> Self {
-        Self { min_battery: 15, screen_off: true, slow_updates: true, notify: true }
+        Self { min_battery: 15, screen_off: true, slow_updates: true, low_power: true, notify: true }
     }
 }
 

@@ -67,6 +67,16 @@ struct MenuParts {
     lid_shown: Mutex<(String, bool, bool, bool)>,
 }
 
+/// What power bank mode changed, so it can be put back when the mode stops.
+#[derive(Clone, Copy)]
+struct PowerbankPrev {
+    display: bool,
+    lid: bool,
+    low_battery: u32,
+    /// Low Power Mode as the system reported it before the mode touched it (`None` = unknown).
+    low_power: Option<bool>,
+}
+
 pub struct AppState {
     /// Behind an `Arc` so the once-per-tick read is a pointer copy, not a deep clone.
     pub cfg: Mutex<Arc<Settings>>,
@@ -97,8 +107,8 @@ pub struct AppState {
     awake_rt: Mutex<AwakeRt>,
     /// Power bank mode: keep the Mac awake with the lid shut while it charges a phone in a bag.
     powerbank: AtomicBool,
-    /// Awake settings the mode changed (display, lid, low_battery), restored when it stops.
-    powerbank_prev: Mutex<Option<(bool, bool, u32)>>,
+    /// Settings the mode changed, restored when it stops.
+    powerbank_prev: Mutex<Option<PowerbankPrev>>,
     lid: Mutex<LidRt>,
     /// Last sleep state sent to the power helper, and when (`None`: unknown, send again).
     nosleep: Mutex<Option<(bool, Instant)>>,
@@ -1010,7 +1020,7 @@ pub fn powerbank_set(app: &AppHandle, on: bool) {
     if on {
         *lock(&st.powerbank_prev) = Some({
             let a = lock(&st.cfg).awake.clone();
-            (a.display, a.lid, a.low_battery)
+            PowerbankPrev { display: a.display, lid: a.lid, low_battery: a.low_battery, low_power: tools::low_power_state() }
         });
         update_cfg(&st, |c| {
             c.awake.display = !opts.screen_off;
@@ -1019,6 +1029,9 @@ pub fn powerbank_set(app: &AppHandle, on: bool) {
         });
         st.powerbank.store(true, Relaxed);
         awake_start(app, None, false); // open-ended session that survives the lid
+        if opts.low_power {
+            let _ = tools::set_low_power(true); // slower clocks, less background work, less heat
+        }
         if opts.screen_off {
             let _ = tools::power_now("display");
         }
@@ -1042,12 +1055,16 @@ pub fn powerbank_set(app: &AppHandle, on: bool) {
             rt.by_trigger = false;
             rt.end = None;
         }
-        if let Some((display, lid, low_battery)) = lock(&st.powerbank_prev).take() {
+        if let Some(prev) = lock(&st.powerbank_prev).take() {
             update_cfg(&st, |c| {
-                c.awake.display = display;
-                c.awake.lid = lid;
-                c.awake.low_battery = low_battery;
+                c.awake.display = prev.display;
+                c.awake.lid = prev.lid;
+                c.awake.low_battery = prev.low_battery;
             });
+            // Put Low Power Mode back the way we found it (only when the mode turned it on).
+            if opts.low_power {
+                let _ = tools::set_low_power(prev.low_power.unwrap_or(false));
+            }
         }
         st.powerbank.store(false, Relaxed);
         sync_nosleep(app);
@@ -1252,19 +1269,27 @@ fn spawn_sampler(app: AppHandle) {
                     let a2 = a.clone();
                     let _ = a.run_on_main_thread(move || bar::mark_paused(&mut lock(&a2.state::<AppState>().bar)));
                 } else {
-                    let has = |m: &str| cfg.bar.iter().any(|b| b == m);
+                    // In power bank mode, read as little as possible: the battery (the safety
+                    // floor still has to be watched) and nothing of the heavy detail.
+                    let quiet = powerbank_on(&st);
+                    let has = |m: &str| !quiet && cfg.bar.iter().any(|b| b == m);
                     let aw = &cfg.awake;
                     let want = stats::Want {
                         gpu: has("gpu"),
-                        battery: has("batt") || aw.low_battery > 0 || aw.on_power || aw.battery_above > 0 || cfg.battery_interval_s > 0,
+                        battery: quiet
+                            || has("batt")
+                            || aw.low_battery > 0
+                            || aw.on_power
+                            || aw.battery_above > 0
+                            || cfg.battery_interval_s > 0,
                         // The "running hot" alert too: without it the alert never saw a temperature.
-                        temps: has("temp") || aw.max_temp_c > 0 || cfg.alerts.enabled && cfg.alerts.temp_c > 0,
+                        temps: !quiet && (has("temp") || aw.max_temp_c > 0 || cfg.alerts.enabled && cfg.alerts.temp_c > 0),
                         // The Wi-Fi module itself, or the network trigger (which needs the name).
-                        wifi: has("wifi") || !aw.wifi.is_empty(),
-                        detail: ui,
-                        net_apps: cfg.net_apps,
-                        sensors: has("power") || has("fan"),
-                        disk: has("disk") || cfg.alerts.enabled && cfg.alerts.disk_free_pct > 0,
+                        wifi: !quiet && (has("wifi") || !aw.wifi.is_empty()),
+                        detail: ui && !quiet,
+                        net_apps: cfg.net_apps && !quiet,
+                        sensors: !quiet && (has("power") || has("fan")),
+                        disk: !quiet && (has("disk") || cfg.alerts.enabled && cfg.alerts.disk_free_pct > 0),
                     };
                     // Drains whatever the system frameworks autorelease on this run-loop-less thread.
                     let snap = objc2::rc::autoreleasepool(|_| sampler.tick(&want));
@@ -2051,6 +2076,9 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
             "off" | "false" => powerbank_set(app, false),
             _ => powerbank_set(app, true),
         },
+        "helper" => {
+            blocking(tools::helper_install).await??;
+        }
         "timer" => match arg.parse::<u64>() {
             Ok(min) if (1..=1440).contains(&min) => timer_start(app, min * 60),
             _ => timer_stop(&st),
@@ -2443,6 +2471,12 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         "powerbank_set" => {
             powerbank_set(app, bool_arg(&args, "on")?);
             to_json(powerbank_on(&st))
+        }
+        // (Re)install the root power helper; asks for the password once. Used to pick up a helper
+        // that gained commands, such as `lowpowermode`, after an update.
+        "helper_install" => {
+            blocking(tools::helper_install).await??;
+            to_json("the power helper was installed or updated")
         }
         "timer_start" => {
             let secs = args

@@ -60,6 +60,8 @@ Usage: topframe [COMMAND]
   awake [on|off|min]  keep the Mac awake, for <min> minutes or until stopped
   powerbank [on|off]  power bank mode: charge a phone from the Mac in a bag — stays awake
                       with the lid closed, screen off, stops before the battery is drained
+  helper install      (re)install the root power helper (one password); needed to pick up
+                      Low Power Mode support after an update
   timer <minutes>     start a timer; `timer stop` cancels it
   lid [on|off|min]    arm the lid action (power off on lid close), for <min> minutes,
                       or: lid skip | cancel | status | preview | report | test [seconds]
@@ -79,7 +81,7 @@ Also: topframe://toggle, topframe://reveal-all, topframe://timer?minutes=25,
       topframe://move?icon=Tailscale&to=hidden ...
 ";
 
-const COMMANDS: [&str; 23] = [
+const COMMANDS: [&str; 24] = [
     "toggle",
     "hide",
     "reveal",
@@ -93,6 +95,7 @@ const COMMANDS: [&str; 23] = [
     "resume",
     "awake",
     "powerbank",
+    "helper",
     "timer",
     "lid",
     "charge",

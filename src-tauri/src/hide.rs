@@ -22,11 +22,11 @@ pub const SYSTEM_UI_SERVER: &str = "com.apple.systemuiserver";
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
-    /// Only the Visible section.
+    /// Only the Visible section; the assertion is held.
     Hidden,
-    /// Visible + Hidden sections (everything except Always Hidden).
+    /// Everything visible; the assertion is released so macOS can place new items.
     Revealed,
-    /// Everything; nothing is held back.
+    /// Hiding is off entirely; nothing is held back.
     All,
 }
 
@@ -86,8 +86,8 @@ pub fn parse_major(version: &str) -> u32 {
 }
 
 /// (allowed system items, allowed bundle ids) for `mode`. Our own bundle id is always included.
-/// `running` are the bundle ids of apps running right now: a reveal allows all of them except the
-/// Always Hidden section.
+/// `running` is only consulted for `Revealed`; the app passes an empty slice because a reveal now
+/// releases the assertion instead of holding a permissive one.
 pub fn allowlist(cfg: &HideSettings, own: &str, mode: Mode, running: &[String]) -> (Vec<i32>, Vec<String>) {
     let mut ids = vec![own.to_string()];
     let mut add = |id: &String| {
@@ -104,12 +104,19 @@ pub fn allowlist(cfg: &HideSettings, own: &str, mode: Mode, running: &[String]) 
 
 /// Switches the menu bar to `mode`. Main thread only.
 pub fn apply(cfg: &HideSettings, mode: Mode) -> Result<(), String> {
-    if mode == Mode::All || !cfg.enabled {
+    // Any live assertion keeps macOS from *placing* status items created while it is held,
+    // even when the allowlist contains every app. Items born that way are parked off-screen
+    // and a later reveal cannot bring them back: they were never on the bar. Revealed must
+    // therefore release the assertion instead of holding a permissive one. "Always hidden"
+    // only applies while icons are hidden.
+    if mode != Mode::Hidden || !cfg.enabled {
         deactivate();
+        if mode != Mode::All {
+            set_mode(mode);
+        }
         return Ok(());
     }
-    let running: Vec<String> = if mode == Mode::Revealed { running_apps(false).into_iter().map(|a| a.id).collect() } else { vec![] };
-    let (items, ids) = allowlist(cfg, OWN_ID, mode, &running);
+    let (items, ids) = allowlist(cfg, OWN_ID, mode, &[]);
     activate(&items, &ids)?;
     set_mode(mode);
     Ok(())

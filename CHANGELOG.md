@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Reveal brings icons back, and apps that launch while icons are hidden no longer lose theirs for
+  good.** macOS only places a status item while no assessment assertion is held: an item created
+  while hiding is on is parked off-screen, and a later reveal has nothing to restore (the cause of
+  the ProtonVPN icon that never returned). Revealed now releases the assertion instead of holding a
+  permissive one. As a consequence, "Always hidden" items are also shown on reveal: the API cannot
+  hold a permissive assertion without blocking items created afterwards.
+- **The dashboard no longer closes when you pick an app to reveal.** It closed unconditionally, so a
+  failed reveal looked like Top Frame had quit. It now stays open and reports what happened.
+
 ## 0.12.0
 
 - **Battery cycle care is built in.** The Battery card shows the pack's exact cycle count against

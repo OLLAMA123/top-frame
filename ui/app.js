@@ -843,7 +843,8 @@
     const hRow = el("div", "pill");
     const hideMode = async (mode) => { const r = await call("hide_mode", { mode }); if (!ok(r)) toast(errText(r)); };
     hRow.append(btn("Hide", () => hideMode("hidden")), btn("Reveal", () => hideMode("revealed")), btn("Reveal all", () => hideMode("all")));
-    // Find a menu bar app (⌥⌘K): type, then Return or a click reveals its icon and closes the dashboard.
+    // Find a menu bar app (⌥⌘K): type, then Return or a click reveals its icon. The window stays
+    // open: closing it unconditionally made a failed reveal look like Top Frame had quit.
     const hFind = el("input"), hList = el("div", "list applist");
     hFind.type = "search"; hFind.placeholder = "Find a menu bar app  ⌥⌘K"; hFind.className = "find";
     let appsCache = null, hideCfg = null;
@@ -854,7 +855,11 @@
       hList.replaceChildren(...rows.map((a) => {
         const sec = hideCfg ? SECTION_OF(hideCfg, a.id) : "hidden", r = el("button", "li approw");
         r.append(appIcon(a), el("span", "grow", a.name), el("span", "tag " + sec, SECTION_NAME[sec]));
-        r.addEventListener("click", async () => { await call("hide_mode", { mode: sec === "always" ? "all" : "revealed" }); closeWindow(); });
+        r.addEventListener("click", async () => {
+          const res = await call("hide_mode", { mode: sec === "always" ? "all" : "revealed" });
+          if (!ok(res)) { toast(errText(res)); return; }
+          toast(`${a.name} revealed — check the menu bar`);
+        });
         return r;
       }), ...(rows.length ? [] : [el("div", "sub", "No running app matches.")]));
     };
@@ -1162,7 +1167,7 @@
       note("Shortcuts: ⌥⌘, reveal or hide · ⌃⌥⌘, reveal everything · ⌥⌘K find a menu bar app · ⌥⌘. open the dashboard · ⌥⌘A keep awake on or off")));
     if (apps) {
       // Layout editor: drag app chips between the three sections (or use the arrow on a chip, or ← → on a focused chip).
-      const LANES = [["visible", "Visible", "Always shown"], ["hidden", "Hidden", "Back on reveal"], ["always", "Always hidden", "Only on reveal all"]];
+      const LANES = [["visible", "Visible", "Always shown"], ["hidden", "Hidden", "Back on reveal"], ["always", "Always hidden", "Hidden while icons are hidden"]];
       const lanes = el("div", "lanes");
       const draw = () => lanes.replaceChildren(...LANES.map(([id, title, sub], li) => {
         const lane = el("div", "lane"); lane.append(el("div", "lane-h", title), el("small", "", sub));

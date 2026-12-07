@@ -58,6 +58,7 @@ struct MenuParts {
     /// Last label of `awake`, so the countdown only touches the menu when it changes.
     awake_text: Mutex<String>,
     awake_lid: CheckMenuItem<Wry>,
+    powerbank: CheckMenuItem<Wry>,
     lid_menu: Submenu<Wry>,
     lid_armed: CheckMenuItem<Wry>,
     lid_skip: CheckMenuItem<Wry>,
@@ -94,6 +95,10 @@ pub struct AppState {
     timer: Mutex<Option<(Instant, u64)>>,
     awake: Mutex<Option<Child>>,
     awake_rt: Mutex<AwakeRt>,
+    /// Power bank mode: keep the Mac awake with the lid shut while it charges a phone in a bag.
+    powerbank: AtomicBool,
+    /// Awake settings the mode changed (display, lid, low_battery), restored when it stops.
+    powerbank_prev: Mutex<Option<(bool, bool, u32)>>,
     lid: Mutex<LidRt>,
     /// Last sleep state sent to the power helper, and when (`None`: unknown, send again).
     nosleep: Mutex<Option<(bool, Instant)>>,
@@ -274,6 +279,7 @@ fn awake_left(st: &AppState) -> Option<u64> {
 fn sync_awake_menu(st: &AppState) {
     if let Some(m) = st.menu.get() {
         let _ = m.awake.set_checked(awake_on(st));
+        let _ = m.powerbank.set_checked(powerbank_on(st));
     }
 }
 
@@ -300,6 +306,9 @@ fn awake_kill(st: &AppState) {
 /// Sleep must stay off while the lid action is armed (it acts with the lid shut) or while a
 /// keep-awake session you started should survive closing the lid.
 fn want_nosleep(st: &AppState) -> bool {
+    if powerbank_on(st) {
+        return true; // USB must stay powered while the Mac charges a phone in the bag
+    }
     let (awake_lid, agent_lid, idle) = {
         let c = lock(&st.cfg);
         (c.awake.lid, c.awake.agents && c.awake.agent_lid, agent_idle(&c.awake))
@@ -984,6 +993,72 @@ pub fn awake_toggle(app: &AppHandle) {
     awake_set(app, !on);
 }
 
+/// Whether power bank mode is on.
+fn powerbank_on(st: &AppState) -> bool {
+    st.powerbank.load(Relaxed)
+}
+
+/// Power bank mode: carry the sleeping Mac in a bag and charge a phone from it. The mode keeps
+/// the Mac awake with the lid shut (the USB ports stay powered), lets the screen sleep, and stops
+/// itself before the battery is drained. Everything it changed is put back when it stops.
+pub fn powerbank_set(app: &AppHandle, on: bool) {
+    let st = app.state::<AppState>();
+    if on == powerbank_on(&st) {
+        return;
+    }
+    let opts = lock(&st.cfg).powerbank.clone();
+    if on {
+        *lock(&st.powerbank_prev) = Some({
+            let a = lock(&st.cfg).awake.clone();
+            (a.display, a.lid, a.low_battery)
+        });
+        update_cfg(&st, |c| {
+            c.awake.display = !opts.screen_off;
+            c.awake.lid = true;
+            c.awake.low_battery = opts.min_battery;
+        });
+        st.powerbank.store(true, Relaxed);
+        awake_start(app, None, false); // open-ended session that survives the lid
+        if opts.screen_off {
+            let _ = tools::power_now("display");
+        }
+        if opts.notify {
+            let body = if opts.min_battery == 0 {
+                "Keeping the Mac awake for charging. It stays on until you stop it.".to_string()
+            } else {
+                format!("Keeping the Mac awake for charging; it stops at {}% battery.", opts.min_battery)
+            };
+            alerts::notify("Power bank mode", &body);
+        }
+    } else {
+        // End the session without the generic "awake session ended" wording.
+        awake_kill(&st);
+        {
+            let mut rt = lock(&st.awake_rt);
+            if let Some(t) = rt.started.take() {
+                rt.total_secs += t.elapsed().as_secs();
+            }
+            rt.active = false;
+            rt.by_trigger = false;
+            rt.end = None;
+        }
+        if let Some((display, lid, low_battery)) = lock(&st.powerbank_prev).take() {
+            update_cfg(&st, |c| {
+                c.awake.display = display;
+                c.awake.lid = lid;
+                c.awake.low_battery = low_battery;
+            });
+        }
+        st.powerbank.store(false, Relaxed);
+        sync_nosleep(app);
+        if opts.notify {
+            alerts::notify("Power bank mode off", "The Mac sleeps normally again.");
+        }
+    }
+    sync_awake_menu(&st);
+    st.wake();
+}
+
 /// The plain on switch uses the default session length from the settings.
 fn awake_set(app: &AppHandle, on: bool) {
     if on {
@@ -1032,6 +1107,11 @@ fn join_names(v: &[String]) -> String {
 
 /// Once per sampler tick: sessions that ran out, the battery and heat limits and the triggers.
 fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snapshot, timer_on: bool) {
+    // The mode's session ended on its own (the battery floor was reached, or the app was told to
+    // stop): leave the mode too, putting the changed settings back.
+    if powerbank_on(st) && !awake_on(st) {
+        powerbank_set(app, false);
+    }
     let a = &cfg.awake;
     if lock(&st.awake_rt).active && !awake_on(st) {
         let end = lock(&st.awake_rt).end;
@@ -1234,7 +1314,13 @@ fn spawn_sampler(app: AppHandle) {
                     }
                     k => st.trim_in.store(k - 1, Relaxed),
                 }
-                let every = if on_battery { cfg.bar_interval_s.max(cfg.battery_interval_s) } else { cfg.bar_interval_s };
+                let every = {
+                    let mut e = if on_battery { cfg.bar_interval_s.max(cfg.battery_interval_s) } else { cfg.bar_interval_s };
+                    if powerbank_on(&st) && cfg.powerbank.slow_updates {
+                        e = e.max(10); // charge quietly: fewer wakeups, less heat
+                    }
+                    e
+                };
                 let countdown = lock(&st.lid).pending.is_some();
                 thread::park_timeout(Duration::from_secs(if ui || countdown || timer.is_some() { 1 } else { u64::from(every) }));
             }
@@ -1317,6 +1403,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         ],
     )?;
     let awake_lid = CheckMenuItem::with_id(app, "awake_lid", "Keep awake with lid closed", true, cfg.awake.lid, None::<&str>)?;
+    let powerbank = CheckMenuItem::with_id(app, "powerbank", "Power bank mode (charge a phone in a bag)", true, false, None::<&str>)?;
     let lid_armed = CheckMenuItem::with_id(app, "lid_arm", "Armed", true, false, None::<&str>)?;
     let lid_skip = CheckMenuItem::with_id(app, "lid_skip", "Skip next lid close", true, false, None::<&str>)?;
     let lid_cancel = MenuItem::with_id(app, "lid_cancel", "Cancel pending action", false, None::<&str>)?;
@@ -1367,7 +1454,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
     if let Some((h, r)) = &hide_items {
         items.extend([h as &dyn IsMenuItem<Wry>, r]);
     }
-    items.extend([&awake as &dyn IsMenuItem<Wry>, &awake_for, &awake_lid, &lid_menu, &timer, &pause, &s3, &quit]);
+    items.extend([&awake as &dyn IsMenuItem<Wry>, &awake_for, &awake_lid, &powerbank, &lid_menu, &timer, &pause, &s3, &quit]);
     let menu = Menu::with_items(app, &items)?;
     Ok(MenuParts {
         menu,
@@ -1378,6 +1465,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         awake,
         awake_text: Mutex::default(),
         awake_lid,
+        powerbank,
         lid_menu,
         lid_armed,
         lid_skip,
@@ -1431,6 +1519,7 @@ fn on_menu(app: &AppHandle, id: &str) {
         "reveal_all" => hide_reveal_all(app),
         "awake" => awake_toggle(app),
         "awake_lid" => awake_lid_toggle(app),
+        "powerbank" => powerbank_set(app, !powerbank_on(&st)),
         "lid_arm" => {
             if lock(&st.lid).armed {
                 lid_disarm(app, "from the menu");
@@ -1958,6 +2047,10 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
                 _ => awake_set(app, true),
             },
         },
+        "powerbank" => match arg {
+            "off" | "false" => powerbank_set(app, false),
+            _ => powerbank_set(app, true),
+        },
         "timer" => match arg.parse::<u64>() {
             Ok(min) if (1..=1440).contains(&min) => timer_start(app, min * 60),
             _ => timer_stop(&st),
@@ -2057,6 +2150,7 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         "paused": lock(&st.cfg).paused,
         "awake": awake_on(&st),
         "awake_left": awake_left(&st),
+        "powerbank": powerbank_on(&st),
         "lid": lid_view(&st),
         "timer_left": timer_left(&st).map(|t| t.0),
     }))
@@ -2346,6 +2440,10 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             awake_set(app, bool_arg(&args, "on")?);
             to_json(awake_on(&st))
         }
+        "powerbank_set" => {
+            powerbank_set(app, bool_arg(&args, "on")?);
+            to_json(powerbank_on(&st))
+        }
         "timer_start" => {
             let secs = args
                 .get("secs")
@@ -2481,6 +2579,8 @@ pub fn run() {
                 timer: Mutex::new(None),
                 awake: Mutex::new(None),
                 awake_rt: Mutex::new(AwakeRt::default()),
+                powerbank: AtomicBool::new(false),
+                powerbank_prev: Mutex::new(None),
                 lid: Mutex::new(LidRt::default()),
                 nosleep: Mutex::new(None),
                 helper_starting: AtomicBool::new(false),

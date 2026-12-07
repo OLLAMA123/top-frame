@@ -125,6 +125,29 @@ impl AwakeSettings {
     }
 }
 
+/// Power bank mode: carry the sleeping Mac in a bag and charge a phone from it without waking the
+/// display or letting it idle-sleep. The mode keeps the Mac awake with the lid shut (so the USB
+/// ports stay powered) and lets the screen sleep; it stops itself before the battery is drained.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct PowerbankSettings {
+    /// Stop the mode once the battery drops to or below this percent, even if that lets the Mac
+    /// sleep again. 0 = never (charge the phone until the Mac dies).
+    pub min_battery: u32,
+    /// Let the screen sleep while the Mac stays awake (it is dark with the lid shut anyway).
+    pub screen_off: bool,
+    /// Space out Barwatch's own menu bar updates to cut the app's share of the heat.
+    pub slow_updates: bool,
+    /// Notification when the mode starts or stops.
+    pub notify: bool,
+}
+
+impl Default for PowerbankSettings {
+    fn default() -> Self {
+        Self { min_battery: 15, screen_off: true, slow_updates: true, notify: true }
+    }
+}
+
 /// Lid action (merged from Lidkill): what closing the lid does while armed.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
@@ -330,6 +353,7 @@ pub struct Settings {
     /// Count each app's network traffic per day (a cheap `nettop` reading every 5 s while traffic flows, else once a minute).
     pub net_apps: bool,
     pub awake: AwakeSettings,
+    pub powerbank: PowerbankSettings,
     pub lid: LidSettings,
     /// Extra IANA time zones shown in the dashboard, e.g. `Europe/Berlin`.
     pub clocks: Vec<String>,
@@ -365,6 +389,7 @@ impl Default for Settings {
             update_check: true,
             net_apps: true,
             awake: AwakeSettings::default(),
+            powerbank: PowerbankSettings::default(),
             lid: LidSettings::default(),
             clocks: vec![],
             alerts: AlertSettings::default(),

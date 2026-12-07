@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Power bank mode: charge a phone from the Mac sitting in a bag.** One switch keeps the Mac awake
+  with the lid shut (the USB ports stay powered), lets the screen sleep, and spaces out Barwatch's
+  own updates so it adds as little heat as it can. It stops itself once the battery drops to a floor
+  you choose (15% by default, 0 = never) instead of running the Mac flat. Everything it changed is
+  put back when it stops. In the tray menu, the dashboard's Keep awake card, or `barwatch powerbank
+  on|off`.
 ## 0.14.1
 
 - **Barwatch is now Top Frame everywhere**: the repository moves to `github.com/OLLAMA123/top-frame`, the command is `topframe` (`ln -sf "/Applications/Top Frame.app/Contents/MacOS/barwatch" /opt/homebrew/bin/topframe`), links are `topframe://…`, and lid scripts get `TOPFRAME_LID_ACTION` / `TOPFRAME_LID_TEST`.

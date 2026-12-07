@@ -936,7 +936,15 @@
     });
     call("settings_get").then((s) => { if (ok(s)) lidSw.checked = !!s.awake.lid; });
     const aLid = el("div", "row small"); aLid.style.marginTop = "10px"; aLid.append(el("span", "mut", "Also with the lid closed"), lidSw);
-    awake.append(tools.awakeInfo, tools.awakeAgents, aRow, aCustom, aLid);
+    const pbRow = el("div", "pill"); pbRow.style.marginTop = "10px";
+    tools.powerbankBtn = btn("Power bank mode", async () => {
+      const on = !tools.powerbankOn;
+      const r = await call("powerbank_set", { on });
+      toast(ok(r) ? (on ? "Power bank mode: charging in a bag" : "Power bank mode off") : errText(r));
+    });
+    pbRow.append(tools.powerbankBtn);
+    const pbNote = el("div", "sub", "Charge a phone from the Mac in a bag: stays awake with the lid closed, screen off, stops before the battery runs out.");
+    awake.append(tools.awakeInfo, tools.awakeAgents, aRow, aCustom, aLid, pbRow, pbNote);
 
     const lidC = card("Lid action", "laptop", "--bad", "--disk-b", "");
     tools.lidC = lidC; tools.lidCv = lidC.cv; tools.lidInfo = el("div", "sub"); tools.lidRow = el("div", "pill"); tools.lidMsg = el("div", "msg err");
@@ -1047,6 +1055,12 @@
       const ag = d.agents || [], agKey = JSON.stringify(ag);
       swap(tools.awakeAgents, agKey, () => ag.map((x) => liRow(x.name, x.working ? "working" : "idle")));
       set(tools.awakeInfo, (d.awake ? (d.awake_trigger ? (d.awake_why ? d.awake_why + ": keeping the Mac awake. " : "Started by a trigger. ") : d.awake_left != null ? "Stays awake until the time is up. " : "Stays awake until you stop it. ") : "Keeps the Mac from sleeping. Pick how long. ") + (n ? `${n} session${n > 1 ? "s" : ""}, ${dur(total)} awake since launch.` : ""));
+      if (tools.powerbankBtn) {
+        const on = !!d.powerbank;
+        tools.powerbankOn = on;
+        tools.powerbankBtn.textContent = on ? "Power bank mode: on" : "Power bank mode";
+        tools.powerbankBtn.classList.toggle("on", on);
+      }
     }
     if (tools.lidInfo && d.lid) {
       const v = d.lid;

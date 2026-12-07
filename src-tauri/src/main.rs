@@ -58,6 +58,8 @@ Usage: topframe [COMMAND]
   open | settings     open the dashboard or the settings window
   pause | resume      stop or restart monitoring
   awake [on|off|min]  keep the Mac awake, for <min> minutes or until stopped
+  powerbank [on|off]  power bank mode: charge a phone from the Mac in a bag — stays awake
+                      with the lid closed, screen off, stops before the battery is drained
   timer <minutes>     start a timer; `timer stop` cancels it
   lid [on|off|min]    arm the lid action (power off on lid close), for <min> minutes,
                       or: lid skip | cancel | status | preview | report | test [seconds]
@@ -90,6 +92,7 @@ const COMMANDS: [&str; 23] = [
     "pause",
     "resume",
     "awake",
+    "powerbank",
     "timer",
     "lid",
     "charge",

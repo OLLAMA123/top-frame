@@ -1129,6 +1129,19 @@ fn join_names(v: &[String]) -> String {
     }
 }
 
+/// The CPU temperature that ends a session. In power bank mode the stricter of its own limit and
+/// the general keep-awake limit wins: either may be there to protect a closed Mac in a bag.
+fn temp_limit(powerbank: bool, awake: u32, powerbank_limit: u32) -> u32 {
+    if !powerbank {
+        return awake;
+    }
+    match (awake, powerbank_limit) {
+        (0, pb) => pb,
+        (aw, 0) => aw,
+        (aw, pb) => aw.min(pb),
+    }
+}
+
 /// Once per sampler tick: sessions that ran out, the battery and heat limits and the triggers.
 fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snapshot, timer_on: bool) {
     // The mode's session ended on its own (the battery floor was reached, or the app was told to
@@ -1151,7 +1164,7 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
     if floor > 0 && awake_on(st) && batt.is_some_and(|b| !b.plugged && b.percent <= floor as f32) {
         awake_end(st, "The battery is low.", Some(true));
     }
-    let max_temp = if powerbank_on(st) { cfg.powerbank.max_temp_c } else { a.max_temp_c };
+    let max_temp = temp_limit(powerbank_on(st), a.max_temp_c, cfg.powerbank.max_temp_c);
     if max_temp > 0 && awake_on(st) && snap.cpu_temp.is_some_and(|t| t >= max_temp as f32) {
         awake_end(st, "The Mac got too hot.", Some(false));
     }
@@ -1296,7 +1309,7 @@ fn spawn_sampler(app: AppHandle) {
                         // The "running hot" alert too: without it the alert never saw a temperature.
                         // Power bank mode reads it even when quiet: its safety stop needs it.
                         temps: (!quiet && (has("temp") || aw.max_temp_c > 0 || cfg.alerts.enabled && cfg.alerts.temp_c > 0))
-                            || (quiet && cfg.powerbank.max_temp_c > 0),
+                            || (quiet && (aw.max_temp_c > 0 || cfg.powerbank.max_temp_c > 0)),
                         // The Wi-Fi module itself, or the network trigger (which needs the name).
                         wifi: !quiet && (has("wifi") || !aw.wifi.is_empty()),
                         detail: ui && !quiet,
@@ -2842,5 +2855,16 @@ mod tests {
     #[test]
     fn spans_read_naturally() {
         assert_eq!((span(45), span(1500), span(7200), span(5400)), ("1 min".into(), "25 min".into(), "2 h".into(), "1 h 30 min".into()));
+    }
+
+    #[test]
+    fn powerbank_uses_the_stricter_temperature_limit() {
+        assert_eq!(temp_limit(false, 90, 85), 90);
+        assert_eq!(temp_limit(false, 0, 85), 0);
+        assert_eq!(temp_limit(true, 0, 85), 85);
+        assert_eq!(temp_limit(true, 70, 0), 70);
+        assert_eq!(temp_limit(true, 0, 0), 0);
+        assert_eq!(temp_limit(true, 70, 85), 70);
+        assert_eq!(temp_limit(true, 95, 85), 85);
     }
 }

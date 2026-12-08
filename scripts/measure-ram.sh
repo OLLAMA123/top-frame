@@ -6,7 +6,7 @@ set -u
 BIN="${1:-src-tauri/target/release/barwatch}"
 [ -x "$BIN" ] || { echo "binary not found: $BIN"; exit 1; }
 fp() { footprint "$1" 2>/dev/null | sed -n 2p | sed 's/.*Footprint: //'; }
-webkit() { ps -axo pid=,comm= | grep -E "com.apple.WebKit\.(WebContent|Networking|GPU)" | awk '{print $1}' | sort -n; }
+webkit() { ps -axo pid=,comm= | grep -E "com.apple.WebKit\.(WebContent|Networking|GPU)" | awk '{print $1}' | sort; }
 
 echo "== tray process alone (45 s)"
 "$BIN" > /dev/null 2>&1 &

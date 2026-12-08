@@ -154,19 +154,28 @@ fn menu_rows(cfg: &Settings, s: &stats::Snapshot, v: &ping::View) -> Vec<String>
     ]
 }
 
+/// The menu rows as plain text (`barwatch stats`, "Copy Stats").
+fn stats_text(st: &AppState) -> String {
+    let (cfg, snap) = (lock(&st.cfg).clone(), lock(&st.snap).clone());
+    let view = lock(&st.ping).view();
+    menu_rows(&cfg, &snap, &view).iter().map(|r| r.split_whitespace().collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n")
+}
+
 /// Menu rows are updated here; the status item widgets are drawn and pushed on the main thread.
+/// One main-thread hop per tick: each menu setter called from the sampler waited for its own.
 fn refresh(app: &AppHandle, st: &AppState, cfg: &Arc<Settings>, s: Arc<stats::Snapshot>, v: ping::View, ctx: bar::Ctx) {
-    if let Some(m) = st.menu.get() {
-        for ((item, last), text) in lock(&m.rows).iter_mut().zip(menu_rows(cfg, &s, &v)) {
-            if *last != text {
-                let _ = item.set_text(&text);
-                *last = text;
-            }
-        }
-    }
+    let rows = st.menu.get().map(|_| menu_rows(cfg, &s, &v));
     let (a, cfg) = (app.clone(), Arc::clone(cfg));
     let _ = app.run_on_main_thread(move || {
         let st = a.state::<AppState>();
+        if let (Some(m), Some(rows)) = (st.menu.get(), rows) {
+            for ((item, last), text) in lock(&m.rows).iter_mut().zip(rows) {
+                if *last != text {
+                    let _ = item.set_text(&text);
+                    *last = text;
+                }
+            }
+        }
         bar::update(&mut lock(&st.bar), &cfg, &s, &v, &ctx);
     });
 }
@@ -334,7 +343,9 @@ fn sync_nosleep(app: &AppHandle) {
         lock(&st.awake_rt).lid_refused = true;
         return;
     }
-    st.helper_starting.store(true, Relaxed);
+    if st.helper_starting.swap(true, Relaxed) {
+        return; // another tick (or the lid arm) is installing it already
+    }
     let a = app.clone();
     thread::spawn(move || {
         let st = a.state::<AppState>();
@@ -471,13 +482,21 @@ fn sync_lid_menu(st: &AppState, force: bool) {
         _ => "Lid Action · armed".to_string(),
     };
     let now = (title, armed, skip, pending.is_some());
-    let mut shown = lock(&m.lid_shown);
-    if force || *shown != now {
+    // Decide under the lock, call the menu after: each setter waits for the main thread, which
+    // may itself be waiting for this lock (a menu click), a deadlock that froze the app.
+    let changed = {
+        let mut shown = lock(&m.lid_shown);
+        let changed = force || *shown != now;
+        if changed {
+            shown.clone_from(&now);
+        }
+        changed
+    };
+    if changed {
         let _ = m.lid_menu.set_text(&now.0);
         let _ = m.lid_armed.set_checked(armed);
         let _ = m.lid_skip.set_checked(skip);
         let _ = m.lid_cancel.set_enabled(now.3);
-        *shown = now;
     }
 }
 
@@ -629,6 +648,14 @@ fn lid_open_page(st: &AppState, cfg: &LidSettings, secs: u32, preview: bool) {
 /// Starts the countdown to the action; a `preview` shows it (menu, Lid Page) and does nothing.
 fn lid_countdown(app: &AppHandle, cfg: &LidSettings, preview: bool) {
     let st = app.state::<AppState>();
+    let real_running = {
+        let rt = lock(&st.lid);
+        rt.pending.is_some() && !rt.preview
+    };
+    if preview && real_running {
+        lid_log(&st, "preview skipped: a real countdown is running");
+        return;
+    }
     lid_stop_countdown(&st);
     let secs = lid_secs(cfg).max(1);
     let delay = Duration::from_secs(secs.into());
@@ -679,6 +706,7 @@ fn lid_countdown(app: &AppHandle, cfg: &LidSettings, preview: bool) {
             lid_log(&st, format!("cancelled, {why}"));
             lid_stop_countdown(&st);
         } else {
+            lid_stop_countdown(&st); // closes the Lid Page (a dry run or a hook leaves the Mac on)
             lid_fire(&a, &cfg);
         }
     });
@@ -767,7 +795,9 @@ fn lid_arm(app: &AppHandle, secs: Option<u64>) -> Result<(), String> {
     }
     // Armed until stopped survives restarts; a timed arm does not.
     lid_save_armed(&st, secs.is_none());
-    lid_remember(&st);
+    if secs.is_none() {
+        lid_remember(&st);
+    }
     lid_log(
         &st,
         match secs {
@@ -804,6 +834,7 @@ fn lid_disarm(app: &AppHandle, why: &str) {
         }
         rt.armed = false;
         rt.until = None;
+        rt.skip_next = false;
     }
     lid_stop_countdown(&st);
     lid_save_armed(&st, false);
@@ -984,6 +1015,7 @@ fn proc_triggers(st: &AppState, a: &AwakeSettings) -> (bool, bool, Vec<String>) 
             finished = rt.agents.update(&table, &a.agent_names, idle);
         }
     }
+    finished.sort();
     finished.dedup();
     (rt.apps_seen && !a.apps.is_empty(), a.agents && rt.agents.working(idle), finished)
 }
@@ -1002,8 +1034,9 @@ fn join_names(v: &[String]) -> String {
 fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snapshot, timer_on: bool) {
     let a = &cfg.awake;
     if lock(&st.awake_rt).active && !awake_on(st) {
-        let timed_out = lock(&st.awake_rt).end.is_some_and(|e| Instant::now() + Duration::from_secs(2) >= e);
-        awake_finish(st, "The time is up.");
+        let end = lock(&st.awake_rt).end;
+        let timed_out = end.is_some_and(|e| Instant::now() + Duration::from_secs(2) >= e);
+        awake_finish(st, if timed_out { "The time is up." } else { "The keep-awake process stopped." });
         if timed_out && a.end_action != "none" {
             let _ = tools::power_now(&a.end_action);
         }
@@ -1027,6 +1060,7 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
     let working = {
         let rt = lock(&st.awake_rt);
         let mut names: Vec<String> = rt.agents.view(agent_idle(a)).into_iter().filter(|v| v.working).map(|v| v.name).collect();
+        names.sort();
         names.dedup();
         let verb = if names.len() > 1 { "are" } else { "is" };
         format!("{} {verb}", names.join(", "))
@@ -1101,7 +1135,8 @@ fn dns_revert(st: &AppState, prev: &str, now: &str) {
             *lock(&st.dns_restore) = Some(applied);
             apply("default".into());
         }
-    } else if prev == "portal" && now == "ok" {
+    } else if now == "ok" {
+        // Also after portal -> offline -> ok (the probe often fails while you sign in).
         if let Some(restore) = lock(&st.dns_restore).take() {
             apply(restore);
         }
@@ -1129,6 +1164,11 @@ fn spawn_sampler(app: AppHandle) {
                 let mut on_battery = false;
                 lid_tick(&a, &st);
                 if cfg.paused {
+                    // Keep-awake keeps its own books while monitoring pauses: a timed session must
+                    // still end (and run its end action) on time.
+                    let snap = lock(&st.snap).clone();
+                    awake_tick(&a, &st, &cfg, &snap, timer.is_some());
+                    sync_awake_text(&st);
                     let a2 = a.clone();
                     let _ = a.run_on_main_thread(move || bar::mark_paused(&mut lock(&a2.state::<AppState>().bar)));
                 } else {
@@ -1259,6 +1299,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         .collect::<tauri::Result<Vec<_>>>()?;
     let open = MenuItem::with_id(app, "open", "Open Dashboard", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
+    let copy = MenuItem::with_id(app, "copy_stats", "Copy Stats", true, None::<&str>)?;
     let pause = CheckMenuItem::with_id(app, "pause", "Pause monitoring", true, cfg.paused, None::<&str>)?;
     let numbers = CheckMenuItem::with_id(app, "numbers", "Numbers only (no graphs)", true, cfg.bar_text_only, None::<&str>)?;
     let awake = CheckMenuItem::with_id(app, "awake", "Keep Mac awake", true, false, None::<&str>)?;
@@ -1322,7 +1363,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
 
     let mut items: Vec<&dyn IsMenuItem<Wry>> = vec![&head, &s1];
     items.extend(rows.iter().map(|(r, _)| r as &dyn IsMenuItem<Wry>));
-    items.extend([&s2 as &dyn IsMenuItem<Wry>, &open, &settings, &numbers]);
+    items.extend([&s2 as &dyn IsMenuItem<Wry>, &open, &settings, &copy, &numbers]);
     if let Some((h, r)) = &hide_items {
         items.extend([h as &dyn IsMenuItem<Wry>, r]);
     }
@@ -1366,6 +1407,11 @@ fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "open" => ui::open(app, "popover", None),
         "settings" => ui::open(app, "settings", None),
+        "copy_stats" => {
+            if tools::copy_text(&stats_text(&st)) {
+                alerts::notify("Stats copied", "CPU, memory, disk, network, battery and ping, as plain text.");
+            }
+        }
         "pause" => {
             // Read first: a guard in the call's arguments would still be held when set_paused locks.
             let on = !lock(&st.cfg).paused;
@@ -1463,10 +1509,12 @@ fn rebuild_bar(app: &AppHandle) {
 /// swallows Top Frame's own icons for good, so the app looks like it never started.
 fn hide_after_placed(app: &AppHandle, mode: hide::Mode) {
     let a = app.clone();
+    // A reveal (or any other hide change) within the wait wins over this delayed hide.
+    let gen = app.state::<AppState>().hide_gen.load(Relaxed);
     tauri::async_runtime::spawn(async move {
         // shortcut: fixed wait for macOS to place new items (well under a second here); poll the item frames if 2 s ever proves short.
         tokio::time::sleep(Duration::from_secs(2)).await;
-        if hide::mode() == hide::Mode::All {
+        if hide::mode() == hide::Mode::All && a.state::<AppState>().hide_gen.load(Relaxed) == gen {
             hide_post(&a, mode);
         }
     });
@@ -1551,7 +1599,8 @@ pub fn hide_to(app: &AppHandle, mode: hide::Mode) {
 fn announce_hidden() {
     static LAST: AtomicU64 = AtomicU64::new(0);
     let now = history::unix_now();
-    if now.saturating_sub(LAST.swap(now, Relaxed)) >= 60 {
+    if now.saturating_sub(LAST.load(Relaxed)) >= 60 {
+        LAST.store(now, Relaxed);
         alerts::notify("Menu bar icons hidden", "Press ⌥⌘, or run `barwatch reveal` to bring them back.");
     }
 }
@@ -1682,6 +1731,8 @@ struct Dash {
     awake_stats: (u32, u64),
     timer: Option<(u64, u64)>,
     outages: Vec<history::Outage>,
+    /// Share of time the network was up: (last 24 h, last 7 days).
+    net_up: (f64, f64),
     hide: hide::Mode,
     lid: LidView,
 }
@@ -1711,7 +1762,15 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
         new.awake.agent_lid &= c.awake.agent_lid;
     }
     new.save(&st.cfg_path).map_err(|e| e.to_string())?;
-    let old = std::mem::replace(&mut *lock(&st.cfg), Arc::new(new.clone()));
+    let old = {
+        let mut g = lock(&st.cfg);
+        // Armed or disarmed meanwhile (menu, CLI): keep that, and save it if it changed.
+        if new.lid.armed != g.lid.armed {
+            new.lid.armed = g.lid.armed;
+            let _ = new.save(&st.cfg_path);
+        }
+        std::mem::replace(&mut *g, Arc::new(new.clone()))
+    };
     let ping_changed = old.ping_hosts != new.ping_hosts
         || old.ping_interval_s != new.ping_interval_s
         || old.loss_window != new.loss_window
@@ -1873,6 +1932,7 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         "open" | "dashboard" => ui::open(app, "popover", None),
         "settings" => ui::open(app, "settings", None),
         "pause" | "resume" => set_paused(app, action == "pause"),
+        "stats" => return to_json(stats_text(&st)),
         "awake" => match arg {
             "off" => awake_set(app, false),
             "toggle" => awake_toggle(app),
@@ -1932,8 +1992,16 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
                 return to_json(json!({ "visible": h.visible, "always_hidden": h.always_hidden }));
             }
             let text = arg.strip_prefix("set ").unwrap_or(arg).trim();
-            let text =
-                if text.starts_with('{') { text.to_string() } else { std::fs::read_to_string(text).map_err(|e| format!("{text}: {e}"))? };
+            let text = if text.starts_with('{') {
+                text.to_string()
+            } else {
+                // A regular, small file only: `/dev/zero` or a FIFO would never end.
+                let m = std::fs::metadata(text).map_err(|e| format!("{text}: {e}"))?;
+                if !m.is_file() || m.len() > 256 * 1024 {
+                    return Err(format!("{text}: not a layout file"));
+                }
+                std::fs::read_to_string(text).map_err(|e| format!("{text}: {e}"))?
+            };
             let v: Value = serde_json::from_str(&text).map_err(|e| format!("not a layout: {e}"))?;
             let list = |k: &str| -> Vec<String> {
                 v[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default()
@@ -1988,7 +2056,9 @@ fn quit_target(pid: i64) -> Option<i32> {
 /// and cancelling stay allowed.
 fn url_allowed(action: &str, arg: &str) -> bool {
     match action {
-        "charge" => false,
+        // Not from a web page: an install-and-restart, or a layout read from a file path.
+        "charge" | "update" | "quit" => false,
+        "layout" => arg.trim_start_matches("set ").trim_start().starts_with('{') || matches!(arg, "" | "get"),
         "lid" => matches!(arg, "off" | "skip" | "cancel"),
         _ => true,
     }
@@ -2001,7 +2071,11 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         "ping" => to_json("pong"),
         "dash" => {
             debug("dash");
-            let outages: Vec<history::Outage> = lock(&st.outages).log.iter().rev().take(5).cloned().collect();
+            let (outages, net_up) = {
+                let o = lock(&st.outages);
+                let now = history::unix_now();
+                (o.log.iter().rev().take(5).cloned().collect::<Vec<_>>(), (o.up_pct(now, 86_400), o.up_pct(now, 7 * 86_400)))
+            };
             let idle = agent_idle(&lock(&st.cfg).awake);
             let (awake_trigger, awake_stats, awake_why, agents) = {
                 let rt = lock(&st.awake_rt);
@@ -2026,6 +2100,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 awake_stats,
                 timer: timer_left(&st),
                 outages,
+                net_up,
                 hide: hide::mode(),
                 lid: lid_view(&st),
             })
@@ -2056,7 +2131,18 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         }
         "top_net" => to_json(blocking(tools::top_net).await?),
         "top_energy" => to_json(blocking(tools::top_energy).await?),
-        "smart" => to_json(blocking(tools::smart_status).await?),
+        "smart" => {
+            // `diskutil` per dashboard open was the slowest call of its start; SMART rarely changes.
+            static SMART: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
+            if let Some((at, v)) = lock(&SMART).clone() {
+                if at.elapsed() < Duration::from_secs(3600) {
+                    return to_json(v);
+                }
+            }
+            let v = blocking(tools::smart_status).await?;
+            *lock(&SMART) = Some((Instant::now(), v.clone()));
+            to_json(v)
+        }
         "traceroute" => {
             let host = str_arg(&args, "host")?.to_string();
             to_json(blocking(move || tools::traceroute(&host)).await??)
@@ -2090,6 +2176,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let p2 = preset.clone();
             let msg = blocking(move || dns::set(&p2)).await??;
             *lock(&st.dns_applied) = Some(preset);
+            *lock(&st.dns_restore) = None; // a choice made during a portal wins over the automatic restore
             to_json(msg)
         }
         "dns_set_custom" => {
@@ -2097,6 +2184,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let s2 = servers.clone();
             let msg = blocking(move || dns::set_custom(&s2)).await??;
             *lock(&st.dns_applied) = Some(format!("custom:{servers}"));
+            *lock(&st.dns_restore) = None;
             to_json(msg)
         }
         "dns_flush" => {
@@ -2248,13 +2336,16 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 .filter(|s| (1..=86_400).contains(s))
                 .ok_or("timer length must be 1 second to 24 hours")?;
             timer_start(app, secs);
-            Ok(Value::Null)
+            to_json(true)
         }
         "timer_stop" => {
             timer_stop(&st);
             Ok(Value::Null)
         }
-        "icon_spacing_set" => icon_spacing(args.get("px").and_then(Value::as_u64).map(|n| n as u32)),
+        "icon_spacing_set" => {
+            let px = args.get("px").and_then(Value::as_u64).map(|n| n as u32);
+            blocking(move || icon_spacing(px)).await?
+        }
         // `null`: not set, macOS's own spacing.
         "icon_spacing_get" => to_json(
             tools::run_timeout("/usr/bin/defaults", &["-currentHost", "read", "-globalDomain", "NSStatusItemSpacing"], 5)
@@ -2276,6 +2367,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             open_with_system(url)
         }
         // macOS 26+ asks you to allow each app's menu bar items in System Settings.
+        "open_activity_monitor" => open_with_system("/System/Applications/Utilities/Activity Monitor.app"),
         "open_menubar_settings" => open_with_system("x-apple.systempreferences:com.apple.ControlCenter-Settings.extension"),
         "open_settings" => {
             match args.get("section").and_then(Value::as_str).filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase())) {
@@ -2383,12 +2475,16 @@ pub fn run() {
                 let (opt, all) = (Modifiers::ALT | Modifiers::SUPER, Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER);
                 // (modifiers, key, needs hiding to work, action)
                 type Key = (Modifiers, Code, bool, fn(&AppHandle));
-                let keys: [Key; 5] = [
+                let keys: [Key; 6] = [
                     (opt, Code::Comma, true, hide_toggle),
                     (all, Code::Comma, true, hide_reveal_all),
                     (opt, Code::Period, false, |a| ui::open(a, "popover", None)),
                     (opt, Code::KeyK, true, |a| ui::open_section_popover(a, "search")),
                     (opt, Code::KeyA, false, awake_toggle),
+                    (opt, Code::KeyP, false, |a| {
+                        let on = !lock(&a.state::<AppState>().cfg).paused;
+                        set_paused(a, on);
+                    }),
                 ];
                 handle.plugin(
                     tauri_plugin_global_shortcut::Builder::new()
@@ -2505,10 +2601,28 @@ mod tests {
 
     #[test]
     fn links_cannot_arm_the_lid_action() {
-        for (action, arg) in [("lid", ""), ("lid", "on"), ("lid", "60"), ("lid", "preview"), ("charge", "80"), ("charge", "")] {
+        for (action, arg) in [
+            ("lid", ""),
+            ("lid", "on"),
+            ("lid", "60"),
+            ("lid", "preview"),
+            ("charge", "80"),
+            ("charge", ""),
+            ("update", ""),
+            ("quit", ""),
+            ("layout", "set /dev/zero"),
+            ("layout", "/etc/hosts"),
+        ] {
             assert!(!url_allowed(action, arg), "{action} {arg}");
         }
-        for (action, arg) in [("lid", "off"), ("lid", "cancel"), ("toggle", ""), ("timer", "25"), ("move", "Tailscale hidden")] {
+        for (action, arg) in [
+            ("lid", "off"),
+            ("lid", "cancel"),
+            ("toggle", ""),
+            ("timer", "25"),
+            ("move", "Tailscale hidden"),
+            ("layout", "set {\"visible\":[]}"),
+        ] {
             assert!(url_allowed(action, arg), "{action} {arg}");
         }
     }

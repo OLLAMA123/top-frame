@@ -27,7 +27,7 @@ Top Frame merges three open-source menu bar apps into one lean native-feeling to
 | System monitor in the menu bar | [Stats](https://github.com/exelban/Stats) | **Stats**: CPU, GPU, memory, disks, network, Wi-Fi, battery, sensors |
 | A configurable action when you close the lid | [Lidkill](https://github.com/samckaplan/lidkill) | **Lid action**: power off or restart on lid close, countdown, conditions |
 
-A **Keep awake** cup can live in the menu bar too (click it, or press ⌥⌘A), and the Network tab keeps 30 days of data usage. Every Stats module becomes its own menu bar item with a tiny live graph and a value, like Stats. Click one for the dashboard.
+A **Keep awake** cup can live in the menu bar too (click it, or press ⌥⌘A), and the Network tab keeps 30 days of data usage. Every Stats module becomes its own menu bar item with a tiny live graph and a value, like Stats. Click one for the dashboard. ⌥⌘P pauses and resumes sampling from anywhere.
 
 <p align="center">
   <img src="docs/screenshots/ov.png" width="260" alt="Overview">
@@ -117,7 +117,7 @@ Alerts (CPU, memory pressure, disk space, battery, temperature, latency, loss, o
 barwatch toggle | hide | reveal | reveal-all | open | settings
 barwatch awake on | off          barwatch timer 25 | stop
 barwatch charge 80 | off | full  (battery charge limit)
-barwatch pause | resume | status | quit
+barwatch pause | resume | status | stats | quit
 open "barwatch://toggle"         open "barwatch://timer?minutes=25"
 ```
 

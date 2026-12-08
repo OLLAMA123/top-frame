@@ -17,6 +17,8 @@ pub struct Engine {
     /// Last time (unix seconds) each rule fired, for the cooldown.
     fired: HashMap<&'static str, u64>,
     cpu_since: Option<u64>,
+    /// Last evaluation: a long gap (paused, asleep, alerts off) restarts the sustained-CPU clock.
+    last_eval: u64,
     captive_was_portal: bool,
     full_sent: bool,
 }
@@ -24,7 +26,8 @@ pub struct Engine {
 impl Engine {
     fn cooled(&mut self, key: &'static str, now: u64, cooldown_s: u64) -> bool {
         match self.fired.get(key) {
-            Some(t) if now.saturating_sub(*t) < cooldown_s => false,
+            // A time from the future (the clock stepped back) counts as expired.
+            Some(t) if *t <= now && now - *t < cooldown_s => false,
             _ => {
                 self.fired.insert(key, now);
                 true
@@ -34,6 +37,10 @@ impl Engine {
 
     pub fn evaluate(&mut self, now: u64, cfg: &AlertSettings, s: &Snapshot, v: &ping::View, outage: Option<&Event>) -> Vec<Alert> {
         let mut out = vec![];
+        if now.saturating_sub(self.last_eval) > 120 || now < self.last_eval {
+            self.cpu_since = None;
+        }
+        self.last_eval = now;
         if !cfg.enabled {
             self.cpu_since = None;
             return out;
@@ -122,6 +129,15 @@ impl Engine {
             }
             self.captive_was_portal = portal;
         }
+        // Long uptimes: a gentle reminder, once a day at most.
+        let days = u64::from(cfg.restart_days);
+        if days > 0 && s.uptime >= days * 86_400 && self.cooled("restart", now, 86_400) {
+            out.push(Alert {
+                key: "restart",
+                title: "Time for a restart".into(),
+                body: format!("Your Mac has been up for {} days. A restart clears memory and applies updates.", s.uptime / 86_400),
+            });
+        }
         out
     }
 }
@@ -179,6 +195,37 @@ mod tests {
         let calm = Snapshot { cpu: 10.0, ..Default::default() };
         assert!(e.evaluate(210, &cfg, &calm, &v, None).is_empty());
         assert!(e.evaluate(300, &cfg, &hot, &v, None).is_empty()); // timer restarted
+    }
+
+    #[test]
+    fn a_pause_or_a_clock_step_back_does_not_skew_the_rules() {
+        let (mut e, cfg) = (Engine::default(), on());
+        let hot = Snapshot { cpu: 95.0, ..Default::default() };
+        let v = ping::View::default();
+        assert!(e.evaluate(100, &cfg, &hot, &v, None).is_empty());
+        // Paused (or asleep) for an hour: one hot sample afterwards is not "sustained".
+        assert!(e.evaluate(3700, &cfg, &hot, &v, None).is_empty());
+        assert_eq!(e.evaluate(3731, &cfg, &hot, &v, None).len(), 1);
+        // The clock steps back 30 min: the cooldown must not mute the rule for 40 min.
+        assert!(e.evaluate(1900, &cfg, &hot, &v, None).is_empty()); // sustain clock restarted
+        assert_eq!(e.evaluate(1931, &cfg, &hot, &v, None).len(), 1);
+    }
+
+    #[test]
+    fn restart_reminder_once_a_day() {
+        let mut cfg = on();
+        let s = Snapshot { uptime: 15 * 86_400, ..Default::default() };
+        let v = ping::View::default();
+        assert!(e_keys(&mut Engine::default(), 10, &cfg, &s, &v).is_empty(), "off by default");
+        cfg.restart_days = 14;
+        let mut e = Engine::default();
+        assert_eq!(e_keys(&mut e, 10, &cfg, &s, &v), ["restart"]);
+        assert!(e_keys(&mut e, 70, &cfg, &s, &v).is_empty());
+        assert_eq!(e_keys(&mut e, 10 + 86_400, &cfg, &s, &v), ["restart"]);
+    }
+
+    fn e_keys(e: &mut Engine, now: u64, cfg: &AlertSettings, s: &Snapshot, v: &ping::View) -> Vec<&'static str> {
+        e.evaluate(now, cfg, s, v, None).into_iter().map(|a| a.key).collect()
     }
 
     #[test]

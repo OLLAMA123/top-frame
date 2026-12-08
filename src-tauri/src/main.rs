@@ -70,13 +70,14 @@ Usage: barwatch [COMMAND]
                       put a menu bar app's icon in that section
   update              install the latest release now (also automatic)
   status              print the current state as JSON
+  stats               print CPU, memory, disk, network, battery and ping as plain text
   quit                quit the menu bar app
 
 Also: barwatch://toggle, barwatch://reveal-all, barwatch://timer?minutes=25,
       barwatch://move?icon=Tailscale&to=hidden ...
 ";
 
-const COMMANDS: [&str; 22] = [
+const COMMANDS: [&str; 23] = [
     "toggle",
     "hide",
     "reveal",
@@ -96,10 +97,13 @@ const COMMANDS: [&str; 22] = [
     "move",
     "update",
     "status",
+    "stats",
     "quit",
     "help",
     "version",
 ];
+
+use serde_json::Value;
 
 fn cli(cmd: &str, arg: Option<&str>) -> i32 {
     match cmd {
@@ -112,6 +116,7 @@ fn cli(cmd: &str, arg: Option<&str>) -> i32 {
                 (_, a) => a.unwrap_or(""),
             };
             match rpc::call_blocking("cli", serde_json::json!({ "action": action, "arg": arg })) {
+                Ok(Value::String(s)) if action == "stats" => println!("{s}"),
                 Ok(v) => println!("{v}"),
                 Err(e) => {
                     eprintln!("barwatch: {e}");

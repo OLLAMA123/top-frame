@@ -87,10 +87,11 @@ fn script_of(pid: i32) -> Option<String> {
     if r != 0 || len < 4 {
         return None;
     }
-    // argc, then the executable path, NUL padding, then argv[0], argv[1], ...
-    let mut parts = buf[4..len].split(|&b| b == 0).filter(|s| !s.is_empty()).skip(1);
-    let _argv0 = parts.next()?;
-    parts.map(|a| String::from_utf8_lossy(a).into_owned()).find(|a| !a.starts_with('-'))
+    // argc, then the executable path, NUL padding, then argv[0], argv[1], ..., then the
+    // environment: only the argc arguments count (a bare REPL has no script, not `PWD=...`).
+    let argc = i32::from_ne_bytes(buf[..4].try_into().ok()?).max(0) as usize;
+    let parts = buf[4..len].split(|&b| b == 0).filter(|s| !s.is_empty()).skip(1);
+    parts.take(argc).skip(1).map(|a| String::from_utf8_lossy(a).into_owned()).find(|a| !a.starts_with('-'))
 }
 
 /// Agent name `proc` runs as, if it is one: the executable name, or for an interpreter the
@@ -105,7 +106,28 @@ fn agent_name(p: &Proc, names: &[String]) -> Option<String> {
     let script = script_of(p.pid)?;
     let base = script.rsplit('/').next().unwrap_or(&script);
     let stem = base.split('.').next().unwrap_or(base);
-    names.iter().find(|n| stem == n.as_str() || script.contains(&format!("/{n}/")) || script.contains(&format!("/@{n}/"))).cloned()
+    let pkgs = packages(&script);
+    names.iter().find(|n| stem == n.as_str() || pkgs.iter().any(|p| p == *n)).cloned()
+}
+
+/// Package names on a script path (`.../node_modules/@kilocode/cli/x.js` → `kilocode`, `cli`).
+/// Only folders right after `node_modules` or `site-packages`: a project at ~/code/amp is not Amp.
+fn packages(script: &str) -> Vec<&str> {
+    let mut out = vec![];
+    for root in ["/node_modules/", "/site-packages/"] {
+        for (i, _) in script.match_indices(root) {
+            let mut seg = script[i + root.len()..].split('/');
+            match seg.next() {
+                Some(scope) if scope.starts_with('@') => {
+                    out.push(&scope[1..]);
+                    out.extend(seg.next());
+                }
+                Some(name) => out.push(name),
+                None => {}
+            }
+        }
+    }
+    out
 }
 
 /// Display name for a notification.
@@ -176,6 +198,8 @@ struct Root {
     at: Instant,
     /// Last scan that saw it working.
     busy_at: Option<Instant>,
+    /// Working as of the previous scan: going quiet is a change against this, not against `now`.
+    working: bool,
 }
 
 /// Agents seen so far, by pid of the top-most agent process.
@@ -233,10 +257,11 @@ impl Agents {
             // Its whole tree: tool runs, builds and MCP servers it started.
             let (mut tree, mut stack) = (vec![], vec![pid]);
             while let Some(p) = stack.pop() {
-                tree.push(p);
-                if tree.len() < 512 {
-                    stack.extend(kids.get(&p).into_iter().flatten().copied());
+                if tree.len() >= 512 {
+                    break; // a huge build fans out wide: 512 processes say enough
                 }
+                tree.push(p);
+                stack.extend(kids.get(&p).into_iter().flatten().copied());
             }
             let cpu: HashMap<i32, u64> = tree.iter().filter_map(|&p| cpu_ns(p).map(|c| (p, c))).collect();
             let tty = by_pid.get(&pid).and_then(|p| tty_written(p.tdev));
@@ -244,10 +269,10 @@ impl Agents {
             match self.roots.get_mut(&pid) {
                 None => {
                     let busy_at = tty_busy.then_some(now);
-                    self.roots.insert(pid, Root { name: name.clone(), cpu, at: now, busy_at });
+                    self.roots.insert(pid, Root { name: name.clone(), cpu, at: now, busy_at, working: tty_busy });
                 }
                 Some(r) => {
-                    let was = was_working(r);
+                    let was = r.working;
                     // New processes started since the last scan count in full.
                     let used: u64 = cpu.iter().map(|(p, c)| c.saturating_sub(r.cpu.get(p).copied().unwrap_or(0))).sum();
                     let secs = now.duration_since(r.at).as_secs_f64().max(0.5);
@@ -256,7 +281,8 @@ impl Agents {
                         r.busy_at = Some(now);
                     }
                     (r.cpu, r.at) = (cpu, now);
-                    if was && !was_working(r) {
+                    r.working = was_working(r);
+                    if was && !r.working {
                         finished.push(r.name.clone());
                     }
                 }
@@ -323,6 +349,10 @@ mod tests {
         assert!(a.working(Duration::from_secs(60)));
         assert_eq!(a.update(&[], &names, Duration::from_secs(60)), vec!["claude".to_string()]);
         assert_eq!(label("kilocode"), "Kilo Code");
+        assert_eq!(packages("/opt/homebrew/lib/node_modules/@kilocode/cli/index.js"), ["kilocode", "cli"]);
+        assert_eq!(packages("/usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js"), ["anthropic-ai", "claude-code"]);
+        assert!(packages("/Users/me/code/amp/server.js").is_empty());
+        assert_eq!(packages("/Users/me/.venv/lib/python3.12/site-packages/aider/main.py"), ["aider"]);
     }
 
     /// Live: lists the agents running on this Mac and whether they work

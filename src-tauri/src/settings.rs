@@ -263,6 +263,8 @@ pub struct AlertSettings {
     pub outage: bool,
     pub captive: bool,
     pub cooldown_min: u32,
+    /// Remind to restart after this many days of uptime; 0 is off.
+    pub restart_days: u32,
 }
 
 impl Default for AlertSettings {
@@ -281,6 +283,7 @@ impl Default for AlertSettings {
             outage: true,
             captive: true,
             cooldown_min: 10,
+            restart_days: 0,
         }
     }
 }
@@ -504,6 +507,7 @@ impl Settings {
         a.ping_ms = a.ping_ms.min(5000);
         a.loss_pct = a.loss_pct.min(100);
         a.cooldown_min = a.cooldown_min.clamp(1, 1440);
+        a.restart_days = a.restart_days.min(365);
 
         let h = &mut self.hide;
         h.auto_rehide_s = h.auto_rehide_s.min(3600);
@@ -525,7 +529,17 @@ impl Settings {
 
     /// Missing or corrupt files fall back to defaults; a settings file must never block start-up.
     pub fn load(path: &Path) -> Self {
-        let mut s: Settings = fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let text = fs::read_to_string(path).ok();
+        let mut s: Settings = match text.as_deref().map(serde_json::from_str) {
+            Some(Ok(s)) => s,
+            Some(Err(e)) => {
+                // Keep the broken file: the next save would otherwise overwrite the user's settings.
+                eprintln!("settings: {} is not valid ({e}); kept as .bad, using defaults", path.display());
+                let _ = fs::copy(path, path.with_extension("json.bad"));
+                Settings::default()
+            }
+            None => Settings::default(),
+        };
         s.sanitize();
         s
     }
@@ -535,7 +549,10 @@ impl Settings {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
-        let tmp = path.with_extension("json.tmp");
+        // One temp name per write: two saves at once must not rename each other's half file.
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = path.with_extension(format!("json.{}.{n}.tmp", std::process::id()));
         fs::write(&tmp, serde_json::to_vec_pretty(self).map_err(io::Error::other)?)?;
         fs::rename(tmp, path)
     }
@@ -544,6 +561,20 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_corrupt_file_is_kept_and_saves_round_trip() {
+        let dir = std::env::temp_dir().join(format!("bw-settings-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&path, "{ not json").unwrap();
+        let s = Settings::load(&path);
+        assert_eq!(fs::read_to_string(dir.join("settings.json.bad")).unwrap(), "{ not json");
+        s.save(&path).unwrap();
+        assert!(serde_json::from_str::<Settings>(&fs::read_to_string(&path).unwrap()).is_ok());
+        assert!(!fs::read_dir(&dir).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn awake_settings_are_cleaned() {

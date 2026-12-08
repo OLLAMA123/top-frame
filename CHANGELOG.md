@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.1
+
+- **Fixes**
+  - The Network card in the detailed Overview showed only the unit ("M/s"), never the number.
+  - Settings' sidebar icons sat in the corner of their coloured tiles, and the sidebar scrolled sideways by a few pixels.
+- **Polish**
+  - Tabs slide in from the side of the tab you came from.
+  - Content fades out under the tab bar instead of being cut off by a hard edge.
+  - Buttons, sidebar rows, the pin and the ping pill respond the moment you press them.
+  - The pin button is easier to see in light mode.
+  - Increase Contrast (System Settings › Accessibility › Display) gives cards, buttons and bars solid backgrounds with a clear edge.
+
 ## 0.13.0
 
 - **New icons.** The app, Dock and dashboard logos were redrawn on Apple's icon grid, with light and dark versions, so macOS no longer shrinks the icon into a grey square.

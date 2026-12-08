@@ -108,10 +108,33 @@ pub fn apply(cfg: &HideSettings, mode: Mode) -> Result<(), String> {
         deactivate();
         return Ok(());
     }
-    let running: Vec<String> = if mode == Mode::Revealed { running_apps(false).into_iter().map(|a| a.id).collect() } else { vec![] };
-    let (items, ids) = allowlist(cfg, OWN_ID, mode, &running);
+    if mode == Mode::Revealed {
+        // Only releasing the assertion makes macOS put other apps' icons back: allowing them in a
+        // new assertion leaves them off the bar (#30). `rehide_always` then hides the Always
+        // Hidden apps again once the rest are back.
+        deactivate();
+        set_mode(Mode::Revealed);
+        return Ok(());
+    }
+    let (items, ids) = allowlist(cfg, OWN_ID, mode, &[]);
     activate(&items, &ids)?;
     set_mode(mode);
+    Ok(())
+}
+
+/// After a reveal: hides the running Always Hidden apps again, keeping everything else visible.
+/// Does nothing when none of them runs. Main thread only.
+pub fn rehide_always(cfg: &HideSettings) -> Result<(), String> {
+    if mode() != Mode::Revealed || !cfg.enabled {
+        return Ok(());
+    }
+    let running: Vec<String> = running_apps(false).into_iter().map(|a| a.id).collect();
+    if !running.iter().any(|id| cfg.always_hidden.contains(id)) {
+        return Ok(());
+    }
+    let (items, ids) = allowlist(cfg, OWN_ID, Mode::Revealed, &running);
+    activate(&items, &ids)?;
+    set_mode(Mode::Revealed);
     Ok(())
 }
 

@@ -6,9 +6,11 @@
   with the lid shut (the USB ports stay powered), lets the screen sleep, and then makes the Mac as
   quiet as it can: macOS Low Power Mode goes on and Barwatch reads only the battery, spacing its own
   updates out so it is almost idle. It stops itself once the battery drops to a floor you choose (15%
-  by default, 0 = never) instead of running the Mac flat. Everything it changed — including Low Power
-  Mode — is put back when it stops. In the tray menu, the dashboard's Keep awake card, or `barwatch
-  powerbank on|off`. Low Power Mode needs the power helper; `barwatch helper install` updates it once.
+  by default, 0 = never) instead of running the Mac flat. While it runs, the lid action is held off
+  too, so a closed lid charges instead of powering the Mac off. Everything it changed — including Low
+  Power Mode — is put back when it stops. In the tray menu, the dashboard's Keep awake card, or
+  `barwatch powerbank on|off`. Low Power Mode needs the power helper; `barwatch helper install`
+  updates it once.
 
 ## 0.14.1
 

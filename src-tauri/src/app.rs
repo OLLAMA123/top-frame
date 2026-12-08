@@ -520,7 +520,10 @@ fn sync_lid_menu(st: &AppState, force: bool) {
 }
 
 /// Why a lid close should be ignored right now, if it should.
-fn lid_blocked(cfg: &LidSettings) -> Option<String> {
+fn lid_blocked(cfg: &LidSettings, powerbank: bool) -> Option<String> {
+    if powerbank {
+        return Some("power bank mode is on".into());
+    }
     if cfg.when != "any" {
         // Read fresh: the sampler's copy can be a minute old on battery.
         if let Some(b) = iokit::battery() {
@@ -585,12 +588,18 @@ fn lid_event(app: &AppHandle, closed: bool) {
     };
     if testing {
         let name = lid_action_name(&cfg.action);
-        let msg = match (closed, lid_blocked(&cfg)) {
+        let msg = match (closed, lid_blocked(&cfg, powerbank_on(&st))) {
             (false, _) => "test: lid opened".to_string(),
             (true, Some(why)) => format!("test: lid closed, would be ignored ({why})"),
             (true, None) => format!("test: lid closed, would {name} after {} s", lid_secs(&cfg)),
         };
         lid_log(&st, msg);
+        return;
+    }
+    if closed && powerbank_on(&st) {
+        // Power bank mode keeps the Mac awake on purpose: the lid action must not fire and sleep or
+        // power the Mac off while it is charging a phone in a bag.
+        lid_log(&st, "lid closed in power bank mode: staying awake to charge");
         return;
     }
     if !closed {
@@ -613,7 +622,7 @@ fn lid_event(app: &AppHandle, closed: bool) {
         sync_lid_menu(&st, false);
         return;
     }
-    if let Some(why) = lid_blocked(&cfg) {
+    if let Some(why) = lid_blocked(&cfg, powerbank_on(&st)) {
         lid_log(&st, format!("lid closed: ignored, {why}"));
         return;
     }
@@ -721,7 +730,7 @@ fn lid_countdown(app: &AppHandle, cfg: &LidSettings, preview: bool) {
         if cfg.cancel_on_open && lid::closed() == Some(false) {
             lid_log(&st, "lid is open: cancelled");
             lid_stop_countdown(&st);
-        } else if let Some(why) = lid_blocked(&cfg) {
+        } else if let Some(why) = lid_blocked(&cfg, powerbank_on(&st)) {
             lid_log(&st, format!("cancelled, {why}"));
             lid_stop_countdown(&st);
         } else {

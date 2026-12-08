@@ -1031,7 +1031,7 @@ pub fn powerbank_set(app: &AppHandle, on: bool) {
         st.powerbank.store(true, Relaxed);
         // While the Mac charges in a bag its only job is watching the battery: stop the network
         // probes and icon scans, and close Top Frame's own windows so WebKit adds no heat.
-        lock(&st.tasks).drain(..).for_each(|t| t.abort());
+        restart_ping(&st, &lock(&st.cfg).clone());
         ui::close_all(app);
         awake_start_with(app, None, false, false); // open-ended session, screen may sleep
         if opts.low_power {
@@ -1895,6 +1895,9 @@ fn debug(msg: &str) {
 fn restart_ping(st: &AppState, cfg: &Settings) {
     let mut tasks = lock(&st.tasks);
     tasks.drain(..).for_each(|t| t.abort());
+    if powerbank_on(st) {
+        return; // charging quietly: no network probes at all
+    }
     *tasks = ping::start(&st.ping, cfg);
 }
 

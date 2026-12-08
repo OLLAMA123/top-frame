@@ -1341,7 +1341,7 @@
       group("Sessions",
         row("Keep the display on", "Off lets the screen sleep while the Mac stays awake", onoff(A, "display")),
         row("Also with the lid closed", "For sessions you start. Switching it on asks for your password once (a small helper); normal sleep comes back when the session ends", lidToggle(false)),
-        row("Default session length", "Used by the menu switch, barwatch awake and the launch option", choose([[0, "Until stopped"], [30, "30 min"], [60, "1 h"], [120, "2 h"], [240, "4 h"], [480, "8 h"]], A, "default_minutes", 0)),
+        row("Default session length", "Used by the menu switch, topframe awake and the launch option", choose([[0, "Until stopped"], [30, "30 min"], [60, "1 h"], [120, "2 h"], [240, "4 h"], [480, "8 h"]], A, "default_minutes", 0)),
         row("When a timed session ends", null, choose([["none", "Do nothing"], ["display", "Sleep the display"], ["sleep", "Sleep the Mac"]], A, "end_action", "none")),
         row("Start a session when Top Frame starts", null, onoff(A, "start_at_launch")),
         row("Notify when a session starts or ends", null, onoff(A, "notify")),
@@ -1364,7 +1364,7 @@
         row("When the agents are done", "Only when nothing else keeps the Mac awake", choose([["none", "Notify only"], ["display", "Sleep the display"], ["sleep", "Sleep the Mac"]], A, "agent_end_action", "none")),
         row("Keep agents working with the lid closed", "Uses the same helper (password once); normal sleep returns when they are done", lidToggle(true)),
         adv(row("Agent commands", "Process names, exact case (the Claude app is not the claude command)", list(() => A.agent_names, (v) => (A.agent_names = v), "claude, opencode, kilo")))),
-      adv(group("Shortcuts", note("⌥⌘A starts or stops a session · Menu bar: Keep awake for…, or add the Keep awake module (a cup you click) · Terminal: barwatch awake 30 · URL: barwatch://awake?minutes=30"))),
+      adv(group("Shortcuts", note("⌥⌘A starts or stops a session · Menu bar: Keep awake for…, or add the Keep awake module (a cup you click) · Terminal: topframe awake 30 · URL: topframe://awake?minutes=30"))),
     ];
   }
 
@@ -1406,13 +1406,13 @@
         row("Ignore with an external display", "Closing the lid at a desk then keeps the Mac running", onoff(L, "ignore_external")),
         adv(row("Arm when Top Frame starts, even before the first arm", "Once you have armed it with the helper installed, it arms itself at every start anyway", onoff(L, "arm_at_launch")))),
       adv(group("Hook script",
-        note("Runs a script of yours right before the action, for example to save work or send a message. It runs as you, never as administrator, with no arguments; it gets BARWATCH_LID_ACTION (and LIDKILL_MODE) and is stopped at the time limit. The action follows either way. It must belong to you and other users must not be able to change it. Not run in a dry run. Off unless you switch it on."),
+        note("Runs a script of yours right before the action, for example to save work or send a message. It runs as you, never as administrator, with no arguments; it gets TOPFRAME_LID_ACTION (and LIDKILL_MODE) and is stopped at the time limit. The action follows either way. It must belong to you and other users must not be able to change it. Not run in a dry run. Off unless you switch it on."),
         row("Run a script before the action", null, onoff(L, "hook_enabled")),
         row("Script", "Full path to an executable file", text(() => L.hook || "", (v) => (L.hook = v.trim()), "/Users/you/bin/before-lid.sh")),
         row("Time limit", "1-30 s", amount(L, "hook_timeout_s", 1, 30, "s")),
         (() => {
           const m = el("div", "msg");
-          return row("Try it", "Runs the script now with BARWATCH_LID_TEST=1. Nothing powers off", wrapEl("", btn("Run script now", async (b) => {
+          return row("Try it", "Runs the script now with TOPFRAME_LID_TEST=1. Nothing powers off", wrapEl("", btn("Run script now", async (b) => {
             b.disabled = true; m.className = "msg"; m.textContent = "Running…";
             const r = await call("lid_hook_test", { path: L.hook || "", timeout: L.hook_timeout_s }); b.disabled = false;
             say(m, r, r);
@@ -1437,7 +1437,7 @@
     return [
       group("Status", info, ctl, hMsg, helper, note("While armed, sleep is off so the Mac stays on with the lid shut until the action runs. Disarming needs no password and restores normal sleep, as does quitting Top Frame.")),
       box,
-      group("Activity", log, note("Shortcuts: menu bar › Lid Action · Terminal: barwatch lid on | lid 60 | lid off | lid skip | lid test 30 | lid preview | lid report")),
+      group("Activity", log, note("Shortcuts: menu bar › Lid Action · Terminal: topframe lid on | lid 60 | lid off | lid skip | lid test 30 | lid preview | lid report")),
     ];
   }
 
@@ -1458,9 +1458,9 @@
     bar2.append(
       updateBtn(msg, "primary"),
       diagBtn(msg),
-      btn("GitHub", () => call("open_url", { url: "https://github.com/OLLAMA123/barwatch" })),
+      btn("GitHub", () => call("open_url", { url: "https://github.com/OLLAMA123/top-frame" })),
     );
-    const cli = el("pre", "cli", "barwatch toggle · reveal-all · hide · open · awake · timer 25 · status\nopen barwatch://toggle    open barwatch://timer?minutes=25");
+    const cli = el("pre", "cli", "topframe toggle · reveal-all · hide · open · awake · timer 25 · status\nopen topframe://toggle    open topframe://timer?minutes=25");
     const about = group("Top Frame " + (ctxData.version || ""), row("One tiny menu bar app", "Hide icons, watch your network, monitor your Mac. GPL-3.0-or-later.", null), (() => { const w = el("div", "set col"); w.append(bar2, msg); return w; })());
     return [about, ...backupGroups(), adv(group("Scripting", row("Command line and URLs", "Bind them to Shortcuts, Raycast or BetterTouchTool.", null), (() => { const w = el("div", "set col"); w.append(cli); return w; })()))];
   }

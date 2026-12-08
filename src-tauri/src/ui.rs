@@ -1,5 +1,5 @@
 //! The dashboard and settings windows live in a second, short-lived process of this binary
-//! (`barwatch --ui popover|settings`). The tray process spawns it on demand and never loads
+//! (`topframe --ui popover|settings`). The tray process spawns it on demand and never loads
 //! a web view itself, so idle memory stays flat no matter how often the UI was opened.
 
 use crate::{app::AppState, bar, ping::lock, rpc};
@@ -102,7 +102,7 @@ fn open_with(app: &AppHandle, kind: &'static str, anchor: Option<Rect>, welcome:
     }
     let Ok(exe) = std::env::current_exe() else { return };
     let mut cmd = Command::new(exe);
-    cmd.arg("--ui").arg(kind).env("BARWATCH_SOCK", rpc::socket_path()).stdin(Stdio::null()).stdout(Stdio::null());
+    cmd.arg("--ui").arg(kind).env("TOPFRAME_SOCK", rpc::socket_path()).stdin(Stdio::null()).stdout(Stdio::null());
     if welcome {
         cmd.arg("--welcome");
     }
@@ -455,8 +455,8 @@ pub fn run_child(kind: &str, anchor: Option<[f64; 4]>, welcome: bool, focus: Opt
                         let _ = std::fs::create_dir_all(f.parent().unwrap_or(f));
                         let _ = std::fs::write(f, format!("{}x{}", (s.width as f64 / k).round(), (s.height as f64 / k).round()));
                     }
-                    // BARWATCH_KEEP_OPEN=1 keeps it open (memory measurements, screenshots).
-                    if let (WindowEvent::Focused(false), None, false) = (e, std::env::var_os("BARWATCH_KEEP_OPEN"), PINNED.load(Relaxed)) {
+                    // TOPFRAME_KEEP_OPEN=1 keeps it open (memory measurements, screenshots).
+                    if let (WindowEvent::Focused(false), None, false) = (e, std::env::var_os("TOPFRAME_KEEP_OPEN"), PINNED.load(Relaxed)) {
                         dismiss(&w2);
                     }
                 });
@@ -482,7 +482,7 @@ pub fn run_lidpage(url: &str, secs: u64, label: &str) {
     let end = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64) + secs * 1000;
     let label = serde_json::to_string(label).unwrap_or_default();
     let script = format!(
-        r#"(()=>{{const end={end},act={label};const add=()=>{{if(document.getElementById("__bwlid"))return;const d=document.createElement("div");d.id="__bwlid";d.style.cssText="position:fixed;z-index:2147483647;left:50%;top:14px;transform:translateX(-50%);background:rgba(24,24,27,.94);color:#fff;font:600 15px -apple-system,system-ui;padding:9px 10px 9px 16px;border-radius:12px;display:flex;gap:14px;align-items:center;box-shadow:0 8px 28px rgba(0,0,0,.4)";const t=document.createElement("span");const b=document.createElement("button");b.textContent="Cancel lid action";b.style.cssText="font:600 14px -apple-system,system-ui;padding:7px 12px;border-radius:8px;border:0;background:#ff453a;color:#fff;cursor:pointer";b.onclick=()=>{{location.href="barwatch-lid://cancel"}};d.append(t,b);(document.body||document.documentElement).append(d);const tick=()=>{{const s=Math.max(0,Math.ceil((end-Date.now())/1000));t.textContent=act==="preview"?"Preview: lid action in "+s+" s":"Top Frame will "+act+" in "+s+" s"}};tick();setInterval(tick,250)}};if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",add);else add()}})();"#
+        r#"(()=>{{const end={end},act={label};const add=()=>{{if(document.getElementById("__bwlid"))return;const d=document.createElement("div");d.id="__bwlid";d.style.cssText="position:fixed;z-index:2147483647;left:50%;top:14px;transform:translateX(-50%);background:rgba(24,24,27,.94);color:#fff;font:600 15px -apple-system,system-ui;padding:9px 10px 9px 16px;border-radius:12px;display:flex;gap:14px;align-items:center;box-shadow:0 8px 28px rgba(0,0,0,.4)";const t=document.createElement("span");const b=document.createElement("button");b.textContent="Cancel lid action";b.style.cssText="font:600 14px -apple-system,system-ui;padding:7px 12px;border-radius:8px;border:0;background:#ff453a;color:#fff;cursor:pointer";b.onclick=()=>{{location.href="topframe-lid://cancel"}};d.append(t,b);(document.body||document.documentElement).append(d);const tick=()=>{{const s=Math.max(0,Math.ceil((end-Date.now())/1000));t.textContent=act==="preview"?"Preview: lid action in "+s+" s":"Top Frame will "+act+" in "+s+" s"}};tick();setInterval(tick,250)}};if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",add);else add()}})();"#
     );
     let app = tauri::Builder::default()
         .setup(move |app| {
@@ -496,7 +496,7 @@ pub fn run_lidpage(url: &str, secs: u64, label: &str) {
                 .always_on_top(true)
                 .initialization_script(&script)
                 .on_navigation(move |u| {
-                    if u.scheme() == "barwatch-lid" {
+                    if u.scheme() == "topframe-lid" {
                         thread::spawn(|| {
                             let _ = rpc::call_blocking("lid_cancel", Value::Null);
                             std::process::exit(0);

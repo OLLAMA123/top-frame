@@ -14,6 +14,7 @@ use serde::Serialize;
 use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 
 /// Bundle id of the bundled app: must always stay visible or the user loses the menu.
+// The bundle id keeps the old name: changing it would cut existing installs off from updates.
 pub const OWN_ID: &str = "io.github.ollama123.barwatch";
 /// Legacy menu extras (Siri, Time Machine, VPN...) live in this one bundle.
 pub const SYSTEM_UI_SERVER: &str = "com.apple.systemuiserver";
@@ -242,10 +243,10 @@ mod imp {
             let assertion: Retained<AnyObject> = msg_send![msg_send![assertion_cls, alloc], init];
             let done = RcBlock::new(|err: *mut NSError| {
                 if !err.is_null() {
-                    eprintln!("barwatch: menu bar assertion failed to activate");
+                    eprintln!("topframe: menu bar assertion failed to activate");
                     ACTIVE.store(false, Relaxed);
-                } else if std::env::var_os("BARWATCH_DEBUG").is_some() {
-                    eprintln!("barwatch: menu bar assertion active");
+                } else if std::env::var_os("TOPFRAME_DEBUG").is_some() {
+                    eprintln!("topframe: menu bar assertion active");
                 }
             });
             let _: () = msg_send![&*assertion, activateWithConfiguration: &*config, completionHandler: &*done];

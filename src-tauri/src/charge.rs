@@ -5,7 +5,7 @@
 //! limit lives in macOS's power daemon and the battery firmware enforces it, so it also holds
 //! while the Mac sleeps or Top Frame is not running, and it needs no root helper.
 //!
-//! The private PowerUI framework is only loaded by `barwatch --charge ...`, a short-lived
+//! The private PowerUI framework is only loaded by `topframe --charge ...`, a short-lived
 //! child process, so the menu bar process never maps it.
 
 use serde::{Deserialize, Serialize};
@@ -125,7 +125,7 @@ mod mcl {
     }
 }
 
-/// `barwatch --charge get|set <percent>|full`: prints the result as JSON. Exit code 1 on error.
+/// `topframe --charge get|set <percent>|full`: prints the result as JSON. Exit code 1 on error.
 #[cfg(target_os = "macos")]
 pub fn child_main(args: &[String]) -> i32 {
     let res = match args.first().map(String::as_str) {
@@ -148,7 +148,7 @@ pub fn child_main(args: &[String]) -> i32 {
     }
 }
 
-/// Runs `barwatch --charge ...` and returns its answer.
+/// Runs `topframe --charge ...` and returns its answer.
 pub fn run(args: &[&str]) -> Result<Info, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut a = vec!["--charge"];

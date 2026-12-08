@@ -33,7 +33,7 @@
   const charge = { supported: true, limit: 80, limits: [80, 85, 90, 95, 100] };
   const lid = { supported: true, helper: false, armed: false, armed_left: null, pending_left: null, skip_next: false, action: "power off", log: ["14:02:11  armed: closing the lid will power off", "14:05:40  lid closed: ignored, an external display is connected"] };
   const api = {
-    dash: () => ({ version: "0.14.0", paused: false, net_up: [99.88, 99.97], lid, awake, awake_left: awake ? 1500 : null, awake_trigger: awake, awake_why: "Claude Code is working", agents: [{ name: "Claude Code", pid: 4211, working: true }, { name: "OpenCode", pid: 5120, working: false }], awake_stats: [2, 5400], timer: timer ? [Math.max(1, timer - Math.floor(Date.now() / 1000)), 300] : null, hide: hideMode,
+    dash: () => ({ version: "0.14.1", paused: false, net_up: [99.88, 99.97], lid, awake, awake_left: awake ? 1500 : null, awake_trigger: awake, awake_why: "Claude Code is working", agents: [{ name: "Claude Code", pid: 4211, working: true }, { name: "OpenCode", pid: 5120, working: false }], awake_stats: [2, 5400], timer: timer ? [Math.max(1, timer - Math.floor(Date.now() / 1000)), 300] : null, hide: hideMode,
       outages: [{ start: Math.floor(Date.now() / 1000) - 7200, end: Math.floor(Date.now() / 1000) - 7100 }, { start: Math.floor(Date.now() / 1000) - 86400, end: Math.floor(Date.now() / 1000) - 86400 + 45 }],
       snap: {
       host: "MacBook-Pro", os: "macOS 27.2.1", uptime: 191000, cpu: H.cpu.at(-1), cpu_user: H.cpu.at(-1) * 0.7, cpu_system: H.cpu.at(-1) * 0.3, cpu_idle: 100 - H.cpu.at(-1),
@@ -63,7 +63,7 @@
     smart: () => "Verified", traceroute: ({ host }) => [{ n: 1, ip: "192.168.1.1", ms: 2.4 }, { n: 2, ip: null, ms: null }, { n: 3, ip: host, ms: 14.1 }],
     speed_test: () => new Promise((r) => setTimeout(() => r({ down_mbps: 582, up_mbps: 45, rtt_ms: 39, down_lat_ms: 141, up_lat_ms: 656, rpm: 91, grade: "F", iface: "en0", kind: "wifi", data_mb: 1245, wifi_link: 1441, wifi_rssi: -50, wifi_band: 5,
       verdict: "Wi-Fi is not the limit (link 1441 Mbit/s): this is what your internet line delivers. Latency jumps from 39 to 656 ms while uploading (bufferbloat, grade F): calls and games lag when the line is busy. Turn on SQM or Smart Queue in the router." }), 1500)),
-    charge_get: () => charge, charge_set: ({ limit }) => Object.assign(charge, { limit }), charge_full: () => charge, wifi_power: () => null, wifi_name_access: () => "asked", update_check: () => ({ latest: "v0.7.0", url: "https://github.com/OLLAMA123/barwatch", newer: false }),
+    charge_get: () => charge, charge_set: ({ limit }) => Object.assign(charge, { limit }), charge_full: () => charge, wifi_power: () => null, wifi_name_access: () => "asked", update_check: () => ({ latest: "v0.7.0", url: "https://github.com/OLLAMA123/top-frame", newer: false }),
     dns_info: () => ({ servers: ["192.168.1.1"], service: "Wi-Fi", interface: "en0", presets: ["default", "cloudflare", "google", "quad9", "114dns", "dnscrypt-proxy"] }),
     dns_set: ({ preset }) => `DNS for Wi-Fi: ${preset}`, dns_set_custom: ({ servers }) => `DNS for Wi-Fi: ${servers}`, dns_flush: () => "DNS cache flushed",
     hide_status: () => ({ supported: true, active: false, mode: hideMode, backend: "assessment", note: "Experimental: hides the menu bar items of apps you do not keep visible. Uses a private macOS 27 API (same approach as Dimble)." }),

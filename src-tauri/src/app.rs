@@ -154,7 +154,7 @@ fn menu_rows(cfg: &Settings, s: &stats::Snapshot, v: &ping::View) -> Vec<String>
     ]
 }
 
-/// The menu rows as plain text (`barwatch stats`, "Copy Stats").
+/// The menu rows as plain text (`topframe stats`, "Copy Stats").
 fn stats_text(st: &AppState) -> String {
     let (cfg, snap) = (lock(&st.cfg).clone(), lock(&st.snap).clone());
     let view = lock(&st.ping).view();
@@ -635,7 +635,7 @@ fn lid_open_page(st: &AppState, cfg: &LidSettings, secs: u32, preview: bool) {
     let Ok(exe) = std::env::current_exe() else { return };
     let child = std::process::Command::new(exe)
         .args(["--lidpage", &cfg.page_url, &secs.to_string(), if preview { "preview" } else { lid_action_name(&cfg.action) }])
-        .env("BARWATCH_SOCK", rpc::socket_path())
+        .env("TOPFRAME_SOCK", rpc::socket_path())
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .spawn();
@@ -1151,12 +1151,12 @@ fn spawn_sampler(app: AppHandle) {
         .spawn(move || {
             let st = a.state::<AppState>();
             let mut sampler = stats::Sampler::new(&st.data_dir.join("usage.json"));
-            let debug = std::env::var_os("BARWATCH_DEBUG").is_some();
+            let debug = std::env::var_os("TOPFRAME_DEBUG").is_some();
             let (mut n, mut prev_captive, mut trimmed, mut watched) = (0u32, String::new(), Instant::now(), Instant::now());
             loop {
                 n += 1;
                 if debug && n % 5 == 3 {
-                    eprintln!("barwatch status items:\n{}", bar::debug_rects(&lock(&st.bar)));
+                    eprintln!("topframe status items:\n{}", bar::debug_rects(&lock(&st.bar)));
                 }
                 let cfg = lock(&st.cfg).clone();
                 let ui = st.ui_open.load(Relaxed) > 0;
@@ -1495,7 +1495,7 @@ fn rebuild_bar(app: &AppHandle) {
         }
         if let Some(m) = st.menu.get() {
             if let Err(e) = bar::rebuild(&a, &mut lock(&st.bar), &cfg, &m.menu) {
-                eprintln!("barwatch: menu bar items: {e}");
+                eprintln!("topframe: menu bar items: {e}");
             }
         }
         if mode != hide::Mode::All {
@@ -1560,7 +1560,7 @@ fn do_hide(app: &AppHandle, mode: hide::Mode, cfg: &HideSettings) -> Result<(), 
             let _ = a.run_on_main_thread(move || {
                 let cfg = lock(&a2.state::<AppState>().cfg).hide.clone();
                 if let Err(e) = hide::rehide_always(&cfg) {
-                    eprintln!("barwatch: hide: {e}");
+                    eprintln!("topframe: hide: {e}");
                 }
             });
         });
@@ -1578,7 +1578,7 @@ fn hide_post(app: &AppHandle, mode: hide::Mode) {
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Err(e) = do_hide(&a, mode, &cfg) {
-            eprintln!("barwatch: hide: {e}");
+            eprintln!("topframe: hide: {e}");
         }
     });
 }
@@ -1618,7 +1618,7 @@ fn announce_hidden() {
     let now = history::unix_now();
     if now.saturating_sub(LAST.load(Relaxed)) >= 60 {
         LAST.store(now, Relaxed);
-        alerts::notify("Menu bar icons hidden", "Press ⌥⌘, or run `barwatch reveal` to bring them back.");
+        alerts::notify("Menu bar icons hidden", "Press ⌥⌘, or run `topframe reveal` to bring them back.");
     }
 }
 
@@ -1754,10 +1754,10 @@ struct Dash {
     lid: LidView,
 }
 
-/// `BARWATCH_DEBUG=1` logs UI calls, which is how a headless run proves the web view loaded.
+/// `TOPFRAME_DEBUG=1` logs UI calls, which is how a headless run proves the web view loaded.
 fn debug(msg: &str) {
-    if std::env::var_os("BARWATCH_DEBUG").is_some() {
-        eprintln!("barwatch ui: {msg}");
+    if std::env::var_os("TOPFRAME_DEBUG").is_some() {
+        eprintln!("topframe ui: {msg}");
     }
 }
 
@@ -1935,7 +1935,7 @@ fn icon_spacing(px: Option<u32>) -> Result<Value, String> {
     }
 }
 
-/// Command line and `barwatch://` URL actions.
+/// Command line and `topframe://` URL actions.
 async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, String> {
     let st = app.state::<AppState>();
     match action {
@@ -1976,14 +1976,14 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
             t if t == "test" || t.starts_with("test ") => {
                 let secs = t[4..].trim().parse::<u64>().unwrap_or(20);
                 if !(1..=300).contains(&secs) {
-                    return Err("use: barwatch lid test [1-300 seconds]".into());
+                    return Err("use: topframe lid test [1-300 seconds]".into());
                 }
                 lid_test(app, secs)?;
             }
             "on" | "" => lid_arm(app, None)?,
             a => match a.parse::<u64>() {
                 Ok(m) if (1..=10_080).contains(&m) => lid_arm(app, Some(m * 60))?,
-                _ => return Err("use: barwatch lid on|off|<minutes>|skip|cancel|status|test [s]|preview|report".into()),
+                _ => return Err("use: topframe lid on|off|<minutes>|skip|cancel|status|test [s]|preview|report".into()),
             },
         },
         "update" => {
@@ -1998,7 +1998,7 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
                 "full" => charge_json(&["full"]).await,
                 "off" => charge_json(&["set", "100"]).await,
                 p if p.parse::<u8>().is_ok_and(|p| (50..=100).contains(&p)) => charge_json(&["set", p]).await,
-                _ => Err("use: barwatch charge <80-100>|off|full|status".into()),
+                _ => Err("use: topframe charge <80-100>|off|full|status".into()),
             };
         }
         "status" => {}
@@ -2029,7 +2029,7 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         }
         // `move <app name or bundle id> visible|hidden|always-hidden`, like `dimble://move`.
         "move" => {
-            let (who, to) = arg.rsplit_once(' ').ok_or("use: barwatch move <app> visible|hidden|always-hidden")?;
+            let (who, to) = arg.rsplit_once(' ').ok_or("use: topframe move <app> visible|hidden|always-hidden")?;
             let apps = on_main(app, || hide::running_apps(false)).await.unwrap_or_default();
             let w = who.to_lowercase();
             let bundle = apps
@@ -2068,7 +2068,7 @@ fn quit_target(pid: i64) -> Option<i32> {
     i32::try_from(pid).ok().filter(|p| *p > 1 && i64::from(*p) != i64::from(std::process::id()))
 }
 
-/// `barwatch://` links can be opened by any web page or app. They must not arm the lid action
+/// `topframe://` (and legacy `barwatch://`) links can be opened by any web page or app. They must not arm the lid action
 /// (it powers the Mac off on lid close) or change the battery charge limit; disarming, skipping
 /// and cancelling stay allowed.
 fn url_allowed(action: &str, arg: &str) -> bool {
@@ -2171,7 +2171,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             st.wake();
             Ok(Value::Null)
         }
-        // Lets Barwatch read the Wi-Fi network name: the system prompt, or the settings pane
+        // Lets Top Frame read the Wi-Fi network name: the system prompt, or the settings pane
         // once it was answered (or Location Services are off).
         "wifi_name_access" => {
             let status = blocking(wifi::location::status).await?;
@@ -2328,7 +2328,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             *lock(&st.nosleep) = None;
             to_json(lid_view(&st))
         }
-        // Trial run from the settings: the real script, no power action, BARWATCH_LID_TEST=1.
+        // Trial run from the settings: the real script, no power action, TOPFRAME_LID_TEST=1.
         "lid_hook_test" => {
             let path = str_arg(&args, "path")?.to_string();
             let secs = args.get("timeout").and_then(Value::as_u64).unwrap_or(5).clamp(1, 30) as u32;
@@ -2410,7 +2410,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
 #[cfg(target_os = "macos")]
 fn relink_login_item(auto: &tauri_plugin_autostart::AutoLaunchManager) {
     use std::os::unix::process::CommandExt;
-    // Label and file name are the `app_name` given to the autostart plugin in `run`.
+    // Label and file name are the `app_name` given to the autostart plugin in `run` (still "Barwatch":
+    // renaming it would leave a second, stale login item behind on every existing install).
     let Some(home) = std::env::var_os("HOME") else { return };
     let plist = PathBuf::from(home).join("Library/LaunchAgents/Barwatch.plist");
     let before = std::fs::read(&plist).ok();
@@ -2550,7 +2551,7 @@ pub fn run() {
                 }
             }
             // First launch: write the defaults (so this happens once) and say hello.
-            if first_run && std::env::var_os("BARWATCH_NO_WELCOME").is_none() {
+            if first_run && std::env::var_os("TOPFRAME_NO_WELCOME").is_none() {
                 let _ = cfg.save(&st.cfg_path);
                 ui::welcome(&handle);
             }
@@ -2563,7 +2564,7 @@ pub fn run() {
                         &format!("Closing the lid will {}. Disarm it from the menu bar.", lid_action_name(&cfg.lid.action)),
                     ),
                     Ok(()) => {}
-                    Err(e) => eprintln!("barwatch: lid action: {e}"),
+                    Err(e) => eprintln!("topframe: lid action: {e}"),
                 }
             }
             if cfg.awake.start_at_launch {
@@ -2572,7 +2573,7 @@ pub fn run() {
             // `--show` opens the settings window right away (handy for CLI launches).
             if std::env::args().any(|a| a == "--show") {
                 ui::open(&handle, "settings", None);
-                if std::env::var_os("BARWATCH_DEBUG").is_some() {
+                if std::env::var_os("TOPFRAME_DEBUG").is_some() {
                     // Memory measurements: close the window again to prove the web view is freed.
                     let h = handle.clone();
                     tauri::async_runtime::spawn(async move {
@@ -2603,16 +2604,16 @@ pub fn run() {
         }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => ui::open(app, "popover", None),
-        // `barwatch://toggle`, `barwatch://reveal-all`, `barwatch://timer?minutes=25`, ...
+        // `topframe://toggle`, `topframe://reveal-all`, `topframe://timer?minutes=25`, ... (`barwatch://` from before the rename still works)
         RunEvent::Opened { urls } => {
-            for url in urls.iter().filter(|u| u.scheme() == "barwatch") {
+            for url in urls.iter().filter(|u| matches!(u.scheme(), "topframe" | "barwatch")) {
                 let action = url.host_str().unwrap_or("").to_string();
                 // Every query value, in order: `move?icon=Tailscale&to=hidden` is "Tailscale hidden".
                 let arg = url.query_pairs().map(|(_, v)| v.into_owned()).collect::<Vec<_>>().join(" ");
                 if !url_allowed(&action, &arg) {
                     alerts::notify(
                         "Link ignored",
-                        &format!("barwatch://{action} links are off for safety. Use the menu or `barwatch {action}`."),
+                        &format!("topframe://{action} links are off for safety. Use the menu or `topframe {action}`."),
                     );
                     continue;
                 }

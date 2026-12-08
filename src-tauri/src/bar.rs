@@ -23,7 +23,7 @@ use tauri::{
 
 /// Tooltips are for accessibility and mouse-over; refreshing them every tick would be wasted work.
 const TIP_EVERY: Duration = Duration::from_secs(8);
-// Debug counters (BARWATCH_DEBUG): time spent in status item calls, nanoseconds and call counts.
+// Debug counters (TOPFRAME_DEBUG): time spent in status item calls, nanoseconds and call counts.
 static ICON_NS: AtomicU64 = AtomicU64::new(0);
 static ICON_N: AtomicU64 = AtomicU64::new(0);
 /// Item id used for the single combined item and as the app-glyph fallback.
@@ -569,7 +569,7 @@ pub fn unplaced(bar: &Bar) -> bool {
     })
 }
 
-/// One line per status item with its on-screen rectangle (`BARWATCH_DEBUG=1`), the only way
+/// One line per status item with its on-screen rectangle (`TOPFRAME_DEBUG=1`), the only way
 /// to check the layout without screen-recording permission.
 pub fn debug_rects(bar: &Bar) -> String {
     let avg = ICON_NS.load(Relaxed) as f64 / ICON_N.load(Relaxed).max(1) as f64 / 1e6;

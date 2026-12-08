@@ -1,4 +1,4 @@
-/* Barwatch UI: a Liquid Glass design system for the dashboard and the settings window.
+/* Top Frame UI: a Liquid Glass design system for the dashboard and the settings window.
    Plain CSS, system fonts and colours, light and dark.
    The dashboard window is transparent. A native material sits behind the page:
    html[data-m=glass]   real Liquid Glass (NSGlassEffectView, macOS 26+)

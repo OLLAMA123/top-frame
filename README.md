@@ -13,10 +13,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OLLAMA123/barwatch/releases/latest"><img alt="Download the latest release" src="https://img.shields.io/github/v/release/OLLAMA123/barwatch?label=download&color=0a84ff"></a>
-  <a href="https://github.com/OLLAMA123/barwatch/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/OLLAMA123/barwatch/total?color=30d158"></a>
-  <a href="https://github.com/OLLAMA123/barwatch/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/OLLAMA123/barwatch?style=flat&color=ff9f0a"></a>
-  <a href="https://github.com/OLLAMA123/barwatch/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/OLLAMA123/barwatch/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/OLLAMA123/top-frame/releases/latest"><img alt="Download the latest release" src="https://img.shields.io/github/v/release/OLLAMA123/top-frame?label=download&color=0a84ff"></a>
+  <a href="https://github.com/OLLAMA123/top-frame/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/OLLAMA123/top-frame/total?color=30d158"></a>
+  <a href="https://github.com/OLLAMA123/top-frame/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/OLLAMA123/top-frame?style=flat&color=ff9f0a"></a>
+  <a href="https://github.com/OLLAMA123/top-frame/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/OLLAMA123/top-frame/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="macOS 12+" src="https://img.shields.io/badge/macOS-12%2B-blue">
   <img alt="Apple Silicon and Intel" src="https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-8e8e93">
   <img alt="License GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-green">
@@ -78,7 +78,7 @@ A **Keep awake** cup can live in the menu bar too (click it, or press ⌥⌘A), 
 ## Why it is light
 
 - **The menu bar process never loads a web view.** It is Rust plus AppKit status items. Measured on an M3 Max, macOS 27.2: **21-22 MB physical footprint**, 9 threads, about 2% of one core with three live graph items at a 2 s interval (about 0.3% with a single text item).
-- **The dashboard is a second, short-lived process.** Click an item and `barwatch --ui popover` starts; close the window and the process, its WebKit helpers and every byte they held are gone. The tray process stays at 21 MB no matter how often you open it. (Open: about 31 MB for the window process plus about 60 MB of WebKit helpers; closed: 0.)
+- **The dashboard is a second, short-lived process.** Click an item and `topframe --ui popover` starts; close the window and the process, its WebKit helpers and every byte they held are gone. The tray process stays at 21 MB no matter how often you open it. (Open: about 31 MB for the window process plus about 60 MB of WebKit helpers; closed: 0.)
 - Sampling is selective: sensors, Wi-Fi, Bluetooth and the process table are only read while the dashboard is open. History lives in fixed-size ring buffers. The heap is trimmed back to the OS after start-up and after every close.
 - Status item graphs are 36 px template images drawn in plain Rust (no font, image or chart library), redrawn at most every 6 s; titles update every tick.
 - No telemetry, no account. See [Privacy](#privacy).
@@ -90,12 +90,12 @@ Details and the measurement method: [docs/RAM.md](docs/RAM.md), [docs/ARCHITECTU
 Easiest, on any Mac (also updates an existing install):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OLLAMA123/barwatch/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/OLLAMA123/top-frame/main/scripts/install.sh | bash
 ```
 
 It downloads the latest release, checks its SHA-256, puts Top Frame in Applications, clears the download quarantine and opens it. After that Top Frame keeps itself up to date: it checks every 6 hours and installs new versions on its own while you are not using it (Settings › General).
 
-Or download the latest `.dmg` from [Releases](https://github.com/OLLAMA123/barwatch/releases), drag **Top Frame** to Applications and open it. Builds are not notarized yet: on first launch macOS asks you to confirm: open **System Settings › Privacy & Security** and click **Open Anyway**, or run `xattr -dr com.apple.quarantine "/Applications/Top Frame.app"` once.
+Or download the latest `.dmg` from [Releases](https://github.com/OLLAMA123/top-frame/releases), drag **Top Frame** to Applications and open it. Builds are not notarized yet: on first launch macOS asks you to confirm: open **System Settings › Privacy & Security** and click **Open Anyway**, or run `xattr -dr com.apple.quarantine "/Applications/Top Frame.app"` once.
 
 macOS 26 and later also ask you to allow every app's menu bar items under **System Settings › Menu Bar**. If nothing appears, that is the reason (Settings › Top Frame has a shortcut button).
 
@@ -103,10 +103,10 @@ macOS 26 and later also ask you to allow every app's menu bar items under **Syst
 
 Automatic updates replace the app in place, so an existing copy may still be named `Barwatch.app` in Finder. Run the installer above to switch to `Top Frame.app`. If you move the app manually, toggle **Launch at login** off and back on to refresh its path.
 
-Optional, to set up or refresh the `barwatch` command in a terminal:
+Optional, to set up the `topframe` command in a terminal (the executable inside the app is still named `barwatch`, so older symlinks keep working):
 
 ```bash
-ln -sf "/Applications/Top Frame.app/Contents/MacOS/barwatch" /opt/homebrew/bin/barwatch
+ln -sf "/Applications/Top Frame.app/Contents/MacOS/barwatch" /opt/homebrew/bin/topframe
 ```
 
 Maintainers: run **Actions › Release › Run workflow** (or push a `v*` tag) to build the universal `.dmg` and attach it to a GitHub release.
@@ -114,7 +114,7 @@ Maintainers: run **Actions › Release › Run workflow** (or push a `v*` tag) t
 Build from source:
 
 ```bash
-git clone https://github.com/OLLAMA123/barwatch && cd barwatch
+git clone https://github.com/OLLAMA123/top-frame && cd top-frame
 npm install && npm run tauri build      # needs Rust (rustup) and Xcode command line tools
 ```
 
@@ -150,21 +150,21 @@ macOS 27 only. **Experimental**: see [limits](#limits-and-honest-notes).
 
 ### More than the originals
 
-Alerts (CPU, memory pressure, disk space, battery, temperature, latency, loss, outage, captive portal) · **keep awake** · **timer** with menu bar countdown · **speed test** (Apple `networkQuality`) · **traceroute** · Wi-Fi on / off · per-process network and energy · diagnostics report · settings export, import and reset · update check · Dock icon option · launch at login · a **command line and `barwatch://` URLs** for Shortcuts, Raycast or BetterTouchTool:
+Alerts (CPU, memory pressure, disk space, battery, temperature, latency, loss, outage, captive portal) · **keep awake** · **timer** with menu bar countdown · **speed test** (Apple `networkQuality`) · **traceroute** · Wi-Fi on / off · per-process network and energy · diagnostics report · settings export, import and reset · update check · Dock icon option · launch at login · a **command line and `topframe://` URLs** for Shortcuts, Raycast or BetterTouchTool:
 
 ```bash
-barwatch toggle | hide | reveal | reveal-all | open | settings
-barwatch awake on | off          barwatch timer 25 | stop
-barwatch charge 80 | off | full  (battery charge limit)
-barwatch pause | resume | status | stats | quit
-open "barwatch://toggle"         open "barwatch://timer?minutes=25"
+topframe toggle | hide | reveal | reveal-all | open | settings
+topframe awake on | off          topframe timer 25 | stop
+topframe charge 80 | off | full  (battery charge limit)
+topframe pause | resume | status | stats | quit
+open "topframe://toggle"         open "topframe://timer?minutes=25"
 ```
 
-Any web page can open a `barwatch://` link, so links cannot arm the lid action or change the charge limit (disarming, skipping and cancelling work); use the menu or the command line for those.
+Any web page can open a `topframe://` link, so links cannot arm the lid action or change the charge limit (disarming, skipping and cancelling work); use the menu or the command line for those.
 
 ### Keep awake (Amphetamine-style)
 
-- Sessions of any length up to 24 h, until a clock time (type `18:30`) or open-ended, from the dashboard, the menu (**Keep awake for…**), `barwatch awake 30` or `barwatch://awake?minutes=30`.
+- Sessions of any length up to 24 h, until a clock time (type `18:30`) or open-ended, from the dashboard, the menu (**Keep awake for…**), `topframe awake 30` or `topframe://awake?minutes=30`.
 - Option to let the display sleep while the Mac stays awake; notifications when a session starts or ends; start a session at launch.
 - **Triggers**: stay awake while on the power adapter, while the battery is above a level, while the CPU is busy, while chosen apps run, on chosen Wi-Fi networks, while an external display is connected, or while a download or upload runs (held a minute after it slows). Stopping by hand pauses the trigger until its condition clears. The dashboard says which trigger keeps the Mac awake.
 - **AI agents**: stays awake while Claude Code, OpenCode, Kilo Code, Codex, Gemini CLI, Aider (or any command you list) is working, and lets the Mac sleep once it is done. "Working" is output in its terminal (they all animate a spinner while busy) or 2% CPU or more from the agent and everything it started (builds, tests); "done" is quiet for 1-30 minutes. Then a notification ("Claude Code finished"), and optionally the display or the whole Mac goes to sleep. Agents can keep working with the lid closed (power helper). The screen may sleep while an agent works. One process scan every 5 s, in-process (no `pgrep`), about 2 ms.
@@ -172,25 +172,25 @@ Any web page can open a `barwatch://` link, so links cannot arm the lid action o
 
 ### Charge limit (from AlDente)
 
-- Stop charging at 80, 85, 90 or 95% (Tools tab, or `barwatch charge 80`), or charge to 100% once before a trip (`barwatch charge full`).
+- Stop charging at 80, 85, 90 or 95% (Tools tab, or `topframe charge 80`), or charge to 100% once before a trip (`topframe charge full`).
 - Uses macOS's own charge limit (macOS 26.4 or later on Mac laptops): recent firmware dropped the SMC keys AlDente-style tools write, and the limit now lives in macOS's power daemon. So it holds while the Mac sleeps and while Top Frame is not running, and needs no administrator password or helper. The private framework is only loaded by a short-lived child process, never by the menu bar process.
 
 ### Lid action (from Lidkill)
 
-- Arm it from the menu bar (**Lid Action**), Settings › Lid action, the dashboard's Tools tab or `barwatch lid on` (`lid 60` for an hour, `lid off`, `lid skip`, `lid cancel`, `lid status`).
+- Arm it from the menu bar (**Lid Action**), Settings › Lid action, the dashboard's Tools tab or `topframe lid on` (`lid 60` for an hour, `lid off`, `lid skip`, `lid cancel`, `lid status`).
 - While armed, closing the lid powers the Mac off, restarts it, or does a hard shut down / hard restart (no app save prompts).
 - The lid must stay shut for the delay (0-60 s); opening it cancels. Cancel a countdown from the menu, or skip the next close.
 - Only on battery or only on the adapter, ignore while an external display is connected, notification, dry run, presets (Default, Safe, Desk, Guard, Battery), activity log.
 - Lid events come straight from IOKit (no polling), and the lid and conditions are checked again at the moment of action.
 - The first arm asks for the administrator password once: it installs a small root helper that switches sleep off (so the Mac stays on with the lid shut) and runs only the allow-listed actions. From then on the lid action arms itself every time Top Frame starts, with no password and a notification; disarm it from the menu, or remove the helper to stop that. Disarming needs no password; sleep comes back when nothing needs it, when Top Frame quits or if it crashes. Optional hook script (off by default): runs a script of yours, as you and never as administrator, right before the action, with a 1-30 s limit and ownership/permission checks before every run.
-- Also from Lidkill: **cut power** (`halt -nq`, no disk flush), keep counting when the lid reopens (option), notification sound, **Lid Page** (a website with the countdown and Cancel, locked to that site), **preview countdown**, **lid test** (`barwatch lid test 30`, logs only) and a **diagnostic report** (`barwatch lid report`). Everything stays off until you arm it.
+- Also from Lidkill: **cut power** (`halt -nq`, no disk flush), keep counting when the lid reopens (option), notification sound, **Lid Page** (a website with the countdown and Cancel, locked to that site), **preview countdown**, **lid test** (`topframe lid test 30`, logs only) and a **diagnostic report** (`topframe lid report`). Everything stays off until you arm it.
 
 ### Newer extras
 
 - Dashboard opens on the card of the menu bar item you clicked; `⌘1`–`⌘4` switch tabs, `⌘,` opens Settings, `Esc` closes.
 - The dashboard is always solid: the Liquid Glass and frosted materials were removed in 0.9 (about 200 MB more graphics memory while open).
 - **Power & fans** (Stats' Sensors): fan speeds, Mac power draw, adapter / battery / GPU watts, voltages, currents, CPU cluster and GPU clocks. Menu bar modules **Power draw** and **Fan speed** read three SMC keys per tick and cost no measurable CPU.
-- **Extras** (Dimble): app launchers with the app's icon, Shortcut buttons, separators, AirDrop and Lock screen items. `barwatch layout [set JSON|FILE]`, `barwatch move <app> visible|hidden|always-hidden`, `barwatch://move?icon=X&to=hidden`.
+- **Extras** (Dimble): app launchers with the app's icon, Shortcut buttons, separators, AirDrop and Lock screen items. `topframe layout [set JSON|FILE]`, `topframe move <app> visible|hidden|always-hidden`, `topframe://move?icon=X&to=hidden`.
 - **Quit** a process from the Processes tab (asks twice).
 - **Sleep display** and **Sleep Mac** buttons.
 - Temperature in °C or °F, network speeds in bytes or bits.
@@ -217,7 +217,7 @@ Legend: ✅ done, 🟡 partly, ❌ not implemented.
 | Panel or row with hidden icons, type to find | 🟡 type-to-find list of menu bar apps (Tools tab); picking one reveals its icon |
 | Search the menu bar (⌥⌘K) | 🟡 ⌥⌘K opens that finder |
 | Keep Live Activities | ❌ |
-| Shortcuts actions, `dimble://` links | ✅ CLI and `barwatch://` links incl. `layout` get / set and `move` (use them from Shortcuts with "Open URLs" or "Run Shell Script") |
+| Shortcuts actions, `dimble://` links | ✅ CLI and `topframe://` links incl. `layout` get / set and `move` (use them from Shortcuts with "Open URLs" or "Run Shell Script") |
 | Per-display behavior | ❌ |
 | Built-in replacements (media, AirDrop, camera pill, focus...) | 🟡 AirDrop, Lock screen, Shortcut buttons, keep-awake and timer; no media, Focus or camera pill (private or polling APIs) |
 | Separators, app launchers | ✅ |
@@ -277,7 +277,7 @@ Changing DNS or flushing the cache goes through macOS's own administrator dialog
 
 ## Limits and honest notes
 
-- **Hiding uses a private macOS 27 API** (`MenuBarClientCore` assessment mode, the same mechanism Dimble relies on). The call is accepted on macOS 27.2.1 and the Hidden / Revealed / All switching works, but the author could not look at the screen while developing (no screen-recording or accessibility access), so the visual result, including whether Top Frame's own items stay visible while others are hidden, is **unverified**. Hotkeys, `barwatch reveal` and `barwatch://reveal-all` always work even if the icons are gone. Apple may change the API in any point release, and it cannot be offered on older systems (the old "push icons off screen" trick no longer works on macOS 27). Hiding can only work per app, as in Dimble. Run from a bundled `.app`: an unbundled dev binary has no bundle id and hides its own items too.
+- **Hiding uses a private macOS 27 API** (`MenuBarClientCore` assessment mode, the same mechanism Dimble relies on). The call is accepted on macOS 27.2.1 and the Hidden / Revealed / All switching works, but the author could not look at the screen while developing (no screen-recording or accessibility access), so the visual result, including whether Top Frame's own items stay visible while others are hidden, is **unverified**. Hotkeys, `topframe reveal` and `topframe://reveal-all` always work even if the icons are gone. Apple may change the API in any point release, and it cannot be offered on older systems (the old "push icons off screen" trick no longer works on macOS 27). Hiding can only work per app, as in Dimble. Run from a bundled `.app`: an unbundled dev binary has no bundle id and hides its own items too.
 - Some Control Center extras (AirDrop, Focus, a running timer) are removed by macOS itself while hiding is active and return when it ends.
 - Notifications are delivered with `osascript`, so macOS attributes them to *Script Editor*.
 - Wi-Fi network names need a one-time Location Services permission (macOS rule); Top Frame never reads your location. Fan control is not offered. On macOS 27 the CPU / Neural Engine / DRAM energy counters read zero for apps; GPU power and all clocks work.
@@ -289,7 +289,7 @@ Changing DNS or flushing the cache goes through macOS's own administrator dialog
 ```bash
 cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol
 cargo run  --manifest-path src-tauri/Cargo.toml --features custom-protocol          # tray process
-BARWATCH_DEBUG=1 cargo run ... -- --show                                           # + settings, logs status items
+TOPFRAME_DEBUG=1 cargo run ... -- --show                                           # + settings, logs status items
 python3 -m http.server -d ui 8000   # then open http://localhost:8000/#mock to design the UI with fake data
 ```
 
@@ -311,4 +311,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). `scripts/measure-ram.sh` reproduces the 
 
 GPL-3.0-or-later, see [LICENSE](LICENSE). Top Frame contains no code from Dimble (GPL-3.0), PingBar (MIT) or Stats (MIT); it reimplements their ideas in Rust. Thanks to their authors.
 
-Barwatch is now called **Top Frame**.
+Top Frame was called **Barwatch** until 0.14.1. The old `barwatch://` links, `barwatch` command symlinks, `BARWATCH_LID_*` variables and `github.com/OLLAMA123/barwatch` links keep working.

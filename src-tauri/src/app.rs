@@ -70,9 +70,6 @@ struct MenuParts {
 /// What power bank mode changed, so it can be put back when the mode stops.
 #[derive(Clone, Copy)]
 struct PowerbankPrev {
-    display: bool,
-    lid: bool,
-    low_battery: u32,
     /// Low Power Mode as the system reported it before the mode touched it (`None` = unknown).
     low_power: Option<bool>,
 }
@@ -1027,17 +1024,12 @@ pub fn powerbank_set(app: &AppHandle, on: bool) {
     }
     let opts = lock(&st.cfg).powerbank.clone();
     if on {
-        *lock(&st.powerbank_prev) = Some({
-            let a = lock(&st.cfg).awake.clone();
-            PowerbankPrev { display: a.display, lid: a.lid, low_battery: a.low_battery, low_power: tools::low_power_state() }
-        });
-        update_cfg(&st, |c| {
-            c.awake.display = !opts.screen_off;
-            c.awake.lid = true;
-            c.awake.low_battery = opts.min_battery;
-        });
+        // The mode leaves the saved settings alone: the lid-closed keep-awake comes from
+        // `want_nosleep`, the screen-off from the session's display flag, and the battery floor
+        // from `awake_tick`. So a restart in the middle puts nothing back the wrong way.
+        *lock(&st.powerbank_prev) = Some(PowerbankPrev { low_power: tools::low_power_state() });
         st.powerbank.store(true, Relaxed);
-        awake_start(app, None, false); // open-ended session that survives the lid
+        awake_start_with(app, None, false, false); // open-ended session, screen may sleep
         if opts.low_power {
             let _ = tools::set_low_power(true); // slower clocks, less background work, less heat
         }
@@ -1064,13 +1056,8 @@ pub fn powerbank_set(app: &AppHandle, on: bool) {
             rt.by_trigger = false;
             rt.end = None;
         }
+        // Put Low Power Mode back the way we found it (only when the mode turned it on).
         if let Some(prev) = lock(&st.powerbank_prev).take() {
-            update_cfg(&st, |c| {
-                c.awake.display = prev.display;
-                c.awake.lid = prev.lid;
-                c.awake.low_battery = prev.low_battery;
-            });
-            // Put Low Power Mode back the way we found it (only when the mode turned it on).
             if opts.low_power {
                 let _ = tools::set_low_power(prev.low_power.unwrap_or(false));
             }
@@ -1148,7 +1135,9 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
         }
     }
     let batt = snap.battery.as_ref();
-    if a.low_battery > 0 && awake_on(st) && batt.is_some_and(|b| !b.plugged && b.percent <= a.low_battery as f32) {
+    // In power bank mode the battery floor comes from the mode, not the keep-awake settings.
+    let floor = if powerbank_on(st) { cfg.powerbank.min_battery } else { a.low_battery };
+    if floor > 0 && awake_on(st) && batt.is_some_and(|b| !b.plugged && b.percent <= floor as f32) {
         awake_end(st, "The battery is low.", Some(true));
     }
     if a.max_temp_c > 0 && awake_on(st) && snap.cpu_temp.is_some_and(|t| t >= a.max_temp_c as f32) {

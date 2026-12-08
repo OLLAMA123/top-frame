@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.0
 
 - **Power bank mode: charge a phone from the Mac sitting in a bag.** One switch keeps the Mac awake
   with the lid shut (the USB ports stay powered), lets the screen sleep, and then makes the Mac as

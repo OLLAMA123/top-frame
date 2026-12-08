@@ -1032,11 +1032,7 @@ pub fn powerbank_set(app: &AppHandle, on: bool) {
         // While the Mac charges in a bag its only job is watching the battery: stop the network
         // probes and icon scans, and close Top Frame's own windows so WebKit adds no heat.
         lock(&st.tasks).drain(..).for_each(|t| t.abort());
-        for label in ["popover", "settings"] {
-            if let Some(w) = app.get_webview_window(label) {
-                let _ = w.close();
-            }
-        }
+        ui::close_all(app);
         awake_start_with(app, None, false, false); // open-ended session, screen may sleep
         if opts.low_power {
             let _ = tools::set_low_power(true); // slower clocks, less background work, less heat

@@ -1151,7 +1151,8 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
     if floor > 0 && awake_on(st) && batt.is_some_and(|b| !b.plugged && b.percent <= floor as f32) {
         awake_end(st, "The battery is low.", Some(true));
     }
-    if a.max_temp_c > 0 && awake_on(st) && snap.cpu_temp.is_some_and(|t| t >= a.max_temp_c as f32) {
+    let max_temp = if powerbank_on(st) { cfg.powerbank.max_temp_c } else { a.max_temp_c };
+    if max_temp > 0 && awake_on(st) && snap.cpu_temp.is_some_and(|t| t >= max_temp as f32) {
         awake_end(st, "The Mac got too hot.", Some(false));
     }
     // Power bank mode keeps awake on its own: no process scans, no agent bookkeeping.
@@ -1293,7 +1294,9 @@ fn spawn_sampler(app: AppHandle) {
                             || aw.battery_above > 0
                             || cfg.battery_interval_s > 0,
                         // The "running hot" alert too: without it the alert never saw a temperature.
-                        temps: !quiet && (has("temp") || aw.max_temp_c > 0 || cfg.alerts.enabled && cfg.alerts.temp_c > 0),
+                        // Power bank mode reads it even when quiet: its safety stop needs it.
+                        temps: (!quiet && (has("temp") || aw.max_temp_c > 0 || cfg.alerts.enabled && cfg.alerts.temp_c > 0))
+                            || (quiet && cfg.powerbank.max_temp_c > 0),
                         // The Wi-Fi module itself, or the network trigger (which needs the name).
                         wifi: !quiet && (has("wifi") || !aw.wifi.is_empty()),
                         detail: ui && !quiet,

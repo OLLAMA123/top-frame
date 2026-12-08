@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.1
+
+- **Power bank mode now watches the CPU temperature.** The temperature cutoff was skipped while the
+  mode was quiet, so a closed Mac in a bag had no overheat guard. It now samples the CPU temperature
+  even while quiet and stops the mode at 85 °C by default; change it in Settings › Power bank
+  (`max_temp_c`, 0 = never). The battery floor and Low Power Mode restore are unchanged.
+
 ## 0.15.0
 
 - **Power bank mode: charge a phone from the Mac sitting in a bag.** One switch keeps the Mac awake

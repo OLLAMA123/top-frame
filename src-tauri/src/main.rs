@@ -60,6 +60,7 @@ Usage: topframe [COMMAND]
   awake [on|off|min]  keep the Mac awake, for <min> minutes or until stopped
   powerbank [on|off]  power bank mode: charge a phone from the Mac in a bag — stays awake
                       with the lid closed, screen off, stops before the battery is drained
+                      or the Mac gets too hot
   helper install      (re)install the root power helper (one password); needed to pick up
                       Low Power Mode support after an update
   timer <minutes>     start a timer; `timer stop` cancels it

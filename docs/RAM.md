@@ -11,7 +11,7 @@ Numbers from an M3 Max MacBook Pro (96 GB), macOS 27.2.1, release build, default
 | WebKit helpers (WebContent, GPU, Networking) | about 60 MB together |
 | After closing the window | tray 22 MB, **no UI process, no WebKit helpers** |
 
-CPU, three live graph items at 2 s: about 2% of one core. Single item with text only: about 0.3%. Almost all of it is AppKit redrawing status items (about 7 ms per image or title update, measured with `BARWATCH_DEBUG=1`), which is why graphs redraw at most every 6 s.
+CPU, three live graph items at 2 s: about 2% of one core. Single item with text only: about 0.3%. Almost all of it is AppKit redrawing status items (about 7 ms per image or title update, measured with `TOPFRAME_DEBUG=1`), which is why graphs redraw at most every 6 s.
 
 ## What keeps it small
 

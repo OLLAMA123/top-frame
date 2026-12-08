@@ -785,7 +785,7 @@ mod tests {
 
     #[test]
     fn sampler_smoke() {
-        let path = std::env::temp_dir().join(format!("barwatch-usage-{}.json", std::process::id()));
+        let path = std::env::temp_dir().join(format!("topframe-usage-{}.json", std::process::id()));
         let mut s = Sampler::new(&path);
         let want = Want { temps: true, detail: true, ..Want::default() };
         s.tick(&want);
@@ -837,7 +837,7 @@ mod tests {
     #[test]
     #[ignore]
     fn bench_tick() {
-        let path = std::env::temp_dir().join(format!("barwatch-bench-{}.json", std::process::id()));
+        let path = std::env::temp_dir().join(format!("topframe-bench-{}.json", std::process::id()));
         let mut s = Sampler::new(&path);
         let bar = Want { battery: true, ..Want::default() };
         let dash = Want { battery: true, detail: true, ..Want::default() };

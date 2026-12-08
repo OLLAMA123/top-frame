@@ -12,7 +12,10 @@ use std::{
 };
 
 /// GitHub repository the update check looks at.
-pub const REPO: &str = "OLLAMA123/barwatch";
+pub const REPO: &str = "OLLAMA123/top-frame";
+/// The repository's name before the rename. Asked when the new name does not answer yet, and its
+/// download links are still trusted, so updates work on both sides of the rename.
+pub const LEGACY_REPO: &str = "OLLAMA123/barwatch";
 
 /// Runs a command with a hard timeout and returns its stdout. A command that overruns is
 /// killed and whatever it printed so far is returned.
@@ -295,12 +298,20 @@ pub struct Update {
     pub newer: bool,
 }
 
+/// A release download from this project's repository, under its current or its old name.
+fn trusted_download(url: &str) -> bool {
+    [REPO, LEGACY_REPO].iter().any(|r| url.starts_with(&format!("https://github.com/{r}/releases/download/")))
+}
+
 /// Latest release's tag and JSON from GitHub. `args` are the curl options before the URL.
 fn latest_release(args: &[&str], secs: u64, unreachable: &str) -> Result<(String, Value), String> {
-    let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
-    let mut a = args.to_vec();
-    a.extend(["-H", "Accept: application/vnd.github+json", &url]);
-    let body = run_timeout("/usr/bin/curl", &a, secs).filter(|b| !b.is_empty()).ok_or(unreachable)?;
+    let ask = |repo: &str| {
+        let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+        let mut a = args.to_vec();
+        a.extend(["-H", "Accept: application/vnd.github+json", &url]);
+        run_timeout("/usr/bin/curl", &a, secs).filter(|b| !b.is_empty())
+    };
+    let body = ask(REPO).or_else(|| ask(LEGACY_REPO)).ok_or(unreachable)?;
     let v: Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
     let tag = v["tag_name"].as_str().ok_or("unexpected reply from GitHub")?.to_string();
     Ok((tag, v))
@@ -333,13 +344,13 @@ fn plist_value(plist: &std::path::Path, key: &str) -> Option<String> {
     run_timeout("/usr/bin/plutil", &["-extract", key, "raw", "-o", "-", p], 10).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
-/// Zips the app about to be replaced into Application Support/…/rollback as `Barwatch-<version>.zip`,
+/// Zips the app about to be replaced into Application Support/…/rollback as `TopFrame-<version>.zip`,
 /// keeping only that newest copy. Best effort: any failure is ignored so the update still goes on.
 fn keep_rollback(bundle: &std::path::Path, version: &str) {
     use std::fs;
     let Some(home) = std::env::var_os("HOME") else { return };
     let dir = std::path::PathBuf::from(home).join("Library/Application Support/io.github.ollama123.barwatch/rollback");
-    let name = format!("Barwatch-{version}.zip");
+    let name = format!("TopFrame-{version}.zip");
     let zip = dir.join(&name);
     let (Some(src), Some(dst)) = (bundle.to_str(), zip.to_str()) else { return };
     let zipped = fs::create_dir_all(&dir).is_ok()
@@ -369,8 +380,7 @@ pub fn update_bundle(bundle: &std::path::Path, current: &str) -> Result<Option<S
         v["assets"].as_array()?.iter().find_map(|a| {
             let name = a["name"].as_str()?;
             let url = a["browser_download_url"].as_str()?;
-            (name.ends_with(suffix) && url.starts_with(&format!("https://github.com/{REPO}/releases/download/")))
-                .then(|| (name.to_string(), url.to_string()))
+            (name.ends_with(suffix) && trusted_download(url)).then(|| (name.to_string(), url.to_string()))
         })
     };
     let (zip_name, zip_url) = asset("-macOS.zip").ok_or("the release has no app download")?;
@@ -379,7 +389,7 @@ pub fn update_bundle(bundle: &std::path::Path, current: &str) -> Result<Option<S
         return Err("unexpected download name".into());
     }
     let parent = bundle.parent().ok_or("unexpected app location")?;
-    let dir = std::env::temp_dir().join(format!("barwatch-update-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("topframe-update-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let result = (|| {
@@ -401,7 +411,7 @@ pub fn update_bundle(bundle: &std::path::Path, current: &str) -> Result<Option<S
         if !ok("/usr/bin/ditto", &["-x", "-k", zip_s, x_s]) {
             return Err("could not unpack the download".into());
         }
-        // The release ZIP keeps this entry so older Barwatch versions can update in place.
+        // The release ZIP keeps this entry name so versions from before the rename can update in place.
         let new_app = x.join("Barwatch.app");
         let new_s = new_app.to_str().ok_or("unexpected archive layout")?;
         if !new_app.is_dir() || !ok("/usr/bin/codesign", &["--verify", "--deep", "--strict", new_s]) {
@@ -415,7 +425,7 @@ pub fn update_bundle(bundle: &std::path::Path, current: &str) -> Result<Option<S
             return Err("the download is not the expected Top Frame version".into());
         }
         // Swap in place, next to the old app (same volume, so the renames are atomic).
-        let (staged, old) = (parent.join(".Barwatch-update.app"), parent.join(".Barwatch-previous.app"));
+        let (staged, old) = (parent.join(".TopFrame-update.app"), parent.join(".TopFrame-previous.app"));
         let _ = fs::remove_dir_all(&staged);
         let _ = fs::remove_dir_all(&old);
         if !ok("/usr/bin/ditto", &[new_s, staged.to_str().ok_or("unsupported app location")?]) {
@@ -524,13 +534,13 @@ fn helper_send_to(path: &str, cmd: &str) -> bool {
 }
 
 /// The helper, a LaunchDaemon run by root. It understands eight allow-listed commands and nothing
-/// else: `nosleep <pid>` switches sleep off while that process (Barwatch) lives, `sleep`
+/// else: `nosleep <pid>` switches sleep off while that process (Top Frame) lives, `sleep`
 /// switches it back on, `quit`, and the five lid actions. Sleep is switched back on at every start
 /// (boot, crash restart) and as soon as the owning process is gone. An idle helper only runs
 /// shell builtins (`read`, `kill`, `case`), so it costs nothing while it waits.
 /// `$1` = uid allowed to send commands, `$2` = pipe path.
 const HELPER: &str = r#"#!/bin/bash
-# Barwatch power helper. Installed and removed from Barwatch's Lid action settings.
+# Top Frame power helper. Installed and removed from Top Frame's Lid action settings.
 U=$1; F=${2:-/var/run/io.github.ollama123.barwatch.power.fifo}
 case $U in ''|*[!0-9]*) exit 1;; esac
 restore() { /usr/bin/pmset -a disablesleep 0 >/dev/null 2>&1; }
@@ -665,15 +675,17 @@ pub fn check_hook(raw: &str) -> Result<std::path::PathBuf, String> {
 
 /// Runs the lid hook as you, never as root, with no shell and no arguments, under a hard time
 /// limit. It gets its own process group so a timeout also stops anything it started. Output is
-/// discarded. `test` sets `BARWATCH_LID_TEST=1` so a script can tell a trial run apart.
+/// discarded. `test` sets `TOPFRAME_LID_TEST=1` (and the old `BARWATCH_LID_TEST`) so a script can tell a trial run apart.
 pub fn run_hook(raw: &str, action: &str, secs: u32, test: bool) -> Result<String, String> {
     use std::os::unix::process::CommandExt;
     let path = check_hook(raw)?;
     let t0 = Instant::now();
     let mut child = quiet(
         Command::new(&path)
-            .env("BARWATCH_LID_ACTION", action)
+            .env("TOPFRAME_LID_ACTION", action)
+            .env("BARWATCH_LID_ACTION", action) // scripts written before the rename
             .env("LIDKILL_MODE", action)
+            .env("TOPFRAME_LID_TEST", if test { "1" } else { "0" })
             .env("BARWATCH_LID_TEST", if test { "1" } else { "0" }),
     )
     .process_group(0)
@@ -726,11 +738,14 @@ mod tests {
     #[test]
     fn release_checksums_are_matched_by_name() {
         let h = "a".repeat(64);
-        let sums = format!("{h}  Barwatch-0.6.0-macOS.dmg\n{}  Barwatch-0.6.0-macOS.zip\n", "B".repeat(64));
-        assert_eq!(sum_for(&sums, "Barwatch-0.6.0-macOS.zip"), Some("b".repeat(64)));
-        assert_eq!(sum_for(&sums, "Barwatch-0.6.0-macOS.dmg"), Some(h));
+        let sums = format!("{h}  TopFrame-0.6.0-macOS.dmg\n{}  TopFrame-0.6.0-macOS.zip\n", "B".repeat(64));
+        assert_eq!(sum_for(&sums, "TopFrame-0.6.0-macOS.zip"), Some("b".repeat(64)));
+        assert_eq!(sum_for(&sums, "TopFrame-0.6.0-macOS.dmg"), Some(h));
         assert_eq!(sum_for(&sums, "other.zip"), None);
-        assert_eq!(sum_for("xyz  Barwatch.zip", "Barwatch.zip"), None, "not a SHA-256");
+        assert_eq!(sum_for("xyz  TopFrame.zip", "TopFrame.zip"), None, "not a SHA-256");
+        assert!(trusted_download("https://github.com/OLLAMA123/top-frame/releases/download/v1/a-macOS.zip"));
+        assert!(trusted_download("https://github.com/OLLAMA123/barwatch/releases/download/v1/a-macOS.zip"));
+        assert!(!trusted_download("https://github.com/someone/top-frame/releases/download/v1/a-macOS.zip"));
     }
 
     /// Live end-to-end run against the real latest release, into a throwaway copy of an "old"
@@ -752,7 +767,7 @@ mod tests {
         let ver = plist_value(&app.join("Contents/Info.plist"), "CFBundleShortVersionString").unwrap();
         assert_eq!(ver, tag.trim_start_matches('v'));
         assert!(app.join("Contents/MacOS/barwatch").exists());
-        assert!(!dir.join(".Barwatch-previous.app").exists() && !dir.join(".Barwatch-update.app").exists());
+        assert!(!dir.join(".TopFrame-previous.app").exists() && !dir.join(".TopFrame-update.app").exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -775,7 +790,7 @@ mod tests {
         assert!(check_hook(&script("open.sh", "true", 0o777)).is_err(), "world-writable");
 
         let out = dir.join("out.txt");
-        let ok = script("ok.sh", &format!("echo \"$BARWATCH_LID_ACTION $LIDKILL_MODE $BARWATCH_LID_TEST\" > '{}'", out.display()), 0o700);
+        let ok = script("ok.sh", &format!("echo \"$TOPFRAME_LID_ACTION $LIDKILL_MODE $TOPFRAME_LID_TEST\" > '{}'", out.display()), 0o700);
         assert!(run_hook(&ok, "reboot", 5, true).is_ok());
         assert_eq!(fs::read_to_string(&out).unwrap().trim(), "reboot reboot 1");
         assert!(run_hook(&script("fail.sh", "exit 3", 0o700), "poweroff", 5, false).unwrap_err().contains('3'));

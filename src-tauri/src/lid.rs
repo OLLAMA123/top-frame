@@ -88,7 +88,7 @@ pub fn watch(f: impl Fn(bool) + Send + Sync + 'static) {
         CFRunLoop::run_current();
     });
     if let Err(e) = spawned {
-        eprintln!("barwatch: lid watcher: {e}");
+        eprintln!("topframe: lid watcher: {e}");
     }
 }
 

@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. Barwatch stays small on purpose: every feature has to justify its memory and CPU.
+Thanks for helping. Top Frame stays small on purpose: every feature has to justify its memory and CPU.
 
 ## Setup
 
@@ -33,4 +33,4 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first.
 - Prefer the standard library, an existing dependency, or a system tool over a new crate.
 - `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test` must pass (CI runs them).
 - Design the UI without the app: serve `ui/` and open `/#mock` or `/#mock-settings`.
-- `BARWATCH_DEBUG=1` logs UI calls, status item rectangles and status item call timings.
+- `TOPFRAME_DEBUG=1` logs UI calls, status item rectangles and status item call timings.

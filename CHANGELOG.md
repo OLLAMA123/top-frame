@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.1
+
+- **Barwatch is now Top Frame everywhere**: the repository moves to `github.com/OLLAMA123/top-frame`, the command is `topframe` (`ln -sf "/Applications/Top Frame.app/Contents/MacOS/barwatch" /opt/homebrew/bin/topframe`), links are `topframe://…`, and lid scripts get `TOPFRAME_LID_ACTION` / `TOPFRAME_LID_TEST`.
+- Nothing breaks: `barwatch://` links, `BARWATCH_LID_*` variables, existing `barwatch` symlinks, settings, the login item and permissions all keep working. The updater looks for releases under both repository names.
+- `topframe://` and `barwatch://` links now open the app: the URL schemes were never registered with macOS before.
+
 ## 0.14.0
 
 - **New**

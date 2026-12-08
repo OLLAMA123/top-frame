@@ -333,6 +333,28 @@ fn plist_value(plist: &std::path::Path, key: &str) -> Option<String> {
     run_timeout("/usr/bin/plutil", &["-extract", key, "raw", "-o", "-", p], 10).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
+/// Zips the app about to be replaced into Application Support/…/rollback as `Barwatch-<version>.zip`,
+/// keeping only that newest copy. Best effort: any failure is ignored so the update still goes on.
+fn keep_rollback(bundle: &std::path::Path, version: &str) {
+    use std::fs;
+    let Some(home) = std::env::var_os("HOME") else { return };
+    let dir = std::path::PathBuf::from(home).join("Library/Application Support/io.github.ollama123.barwatch/rollback");
+    let name = format!("Barwatch-{version}.zip");
+    let zip = dir.join(&name);
+    let (Some(src), Some(dst)) = (bundle.to_str(), zip.to_str()) else { return };
+    let zipped = fs::create_dir_all(&dir).is_ok()
+        && quiet(Command::new("/usr/bin/ditto").args(["-c", "-k", "--keepParent", src, dst])).status().is_ok_and(|s| s.success());
+    if !zipped {
+        let _ = fs::remove_file(&zip);
+        return;
+    }
+    for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
+        if e.file_name() != name.as_str() && e.path().extension().is_some_and(|x| x == "zip") {
+            let _ = fs::remove_file(e.path());
+        }
+    }
+}
+
 /// Installs the latest release over `bundle` when it is newer than `current`. `Ok(None)`: up to
 /// date. Nothing is touched unless the download matches the release's SHA-256, passes
 /// `codesign --verify`, and matches the app ID and promised version; the old app is put back if the
@@ -399,6 +421,7 @@ pub fn update_bundle(bundle: &std::path::Path, current: &str) -> Result<Option<S
         if !ok("/usr/bin/ditto", &[new_s, staged.to_str().ok_or("unsupported app location")?]) {
             return Err(format!("cannot write to {} (install Top Frame somewhere you can write, like Applications)", parent.display()));
         }
+        keep_rollback(bundle, current);
         fs::rename(bundle, &old).map_err(|e| e.to_string())?;
         if let Err(e) = fs::rename(&staged, bundle) {
             let _ = fs::rename(&old, bundle);

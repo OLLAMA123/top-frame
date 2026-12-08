@@ -1,22 +1,67 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="src-tauri/icons/128x128@2x.png">
-    <img src="src-tauri/icons/dock-light.png" width="112" alt="Top Frame icon">
+    <img src="src-tauri/icons/dock-light.png" width="112" alt="Top Frame app icon">
   </picture>
 </p>
 
-<h1 align="center">Barwatch</h1>
+<h1 align="center">Top Frame</h1>
 
 <p align="center">
-  <b>One tiny menu bar app: hide icons, watch your network, monitor your Mac.</b><br>
-  Rust + Tauri 2. About 21 MB of memory while idle, and zero web view until you open the dashboard.
+  <b>The free, open-source macOS menu bar app: hide menu bar icons, monitor your Mac, watch your network.</b><br>
+  Rust + Tauri 2 · Liquid Glass design · about 21 MB of memory while idle · zero web view until you open the dashboard.
 </p>
 
 <p align="center">
+  <a href="https://github.com/OLLAMA123/barwatch/releases/latest"><img alt="Download the latest release" src="https://img.shields.io/github/v/release/OLLAMA123/barwatch?label=download&color=0a84ff"></a>
+  <a href="https://github.com/OLLAMA123/barwatch/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/OLLAMA123/barwatch/total?color=30d158"></a>
+  <a href="https://github.com/OLLAMA123/barwatch/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/OLLAMA123/barwatch?style=flat&color=ff9f0a"></a>
   <a href="https://github.com/OLLAMA123/barwatch/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/OLLAMA123/barwatch/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="macOS 12+" src="https://img.shields.io/badge/macOS-12%2B-blue">
+  <img alt="Apple Silicon and Intel" src="https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-8e8e93">
   <img alt="License GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-green">
 </p>
+
+<p align="center">
+  <a href="#install"><b>Install</b></a> ·
+  <a href="#features">Features</a> ·
+  <a href="#feature-parity">Compared with Stats, Dimble, PingBar</a> ·
+  <a href="#privacy">Privacy</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/demo.gif" width="340" alt="Top Frame dashboard: Activity Rings, spring animations, the command palette and the simple view, on macOS">
+</p>
+
+**Top Frame is a free alternative to Bartender, Ice, iStat Menus, Stats, Amphetamine and AlDente in one tiny native app.** It hides menu bar icons on macOS 27 and later, shows CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures in the menu bar, pings your hosts, measures DNS and packet loss, keeps your Mac awake, caps battery charge and can power off when you close the lid. No account, no telemetry, no subscription.
+
+### New in 0.14
+
+- **Activity Rings:** CPU, memory, disk and battery as Apple Watch-style rings, with a one-word verdict ("All good", "CPU high").
+- **Command palette (⌘K):** jump to any tab or setting, start a timer, keep the Mac awake, hide or reveal icons, run a speed test, flush DNS. Type a few letters, press Return.
+- **A resizable dashboard:** drag any edge, up to the whole screen; wide windows lay the cards out in columns, and the size is remembered.
+- **Apple's system colours and spring motion everywhere:** cards rise into place, icons pop, tabs and switches move on real spring curves. Reduce Motion, Reduce Transparency and Increase Contrast are respected.
+
+<p align="center">
+  <img src="docs/screenshots/overview-dark.png" width="260" alt="Top Frame Overview: Activity Rings, CPU and memory cards in dark mode">
+  <img src="docs/screenshots/command-palette-dark.png" width="260" alt="Top Frame command palette (⌘K) searching for keep awake">
+  <img src="docs/screenshots/network-dark.png" width="260" alt="Top Frame Network tab: ping latency, packet loss, jitter and DNS latency">
+</p>
+<p align="center">
+  <img src="docs/screenshots/overview-light.png" width="260" alt="Top Frame Overview in light mode">
+  <img src="docs/screenshots/processes-dark.png" width="260" alt="Top Frame Processes tab: top CPU, memory and disk processes">
+  <img src="docs/screenshots/tools-dark.png" width="260" alt="Top Frame Tools: keep awake, timer, speed test, battery charge limit">
+</p>
+<p align="center">
+  <img src="docs/screenshots/wide-dark.png" width="800" alt="Top Frame dashboard resized wide, cards in two columns">
+</p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-dark.png">
+    <img src="docs/screenshots/settings-light.png" width="800" alt="Top Frame Settings window with System Settings-style sidebar icons">
+  </picture>
+</p>
+<p align="center"><em>Screenshots use sample data.</em></p>
 
 Top Frame merges three open-source menu bar apps into one lean native-feeling tool and adds a lot on top:
 
@@ -29,12 +74,6 @@ Top Frame merges three open-source menu bar apps into one lean native-feeling to
 
 A **Keep awake** cup can live in the menu bar too (click it, or press ⌥⌘A), and the Network tab keeps 30 days of data usage. Every Stats module becomes its own menu bar item with a tiny live graph and a value, like Stats. Click one for the dashboard. ⌥⌘P pauses and resumes sampling from anywhere.
 
-<p align="center">
-  <img src="docs/screenshots/ov.png" width="260" alt="Overview">
-  <img src="docs/screenshots/proc.png" width="260" alt="Processes">
-  <img src="docs/screenshots/tools.png" width="260" alt="Tools">
-</p>
-<p align="center"><em>Screenshots use sample data.</em></p>
 
 ## Why it is light
 
@@ -255,6 +294,18 @@ python3 -m http.server -d ui 8000   # then open http://localhost:8000/#mock to d
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). `scripts/measure-ram.sh` reproduces the memory numbers above.
+
+## FAQ
+
+**How do I hide menu bar icons on a Mac for free?** Install Top Frame, open Settings › Hide icons, switch hiding on and drag each app into Visible, Hidden or Always hidden. Reveal with the chevron, ⌥⌘, or the command palette (⌘K). Needs macOS 27.
+
+**Is Top Frame a Bartender or Ice alternative?** For hiding icons, yes: per-app sections, hotkeys, hover reveal and auto-hide. It also replaces a system monitor (like Stats or iStat Menus), a ping and DNS monitor (like PingBar), a keep-awake app (like Amphetamine) and a charge limiter (like AlDente).
+
+**How much memory and battery does it use?** About 21 MB and roughly 2% of one core with three live graphs in the menu bar. The dashboard is a separate process that exits when you close it. See [docs/RAM.md](docs/RAM.md).
+
+**Does it work on Apple Silicon and Intel?** Yes, every release is a universal app. Monitoring works on macOS 12 and later; hiding icons needs macOS 27.
+
+**Does it collect data?** No. No telemetry and no account. The only traffic is the probes, checks and downloads listed under [Privacy](#privacy).
 
 ## License
 

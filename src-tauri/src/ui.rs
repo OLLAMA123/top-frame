@@ -15,8 +15,20 @@ use std::{
 };
 use tauri::{AppHandle, Manager, PhysicalPosition, Rect, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
-const POP_W: f64 = 400.0;
-const POP_H: f64 = 660.0;
+const POP_W: f64 = 440.0;
+const POP_H: f64 = 720.0;
+const POP_MIN: (f64, f64) = (380.0, 520.0);
+
+/// Where the dashboard's size (logical px, "WxH") is kept between opens once you resize it.
+fn pop_size_file(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join("popover_size"))
+}
+
+fn parse_pop_size(s: &str) -> Option<(f64, f64)> {
+    let (w, h) = s.trim().split_once('x')?;
+    let (w, h): (f64, f64) = (w.parse().ok()?, h.parse().ok()?);
+    ((POP_MIN.0..=8000.0).contains(&w) && (POP_MIN.1..=8000.0).contains(&h)).then_some((w, h))
+}
 
 // ------------------------------------------------------------------ tray process side
 
@@ -243,7 +255,8 @@ fn place(w: &tauri::WebviewWindow, a: [f64; 4]) {
     // The status item's monitor, not the window's: with two displays they differ.
     let mon = w.monitor_from_point(a[0] + a[2] / 2.0, a[1]).ok().flatten().or_else(|| w.current_monitor().ok().flatten());
     let (mx, mw) = mon.map_or((0.0, f64::MAX / 4.0), |m| (m.position().x as f64, m.size().width as f64));
-    let x = popover_x(a[0], a[2], POP_W * scale, mx, mw, 8.0 * scale);
+    let width = w.outer_size().map_or(POP_W * scale, |s| s.width as f64);
+    let x = popover_x(a[0], a[2], width, mx, mw, 8.0 * scale);
     let _ = w.set_position(PhysicalPosition::new(x, a[1] + a[3] + 4.0 * scale));
 }
 
@@ -403,10 +416,16 @@ pub fn run_child(kind: &str, anchor: Option<[f64; 4]>, welcome: bool, focus: Opt
             );
             let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into())).initialization_script(&script);
             let w = if popover {
+                // Resizable from any edge; the last size comes back on the next open.
+                let (pw, ph) = pop_size_file(app.handle())
+                    .and_then(|f| std::fs::read_to_string(f).ok())
+                    .and_then(|s| parse_pop_size(&s))
+                    .unwrap_or((POP_W, POP_H));
                 builder
                     .title("Top Frame")
-                    .inner_size(POP_W, POP_H)
-                    .resizable(false)
+                    .inner_size(pw, ph)
+                    .min_inner_size(POP_MIN.0, POP_MIN.1)
+                    .resizable(true)
                     .decorations(false)
                     .always_on_top(true)
                     .skip_taskbar(true)
@@ -416,7 +435,7 @@ pub fn run_child(kind: &str, anchor: Option<[f64; 4]>, welcome: bool, focus: Opt
                 // The native file-drop handler would swallow the layout editor's in-page drag and drop.
                 builder
                     .title("Top Frame")
-                    .inner_size(800.0, 600.0)
+                    .inner_size(900.0, 660.0)
                     .min_inner_size(660.0, 460.0)
                     .center()
                     .disable_drag_drop_handler()
@@ -429,7 +448,13 @@ pub fn run_child(kind: &str, anchor: Option<[f64; 4]>, welcome: bool, focus: Opt
                     place(&w, a);
                 }
                 let w2 = w.clone();
+                let size_file = pop_size_file(app.handle());
                 w.on_window_event(move |e| {
+                    if let (WindowEvent::Resized(s), Some(f)) = (e, &size_file) {
+                        let k = w2.scale_factor().unwrap_or(1.0);
+                        let _ = std::fs::create_dir_all(f.parent().unwrap_or(f));
+                        let _ = std::fs::write(f, format!("{}x{}", (s.width as f64 / k).round(), (s.height as f64 / k).round()));
+                    }
                     // BARWATCH_KEEP_OPEN=1 keeps it open (memory measurements, screenshots).
                     if let (WindowEvent::Focused(false), None, false) = (e, std::env::var_os("BARWATCH_KEEP_OPEN"), PINNED.load(Relaxed)) {
                         dismiss(&w2);
@@ -515,5 +540,16 @@ mod tests {
         assert_eq!(popover_x(0.0, 40.0, 400.0, 0.0, 3000.0, 10.0), 10.0);
         // monitor narrower than the window: never panics
         assert_eq!(popover_x(100.0, 10.0, 400.0, 0.0, 300.0, 10.0), 10.0);
+    }
+}
+
+#[cfg(test)]
+mod pop_size_tests {
+    use super::parse_pop_size;
+    #[test]
+    fn parses_and_bounds() {
+        assert_eq!(parse_pop_size("900x700\n"), Some((900.0, 700.0)));
+        assert_eq!(parse_pop_size("100x700"), None);
+        assert_eq!(parse_pop_size("garbage"), None);
     }
 }

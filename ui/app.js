@@ -119,7 +119,7 @@
     pin: '<path d="M9 3.5h6l-1 5.5 3.5 3.5v1.5h-11V12.5L10 9z"/><path d="M12 14v6.5"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   };
-  const icon = (name) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICON[name] || ""}</svg>`;
+  const icon = (name) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICON[name] || ""}</svg>`;
   const badge = (name, a, b) => `<div class="ib" style="--a:var(${a});--b:var(${b})">${icon(name)}</div>`;
 
   // ------------------------------------------------------------ small components
@@ -134,6 +134,36 @@
       set(r.s, small || "");
     };
     return e;
+  }
+  /** Activity rings: CPU, memory, disk and battery (or GPU) as concentric rings, like Apple Watch. */
+  const RINGS = [
+    ["cpu", "CPU", "--cpu-a", "--cpu-b", (s) => s.cpu],
+    ["mem", "Memory", "--mem-a", "--mem-b", (s) => (100 * s.mem_used) / Math.max(1, s.mem_total)],
+    ["disk", "Disk", "--disk-a", "--disk-b", (s) => (100 * s.disk_used) / Math.max(1, s.disk_total)],
+    ["batt", "Battery", "--batt-a", "--batt-b", (s) => (s.battery ? s.battery.percent : s.gpu)],
+  ];
+  function ringsCard() {
+    const R = [52, 40, 28, 16], C = R.map((r) => 2 * Math.PI * r);
+    const defs = RINGS.map(([k, , a, b]) => `<linearGradient id="ar-${k}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(${b})"/><stop offset="1" stop-color="var(${a})"/></linearGradient>`).join("");
+    const arcs = RINGS.map(([k, , a], i) => `<circle class="art" cx="60" cy="60" r="${R[i]}" style="stroke:var(${a})"/><circle class="arp" data-k="${k}" cx="60" cy="60" r="${R[i]}" style="--C:${C[i].toFixed(1)}" stroke="url(#ar-${k})" stroke-dasharray="${C[i].toFixed(1)}" stroke-dashoffset="${C[i].toFixed(1)}" transform="rotate(-90 60 60)"/>`).join("");
+    const rows = RINGS.map(([k, label, a]) => `<div class="arow" style="--c:var(${a})"><i></i><span data-l="${k}">${label}</span><b data-v="${k}">—</b></div>`).join("");
+    const c = tpl(`<section class="card rings-card"><div class="ch">${badge("activity", "--ping-a", "--ping-b")}<div class="ct">At a glance</div><div class="grow"></div><span class="chip" data-r="verdict">—</span></div>
+      <div class="rings"><svg viewBox="0 0 120 120"><defs>${defs}</defs>${arcs}</svg><div class="alist">${rows}</div></div></section>`);
+    const r = refs(c);
+    c.update = (d) => {
+      const s = d.snap, busy = [];
+      RINGS.forEach(([k, label, , , f], i) => {
+        const v = f(s), has = v != null, frac = has ? Math.min(1, Math.max(0, v / 100)) : 0;
+        css($(`.arp[data-k=${k}]`, c), "strokeDashoffset", (C[i] * (1 - frac)).toFixed(1));
+        if (k === "batt") set($("[data-l=batt]", c), s.battery ? "Battery" : "GPU");
+        set($(`[data-v=${k}]`, c), has ? pct(v) : "—");
+        if (has && k !== "batt" && v >= 90) busy.push(label);
+      });
+      if (s.battery && !s.battery.plugged && s.battery.percent <= 20) busy.push("Battery low");
+      const t = d.paused ? ["Paused", "warn"] : busy.length ? [busy.join(" · ") + " high", "bad"] : s.mem_pressure > 1 ? ["Memory tight", "warn"] : ["All good", ""];
+      set(r.verdict, t[0]); r.verdict.className = "chip " + t[1];
+    };
+    return c;
   }
   const xCache = new Map();
   /** The x coordinates of an n-sample sparkline as strings, formatted once per length. */
@@ -209,7 +239,7 @@
   ];
   const TILE_DEFAULT = "cpu,mem,gpu,disk,batt,ping,down,up";
   // Cards of the detailed view, by menu bar module id (the first word of data-m).
-  const CARDS = [["cpu", "CPU"], ["mem", "Memory"], ["net", "Network"], ["wifi", "Wi-Fi"], ["disk", "Disk"], ["batt", "Battery"], ["gpu", "GPU"], ["temp", "Sensors"], ["power", "Power & fans"], ["bt", "Bluetooth"], ["clock", "Clocks"]];
+  const CARDS = [["rings", "Activity rings"], ["cpu", "CPU"], ["mem", "Memory"], ["net", "Network"], ["wifi", "Wi-Fi"], ["disk", "Disk"], ["batt", "Battery"], ["gpu", "GPU"], ["temp", "Sensors"], ["power", "Power & fans"], ["bt", "Bluetooth"], ["clock", "Clocks"]];
 
   // ------------------------------------------------------------ popover
   let tab = "ov", procTimer = null, netInit = false, lastDash = null, smart = null, sensorsOpen = false, procsMoreBuilt = false;
@@ -223,7 +253,7 @@
     document.body.classList.remove("solid");
     document.documentElement.dataset.m = window.__MATERIAL || ""; // native backdrop: glass | frosted | solid
     root.innerHTML = `<div class="app">
-      <header class="hd">${brandLogo}<div class="ttl"><b>Top Frame</b><span id="sub">Starting…</span></div><button class="status off" id="status" title="Network details (⌘2)"><i></i><span id="status-txt">…</span></button><button class="pinb" id="b-pin" title="Keep the dashboard open (⌘P)" aria-label="Keep the dashboard open" aria-pressed="false">${icon("pin")}</button></header>
+      <header class="hd">${brandLogo}<div class="ttl"><b>Top Frame</b><span id="sub">Starting…</span></div><button class="status off" id="status" title="Network details (⌘2)"><i></i><span id="status-txt">…</span></button><button class="pinb" id="b-pin" title="Keep the dashboard open (⌘P)" aria-label="Keep the dashboard open" aria-pressed="false">${icon("pin")}</button><button class="pinb" id="b-cmd" title="Commands (⌘K)" aria-label="Commands">${icon("search")}</button></header>
       <nav class="seg" id="tabs" role="tablist"><i class="thumb"></i>
         <button role="tab" data-t="ov" class="on">${icon("gauge")}Overview</button>
         <button role="tab" data-t="net">${icon("globe")}Network</button>
@@ -238,12 +268,14 @@
     const pin = (on) => { const b = $("#b-pin"); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); try { window.__TAURI__.core.invoke("set_pinned", { on }).catch(() => {}); } catch (_) { /* mock */ } };
     $("#b-pin").addEventListener("click", () => pin(!$("#b-pin").classList.contains("on")));
     $("#b-quit").addEventListener("click", () => call("quit"));
+    $("#b-cmd").addEventListener("click", () => palette());
     $("#b-pause").addEventListener("click", async () => { const s = await call("settings_get"); if (ok(s)) await call("settings_set", { settings: { ...s, paused: !s.paused } }); });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" || (e.metaKey && e.key.toLowerCase() === "w")) closeWindow();
       if (e.metaKey && e.key >= "1" && e.key <= "4") { e.preventDefault(); selectTab(TABS[+e.key - 1]); }
       if (e.metaKey && e.key === ",") { e.preventDefault(); call("open_settings"); }
       if (e.metaKey && e.key.toLowerCase() === "p") { e.preventDefault(); $("#b-pin").click(); }
+      if (e.metaKey && e.key.toLowerCase() === "k") { e.preventDefault(); palette(); }
       if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && document.activeElement && document.activeElement.closest("#tabs")) {
         const i = (TABS.indexOf(tab) + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length;
         selectTab(TABS[i]); $(`#tabs button[data-t=${TABS[i]}]`).focus();
@@ -251,6 +283,66 @@
     });
     buildOverview(); buildNetwork(); buildTools();
     selectTab(window.__TAB && TABS.includes(window.__TAB) ? window.__TAB : "ov", true);
+  }
+
+  // ------------------------------------------------------------ command palette (⌘K)
+  /** [icon, colour, label, hint, action]: everything the dashboard can do, one search away. */
+  const COMMANDS = () => {
+    const d = lastDash || {}, did = (t) => (r) => toast(r && r.__error ? r.__error : t); // unit commands answer null on success
+    const sec = (id, label, ico, c) => [ico, c, "Settings › " + label, "", () => call("open_settings", { section: id })];
+    return [
+      ["gauge", "--cpu-a", "Overview", "⌘1", () => selectTab("ov")],
+      ["globe", "--net-a", "Network", "⌘2", () => selectTab("net")],
+      ["list", "--mem-a", "Processes", "⌘3", () => selectTab("proc")],
+      ["sliders", "--disk-a", "Tools", "⌘4", () => selectTab("tools")],
+      [d.paused ? "play" : "pause", "--misc-a", d.paused ? "Resume monitoring" : "Pause monitoring", "⌥⌘P", () => $("#b-pause").click()],
+      ["power", "--temp-b", d.awake ? "Stop keeping awake" : "Keep the Mac awake", "⌥⌘A", async () => did(d.awake ? "Sleep allowed" : "Staying awake")(await call("awake_set", { on: !d.awake }))],
+      ["clock", "--temp-a", "Timer: 5 minutes", "", async () => did("Timer started")(await call("timer_start", { secs: 300 }))],
+      ["clock", "--temp-a", "Timer: 25 minutes (focus)", "", async () => did("Timer started")(await call("timer_start", { secs: 1500 }))],
+      ...(d.timer ? [["clock", "--temp-a", "Stop the timer", "", async () => did("Timer stopped")(await call("timer_stop"))]] : []),
+      ["eyeoff", "--gpu-b", "Hide menu bar icons", "⌥⌘,", async () => did("Icons hidden")(await call("hide_mode", { mode: "hidden" }))],
+      ["eyeoff", "--gpu-b", "Reveal hidden icons", "", async () => did("Icons revealed")(await call("hide_mode", { mode: "revealed" }))],
+      ["eyeoff", "--gpu-b", "Show every icon", "⌃⌥⌘,", async () => did("All icons shown")(await call("hide_mode", { mode: "all" }))],
+      ["activity", "--ping-a", "Run a speed test", "", () => { selectTab("tools"); setTimeout(() => $$("#p-tools button").find((b) => /speed test/i.test(b.textContent))?.click(), 80); }],
+      ["globe", "--net-b", "Flush the DNS cache", "", async () => did("DNS cache flushed")(await call("dns_flush"))],
+      ["archive", "--misc-a", "Copy stats as text", "", async () => toast(lastDash && (await copyText(tileText(lastDash))) ? "Copied" : "Could not copy")],
+      ["list", "--mem-a", "Open Activity Monitor", "", () => call("open_activity_monitor")],
+      ["pin", "--wifi-a", "Pin the dashboard open", "⌘P", () => $("#b-pin").click()],
+      ["gauge", "--cpu-b", pref("view", "detailed") === "simple" ? "Show detailed cards" : "Show simple numbers", "", () => { setPref("view", pref("view", "detailed") === "simple" ? "detailed" : "simple"); selectTab("ov"); }],
+      sec("general", "General", "sliders", "--misc-a"), sec("dashboard", "Dashboard", "gauge", "--net-a"), sec("menubar", "Menu bar", "menubar", "--cpu-a"),
+      sec("awake", "Keep awake", "power", "--temp-b"), sec("hide", "Hide icons", "eyeoff", "--gpu-b"), sec("alerts", "Alerts", "bell", "--temp-a"),
+      sec("ping", "Network", "activity", "--ping-a"), sec("lid", "Lid action", "laptop", "--gpu-a"), sec("about", "About", "info", "--misc-a"),
+      ["power", "--temp-a", "Quit Top Frame", "", () => call("quit")],
+    ];
+  };
+  /** Letters of `q` in order inside `t`; earlier, tighter matches score higher. -1: no match. */
+  const fuzzy = (q, t) => { t = t.toLowerCase(); let i = 0, score = 0, last = -1; for (const ch of q) { const j = t.indexOf(ch, last + 1); if (j < 0) return -1; score += j - last - 1 + (i++ ? 0 : j); last = j; } return score; };
+  function palette() {
+    const app = $(".app"); if (!app || $(".cmdk", app)) return;
+    const box = tpl(`<div class="cmdk" role="dialog" aria-label="Commands"><div class="cmdk-p"><div class="cmdk-q">${icon("search")}<input type="text" placeholder="Search commands" aria-label="Search commands" spellcheck="false"><kbd>esc</kbd></div><div class="cmdk-l" role="listbox"></div></div></div>`);
+    const q = $("input", box), list = $(".cmdk-l", box), all = COMMANDS();
+    let shown = all, sel = 0;
+    const draw = () => {
+      const t = q.value.trim().toLowerCase();
+      shown = t ? all.map((c) => [fuzzy(t, c[2]), c]).filter(([s]) => s >= 0).sort((a, b) => a[0] - b[0]).map(([, c]) => c) : all;
+      sel = Math.min(sel, Math.max(0, shown.length - 1));
+      list.replaceChildren(...(shown.length ? shown.map(([ico, c, label, hint], i) => {
+        const b = tpl(`<button class="cmdk-i${i === sel ? " on" : ""}" role="option"><span class="ib" style="--a:var(${c})">${icon(ico)}</span><span class="grow"></span>${hint ? `<kbd>${hint}</kbd>` : ""}</button>`);
+        $(".grow", b).textContent = label; b.addEventListener("click", () => run(i)); b.addEventListener("pointermove", () => { if (sel !== i) { sel = i; mark(); } });
+        return b;
+      }) : [el("div", "empty", "No matching command")]));
+    };
+    const mark = () => $$(".cmdk-i", list).forEach((b, i) => { b.classList.toggle("on", i === sel); if (i === sel) b.scrollIntoView({ block: "nearest" }); });
+    const close = () => { box.classList.add("out"); setTimeout(() => box.remove(), 160); };
+    const run = (i) => { const c = shown[i]; if (!c) return; close(); c[4](); };
+    q.addEventListener("input", () => { sel = 0; draw(); });
+    q.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); sel = (sel + (e.key === "ArrowDown" ? 1 : shown.length - 1)) % Math.max(1, shown.length); mark(); }
+      else if (e.key === "Enter") { e.preventDefault(); run(sel); }
+      else if (e.key === "Escape" || (e.metaKey && e.key.toLowerCase() === "k")) { e.preventDefault(); e.stopPropagation(); close(); }
+    });
+    box.addEventListener("pointerdown", (e) => { if (e.target === box) close(); });
+    draw(); app.append(box); q.focus();
   }
 
   function selectTab(t, instant) {
@@ -326,7 +418,8 @@
     copy.addEventListener("click", async () => { if (!lastDash) return; toast((await copyText(tileText(lastDash))) ? "Copied" : "Could not copy"); });
     ov.view.append(ov.vseg, el("span", "grow"), copy, cust);
     ov.tiles = el("section", "tiles");
-    p.append(ov.view, ov.tiles, ov.cpu, ov.mem, ov.net, ov.wifi, ov.disk, ov.batt, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.clk);
+    ov.rings = ringsCard(); ov.rings.dataset.m = "rings";
+    p.append(ov.view, ov.tiles, ov.rings, ov.cpu, ov.mem, ov.net, ov.wifi, ov.disk, ov.batt, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.clk);
   }
 
   /** Applies the view preference; true for the simple view. Read every tick: the settings window may change it. */
@@ -509,6 +602,7 @@
   function updateOverview(d) {
     if (applyView()) { updateTiles(d); return; } // the simple view skips all the graphs
     const s = d.snap, on = (c) => !c.classList.contains("off");
+    if (on(ov.rings)) ov.rings.update(d);
     if (on(ov.cpu)) updateCpu(s);
     if (on(ov.mem)) updateMem(s);
     if (on(ov.net)) updateNet(s);
@@ -1411,6 +1505,7 @@
       cur = id;
       const [, title, , , lead] = SECTIONS.find((s) => s[0] === id);
       $$(".nav", shell).forEach((n) => n.classList.toggle("on", n.dataset.id === id));
+      r.content.classList.remove("q"); // cards rise in again (not while typing a search)
       r.content.replaceChildren(el("h1", "", title), el("p", "lead", lead), ...BUILDERS[id]());
       r.content.scrollTop = 0;
       try { sessionStorage.setItem("bw-section", id); } catch (_) { /* private mode */ }
@@ -1442,7 +1537,7 @@
         if (groups.length) { const h = el("button", "search-sec", title + " ›"); h.addEventListener("click", () => { find.value = ""; show(id); applyAdv(); }); parts.push(h, ...groups); }
       });
       if (parts.length === 2) parts.push(el("div", "empty", "Nothing matches. Try “ping”, “battery” or “shortcut”."));
-      r.content.classList.add("adv-on");
+      r.content.classList.add("adv-on", "q");
       r.content.replaceChildren(...parts); r.content.scrollTop = 0;
     };
     find.addEventListener("input", () => { clearTimeout(search.t); search.t = setTimeout(search, 120); });
@@ -1483,6 +1578,7 @@
     window.__hidden = false; shown.done = false; clocksCache = null; // world clocks may have changed meanwhile
     if (f) { focusModule.done = true; focusModule(f); }
     await tickOnce(); // straight away, even if an older tick is still waiting for its answer
+    const a = $(".app"); if (a) { a.style.animation = "none"; void a.offsetWidth; a.style.animation = ""; } // materialise again
   };
   if (VIEW === "settings") buildSettings();
   else { buildPopover(); tick(); setInterval(tick, 1000); }

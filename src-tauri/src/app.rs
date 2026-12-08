@@ -1548,6 +1548,23 @@ fn watch_icons(app: &AppHandle) {
 fn do_hide(app: &AppHandle, mode: hide::Mode, cfg: &HideSettings) -> Result<(), String> {
     let result = hide::apply(cfg, mode);
     let st = app.state::<AppState>();
+    if mode == hide::Mode::Revealed && result.is_ok() && cfg.enabled && !cfg.always_hidden.is_empty() {
+        // The reveal released every icon; once macOS has put them back, hide Always Hidden again.
+        let (a, gen) = (app.clone(), st.hide_gen.load(Relaxed));
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            if a.state::<AppState>().hide_gen.load(Relaxed) != gen {
+                return;
+            }
+            let a2 = a.clone();
+            let _ = a.run_on_main_thread(move || {
+                let cfg = lock(&a2.state::<AppState>().cfg).hide.clone();
+                if let Err(e) = hide::rehide_always(&cfg) {
+                    eprintln!("barwatch: hide: {e}");
+                }
+            });
+        });
+    }
     if let Some(item) = st.menu.get().and_then(|m| m.hide.as_ref()) {
         let _ = item.set_checked(hide::mode() == hide::Mode::Hidden);
     }
@@ -2387,6 +2404,29 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
 
 // ------------------------------------------------------------------ entry
 
+/// Re-points the login item at this copy. launchd keeps the path it loaded until the agent is
+/// reloaded, so reload it, but only when the plist changed. The reload runs in its own process
+/// group because `bootout` stops this process when launchd started it.
+#[cfg(target_os = "macos")]
+fn relink_login_item(auto: &tauri_plugin_autostart::AutoLaunchManager) {
+    use std::os::unix::process::CommandExt;
+    // Label and file name are the `app_name` given to the autostart plugin in `run`.
+    let Some(home) = std::env::var_os("HOME") else { return };
+    let plist = PathBuf::from(home).join("Library/LaunchAgents/Barwatch.plist");
+    let before = std::fs::read(&plist).ok();
+    if auto.enable().is_err() || std::fs::read(&plist).ok() == before {
+        return;
+    }
+    let _ = std::process::Command::new("/bin/sh")
+        .args([
+            "-c",
+            "uid=$(/usr/bin/id -u); /bin/launchctl bootout gui/$uid/Barwatch; /bin/launchctl bootstrap gui/$uid \"$0\"",
+            &plist.to_string_lossy(),
+        ])
+        .process_group(0)
+        .spawn();
+}
+
 pub fn run() {
     // One tray process per user: a second launch just exits.
     if rpc::another_instance_running() {
@@ -2460,6 +2500,9 @@ pub fn run() {
             // The login item stores the app's path: re-point it at this copy, which may have moved.
             let auto = handle.autolaunch();
             if auto.is_enabled().unwrap_or(false) {
+                #[cfg(target_os = "macos")]
+                relink_login_item(&auto);
+                #[cfg(not(target_os = "macos"))]
                 let _ = auto.enable();
             }
             spawn_sampler(handle.clone());

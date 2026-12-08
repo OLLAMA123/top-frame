@@ -74,7 +74,8 @@
   const hide = (n, h) => { if (n.hidden !== h) n.hidden = h; };
   /** "<big><i>unit</i></big>" updated in place: a text node and an <i>, never rebuilt. */
   const bigUnit = (n, v, u) => {
-    if (!n.firstChild) n.append(document.createTextNode(""), el("i"));
+    // A placeholder ("—") is a lone text node: it would serve as both number and unit.
+    if (n.lastChild?.tagName !== "I") n.replaceChildren(document.createTextNode(""), el("i"));
     if (n.firstChild.data !== v) n.firstChild.data = v;
     set(n.lastChild, u);
   };
@@ -253,6 +254,7 @@
   }
 
   function selectTab(t, instant) {
+    const from = TABS.indexOf(tab);
     tab = t;
     if (t === "tools" && tools.loadApps) tools.loadApps();
     const i = TABS.indexOf(t);
@@ -264,7 +266,7 @@
     if (instant) requestAnimationFrame(() => (thumb.style.transition = ""));
     $$(".pane").forEach((p) => { p.classList.remove("enter"); p.classList.toggle("on", p.id === "p-" + t); });
     // Fade in on tab switches only: the very first show must never wait for an animation.
-    if (!instant) { const p = $("#p-" + t); void p.offsetWidth; p.classList.add("enter"); }
+    if (!instant) { const p = $("#p-" + t); p.style.setProperty("--dx", Math.sign(i - from) * 18 + "px"); void p.offsetWidth; p.classList.add("enter"); }
     clearInterval(procTimer);
     if (t === "proc") { pollProcs(); procTimer = setInterval(pollProcs, 2000); } else call("procs_stop");
     if (t === "net" && !netInit) { netInit = true; loadDns(); }
@@ -1414,7 +1416,7 @@
       try { sessionStorage.setItem("bw-section", id); } catch (_) { /* private mode */ }
     };
     SECTIONS.forEach(([id, title, ico, color]) => {
-      const n = tpl(`<button class="nav" data-id="${id}"><div class="ib tile" style="--t:${color}">${icon(ico)}</div><span></span></button>`); $("span", n).textContent = title; n.addEventListener("click", () => show(id)); r.nav.append(n);
+      const n = tpl(`<button class="nav" data-id="${id}"><div class="ib sq" style="--t:${color}">${icon(ico)}</div><span></span></button>`); $("span", n).textContent = title; n.addEventListener("click", () => show(id)); r.nav.append(n);
     });
     // Fewer choices by default: the rarely needed ones wait behind one switch.
     const advSw = checkbox("sw sm", pref("adv", "") === "1");

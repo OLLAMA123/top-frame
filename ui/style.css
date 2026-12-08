@@ -115,10 +115,10 @@ main { flex: 1; min-height: 0; position: relative; }
 /* content scrolls under the floating dock; no blur or mask layers, to keep GPU memory small */
 .pane { position: absolute; inset: 0; overflow-y: auto; padding: 8px 14px 100px; display: none; flex-direction: column; gap: 12px; }
 .pane.on { display: flex; }
-.pane.enter { animation: paneIn .3s cubic-bezier(.2, .8, .2, 1); }
+.pane.enter { animation: paneIn .34s cubic-bezier(.2, .8, .2, 1); }
 .pane::-webkit-scrollbar { width: 0; }
 /* Never starts fully transparent: if animations are paused (hidden or occluded window) the page is still readable. */
-@keyframes paneIn { from { opacity: .55; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes paneIn { from { opacity: .55; transform: translate(var(--dx, 0px), 6px); } to { opacity: 1; transform: none; } }
 .card { scroll-margin-top: 4px; }
 .card.flash, .tile.flash { animation: flash 1.2s ease-out; }
 @keyframes flash {
@@ -268,7 +268,7 @@ body.settings-body { background: var(--bg); }
 .nav .ib { width: 22px; height: 22px; font-size: 16px; color: var(--fg2); }
 .nav.on .ib { color: var(--accent); }
 /* System Settings style: a white glyph on a coloured rounded tile */
-.nav .ib.tile, .nav.on .ib.tile { width: 26px; height: 26px; border-radius: 7px; font-size: 15px; color: #fff; background: linear-gradient(180deg, color-mix(in srgb, var(--t) 86%, #fff), var(--t)); box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .35), 0 1px 2px rgba(0, 0, 0, .16); }
+.nav .ib.sq { width: 26px; height: 26px; border-radius: 7px; font-size: 15px; color: #fff; background: linear-gradient(180deg, color-mix(in srgb, var(--t) 86%, #fff), var(--t)); box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .35), 0 1px 2px rgba(0, 0, 0, .16); }
 .content { overflow-y: auto; padding: 14px 10px 40px 8px; border-radius: 26px; }
 .content::-webkit-scrollbar { width: 10px; }
 .content::-webkit-scrollbar-thumb { background: var(--fg3); border-radius: 5px; border: 3px solid transparent; background-clip: padding-box; }
@@ -395,8 +395,35 @@ button.status:hover { transform: translateY(-1px); }
 .pinb.on { color: #fff; background: var(--accent); }
 .pinb .ic { transition: transform .2s; }
 .pinb.on .ic { transform: rotate(-30deg); }
-.side-find { margin: 0 2px 8px; }
+.side-find { margin: 0 0 8px; }
 .search-sec { display: block; margin: 18px 2px 6px; padding: 0; border: 0; background: none; color: var(--accent); font-size: 12px; font-weight: 650; letter-spacing: .02em; text-transform: uppercase; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { button.status, .pinb .ic { transition: none; } }
 input[type=search] { -webkit-appearance: none; appearance: none; outline: none; }
-.side-find { margin-top: 0; }
+.side-find { margin-top: 0; width: auto; flex: none; }
+
+/* 0.13.1 polish: scroll edge, press feedback, contrast */
+/* Content fades out under the tab bar instead of being cut by a hard edge (a gradient, not a blur: no GPU layer). */
+main::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 14px; z-index: 2; pointer-events: none; background: linear-gradient(var(--panel), transparent); }
+html[data-m=glass] main::before, html[data-m=frosted] main::before { background: linear-gradient(var(--tint), transparent); }
+/* Feedback on press, not on release. */
+.nav, .vseg button, .pinb, button.status, .search-sec, .mods label, .achip { transition: background .2s, box-shadow .2s, color .2s, transform .12s cubic-bezier(.3, 1.4, .4, 1); }
+.nav:active { transform: scale(.98); }
+.vseg button:active, .seg button:active { transform: scale(.95); }
+.pinb:active, button.status:active { transform: scale(.92); }
+.mods label:active, .achip:active { transform: scale(.97); }
+.link:active, .search-sec:active { opacity: .6; }
+.tile { transition: background .2s, transform .12s cubic-bezier(.3, 1.4, .4, 1); }
+.seg button { transition: color .2s, transform .12s cubic-bezier(.3, 1.4, .4, 1); }
+/* The pin reads as a control in light mode too. */
+.pinb { color: var(--fg); }
+.pinb:not(.on) .ic { opacity: .7; }
+/* Big numbers: tighter tracking as they grow; small caps labels: a little looser. */
+.hd .ttl b, .wfn b { letter-spacing: -.018em; }
+.tile small, .stats3 small, .group h2 { letter-spacing: .07em; }
+/* Increase Contrast: solid surfaces with a defined edge. */
+@media (prefers-contrast: more) {
+  :root { --fg2: rgba(60, 60, 67, .92); --edge: rgba(0, 0, 0, .35); --glass: #fff; --glass-solid: #fff; --tint: #f2f2f7; }
+  @media (prefers-color-scheme: dark) { :root { --fg2: rgba(235, 235, 245, .9); --edge: rgba(255, 255, 255, .45); --glass: #2c2c30; --glass-solid: #3a3a40; --tint: #1c1c1e; } }
+  .card, .tile, .group, .side, .btn, .status, .pinb, .app > .ft, .seg { box-shadow: inset 0 0 0 1px var(--edge); }
+}
+@media (prefers-reduced-motion: reduce) { .pane.enter { animation: none; } }

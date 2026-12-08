@@ -1029,6 +1029,14 @@ pub fn powerbank_set(app: &AppHandle, on: bool) {
         // from `awake_tick`. So a restart in the middle puts nothing back the wrong way.
         *lock(&st.powerbank_prev) = Some(PowerbankPrev { low_power: tools::low_power_state() });
         st.powerbank.store(true, Relaxed);
+        // While the Mac charges in a bag its only job is watching the battery: stop the network
+        // probes and icon scans, and close Top Frame's own windows so WebKit adds no heat.
+        lock(&st.tasks).drain(..).for_each(|t| t.abort());
+        for label in ["popover", "settings"] {
+            if let Some(w) = app.get_webview_window(label) {
+                let _ = w.close();
+            }
+        }
         awake_start_with(app, None, false, false); // open-ended session, screen may sleep
         if opts.low_power {
             let _ = tools::set_low_power(true); // slower clocks, less background work, less heat
@@ -1063,6 +1071,8 @@ pub fn powerbank_set(app: &AppHandle, on: bool) {
             }
         }
         st.powerbank.store(false, Relaxed);
+        // Back to normal: network probes and icon watching resume on the next tick.
+        restart_ping(&st, &lock(&st.cfg).clone());
         sync_nosleep(app);
         if opts.notify {
             alerts::notify("Power bank mode off", "The Mac sleeps normally again.");
@@ -1143,7 +1153,8 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
     if a.max_temp_c > 0 && awake_on(st) && snap.cpu_temp.is_some_and(|t| t >= a.max_temp_c as f32) {
         awake_end(st, "The Mac got too hot.", Some(false));
     }
-    let (apps_on, agents_on, finished) = proc_triggers(st, a);
+    // Power bank mode keeps awake on its own: no process scans, no agent bookkeeping.
+    let (apps_on, agents_on, finished) = if powerbank_on(st) { (false, false, Vec::new()) } else { proc_triggers(st, a) };
     let net_on = a.net_kbps > 0 && {
         let mut rt = lock(&st.awake_rt);
         if snap.net_down + snap.net_up >= f64::from(a.net_kbps) * 1000.0 {
@@ -1298,29 +1309,32 @@ fn spawn_sampler(app: AppHandle) {
                     sync_awake_text(&st);
                     sync_nosleep(&a);
 
-                    let now = history::unix_now();
-                    let event = {
-                        let mut o = lock(&st.outages);
-                        let e = o.observe(now, &view);
-                        if e.is_some() {
-                            let _ = o.save(&st.data_dir.join("outages.json"));
+                    // Charging quietly: no ping, alert, history or DNS work — only the battery floor.
+                    if !quiet {
+                        let now = history::unix_now();
+                        let event = {
+                            let mut o = lock(&st.outages);
+                            let e = o.observe(now, &view);
+                            if e.is_some() {
+                                let _ = o.save(&st.data_dir.join("outages.json"));
+                            }
+                            e
+                        };
+                        if cfg.alerts.enabled {
+                            for al in lock(&st.alerts).evaluate(now, &cfg.alerts, &snap, &view, event.as_ref()) {
+                                alerts::notify(&al.title, &al.body);
+                            }
                         }
-                        e
-                    };
-                    if cfg.alerts.enabled {
-                        for al in lock(&st.alerts).evaluate(now, &cfg.alerts, &snap, &view, event.as_ref()) {
-                            alerts::notify(&al.title, &al.body);
+                        if cfg.dns_auto_revert {
+                            dns_revert(&st, &prev_captive, &view.captive.state);
                         }
+                        prev_captive.clone_from(&view.captive.state);
                     }
-                    if cfg.dns_auto_revert {
-                        dns_revert(&st, &prev_captive, &view.captive.state);
-                    }
-                    prev_captive.clone_from(&view.captive.state);
                     let awake = awake_on(&st).then(|| awake_left(&st));
                     let ctx = bar::Ctx { timer, hide_open: hide::mode() != hide::Mode::Hidden, clock: bar::clock(&cfg), awake };
                     refresh(&a, &st, &cfg, snap, view, ctx);
                 }
-                if watched.elapsed() >= Duration::from_secs(20) {
+                if !powerbank_on(&st) && watched.elapsed() >= Duration::from_secs(20) {
                     watched = Instant::now();
                     watch_icons(&a);
                 }
@@ -1345,7 +1359,9 @@ fn spawn_sampler(app: AppHandle) {
                     e
                 };
                 let countdown = lock(&st.lid).pending.is_some();
-                thread::park_timeout(Duration::from_secs(if ui || countdown || timer.is_some() { 1 } else { u64::from(every) }));
+                // A quiet charge tick never runs at 1 s just because a window happens to be open.
+                let tick = if countdown || timer.is_some() || (ui && !powerbank_on(&st)) { 1 } else { u64::from(every) };
+                thread::park_timeout(Duration::from_secs(tick));
             }
         })
         .expect("spawn sampler");
@@ -1354,7 +1370,7 @@ fn spawn_sampler(app: AppHandle) {
 
 /// Something an update restart would cut short.
 fn update_busy(st: &AppState) -> bool {
-    awake_on(st) || timer_left(st).is_some() || st.ui_open.load(Relaxed) > 0 || lock(&st.lid).pending.is_some()
+    powerbank_on(st) || awake_on(st) || timer_left(st).is_some() || st.ui_open.load(Relaxed) > 0 || lock(&st.lid).pending.is_some()
 }
 
 /// Downloads and installs the latest release over this app, then restarts into it.
@@ -1381,7 +1397,7 @@ fn spawn_updater(app: &AppHandle) {
         loop {
             let st = a.state::<AppState>();
             let mut wait = 6 * 3600;
-            if lock(&st.cfg).update_check && tools::own_bundle().is_some() {
+            if lock(&st.cfg).update_check && !powerbank_on(&st) && tools::own_bundle().is_some() {
                 if update_busy(&st) {
                     wait = 3600;
                 } else if let Err(e) = update_now(&a).await {

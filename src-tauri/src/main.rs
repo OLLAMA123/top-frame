@@ -81,7 +81,7 @@ Also: topframe://toggle, topframe://reveal-all, topframe://timer?minutes=25,
       topframe://move?icon=Tailscale&to=hidden ...
 ";
 
-const COMMANDS: [&str; 24] = [
+const COMMANDS: [&str; 25] = [
     "toggle",
     "hide",
     "reveal",

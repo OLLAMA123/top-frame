@@ -207,6 +207,8 @@ pub struct Sampler {
     detail: bool,
     vols: Vec<Vol>,
     ticks: Option<mach::Ticks>,
+    /// Read every 5th detail tick; the ones between reuse it instead of showing none.
+    bt: Vec<iokit::Device>,
     load: mach::CpuLoad,
     perf: (u32, u32),
     session: (u64, u64),
@@ -373,6 +375,7 @@ impl Sampler {
             detail: false,
             vols: vec![],
             ticks: mach::cpu_ticks(),
+            bt: Vec::new(),
             load: mach::CpuLoad::default(),
             perf: mach::perf_cores(),
             session: (0, 0),
@@ -405,7 +408,11 @@ impl Sampler {
         if let Some(cur) = mach::cpu_ticks() {
             if let Some(prev) = &self.ticks {
                 if prev.len() == cur.len() {
-                    self.load = mach::load_between(prev, &cur);
+                    let l = mach::load_between(prev, &cur);
+                    // No ticks between two reads (all zero): keep the last load, not "100% busy".
+                    if l.user + l.system + l.idle > 0.0 {
+                        self.load = l;
+                    }
                     from_ticks = true;
                 }
             }
@@ -596,8 +603,9 @@ impl Sampler {
             s.disks = self.vols.clone();
             s.ifaces = ifaces();
             if self.n % 5 == 1 {
-                s.bluetooth = iokit::bluetooth();
+                self.bt = iokit::bluetooth();
             }
+            s.bluetooth = self.bt.clone();
         }
         Arc::new(s)
     }
@@ -666,7 +674,10 @@ pub struct Procs {
 
 impl Procs {
     pub fn new() -> Self {
-        Self { sys: System::new().expect("sysinfo System"), last: Instant::now() }
+        let mut p = Self { sys: System::new().expect("sysinfo System"), last: Instant::now() };
+        // Prime once: the first real read then measures a delta, not each process's lifetime.
+        p.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_cpu().with_disk_usage());
+        p
     }
 
     pub fn top(&mut self, n: usize) -> TopProcs {

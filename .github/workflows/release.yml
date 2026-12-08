@@ -72,6 +72,10 @@ jobs:
         run: |
           version="$(jq -r .version src-tauri/tauri.conf.json)"
           tag="v$version"
+          # A pushed tag must match the version it publishes (v0.13.0 for 0.13.0).
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $version"; exit 1
+          fi
           {
             echo "Download **${APP_NAME// /-}-$version-macOS.dmg**, open it and drag $APP_NAME to Applications."
             echo

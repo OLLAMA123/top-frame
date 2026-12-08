@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.13.0
+
+- **New icons.** The app, Dock and dashboard logos were redrawn on Apple's icon grid, with light and dark versions, so macOS no longer shrinks the icon into a grey square.
+- **The dashboard opens about 6x faster** (2.2 s to 0.36 s): the first paint no longer waits for an animation frame that a hidden window never gets. The window process uses two worker threads instead of one per core, and its memory footprint fell from about 31 MB to 23 MB. An IOReport subscription that leaked on every dashboard open is released, and SMART status is read once an hour instead of on every open.
+- **New**
+  - **Pin the dashboard** (pin button or ⌘P), so clicking elsewhere does not close it.
+  - **Search in Settings** (⌘F) across every section, advanced settings included.
+  - **Network reliability:** the Network tab shows the share of time online over 24 h and 7 days and lists recent outages.
+  - **Restart reminder:** Settings › Alerts can remind you after a chosen number of days without a restart.
+  - **Extend a session:** "+15 min" on a timed keep-awake session and "+5 min" on a running timer, plus a Stop button for the timer.
+  - **Pause from anywhere** with ⌥⌘P.
+  - **Copy Stats** in the menu, and `barwatch stats` in the terminal, copy or print the menu's stats rows.
+  - The ping pill in the dashboard header opens the Network tab.
+  - The Processes tab has an "Open Activity Monitor" button.
+  - Search fields are styled like the other text fields.
+- **Fixes**
+  - Changing the Lid Action from the menu while the lid menu was updating could freeze the menu bar.
+  - A lid preview countdown replaced a real running countdown, and the Lid Page stayed open after the action fired.
+  - A save from an open Settings window could switch Pause, Hide, text-only mode or lid options back to an old value. Closing Settings within a quarter second lost the last change.
+  - A corrupt settings file was silently replaced by defaults; it is now kept as `settings.json.bad`. Two saves at once could clobber each other's temporary file.
+  - The CPU and alerts could read 100% after a pause or sleep; an alert rule could fire right after waking because the pause counted as time over the limit.
+  - Bluetooth devices disappeared from the dashboard four ticks out of five. The first Processes list showed lifetime totals instead of current use.
+  - Starting a timer showed "Could not start" although it ran. A timed keep-awake session said "process stopped" when its time was up.
+  - The "agent finished" notification never fired for a coding agent that went quiet. Agent names were picked up from any folder name in a script path.
+  - Custom DNS stayed queued for restore after you set it yourself, and was not restored after a portal → offline → online sequence.
+  - A host named like `httpbin.org` was treated as a web URL. One byte of bad UTF-8 in a tool's output blanked the whole reading. A failed `nettop` run was booked as a burst of traffic.
+  - `barwatch://` links could quit the app or point `layout` at device files; they no longer can.
+  - Disk rows with the same volume name overwrote each other; a ping target with no answers showed "0.0 ms" instead of dashes; the Lid report copy and the find-app row now say when they fail.
+  - The release workflow refuses a tag that does not match the app version, and the install script reports a missing release asset instead of exiting silently.
+
 ## 0.12.0
 
 - **Battery cycle care is built in.** The Battery card shows the pack's exact cycle count against

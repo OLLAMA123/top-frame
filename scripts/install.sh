@@ -17,7 +17,7 @@ if [ -z "${BARWATCH_DEST:-}" ] && [ ! -d "/Applications/Top Frame.app" ] && [ ! 
 fi
 api=$(curl -fsSL -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$repo/releases/latest")
 asset() { printf '%s\n' "$api" | grep -o "\"browser_download_url\": *\"[^\"]*$1\"" | head -n 1 | sed 's/.*"\(https[^"]*\)"$/\1/'; }
-zip_url=$(asset 'macOS.zip'); sums_url=$(asset 'SHA256SUMS.txt')
+zip_url=$(asset 'macOS.zip' || true); sums_url=$(asset 'SHA256SUMS.txt' || true)
 [ -n "$zip_url" ] || { echo "barwatch: no release zip found" >&2; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"; [ -z "${staged:-}" ] || rm -rf "$staged"' EXIT

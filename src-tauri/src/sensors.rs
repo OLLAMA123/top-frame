@@ -283,6 +283,14 @@ struct Report {
 // SAFETY: the subscription is only used from the sampler thread that owns the `Report`.
 unsafe impl Send for Report {}
 
+impl Drop for Report {
+    fn drop(&mut self) {
+        // SAFETY: `sub` came from IOReportCreateSubscription (create rule) and is owned only here.
+        // Before, every dashboard open leaked one subscription with its channel buffers.
+        unsafe { drop(CFType::wrap_under_create_rule(self.sub as CFTypeRef)) };
+    }
+}
+
 impl Report {
     fn open() -> Option<Self> {
         let groups =

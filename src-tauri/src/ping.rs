@@ -21,6 +21,11 @@ const PAYLOAD: [u8; 32] = [0x42; 32];
 /// Samples sent to the UI sparkline.
 const SPARK: usize = 60;
 
+/// A web target (`https://...`), not a host named like `httpbin.org`.
+fn is_web(spec: &str) -> bool {
+    spec.starts_with("http://") || spec.starts_with("https://")
+}
+
 pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -203,7 +208,7 @@ pub fn parse_http(out: &str) -> Option<f32> {
 /// HTTP targets are probed at most every 5 s: each probe is a full connection (and TLS) to
 /// somebody else's server.
 fn interval_for(spec: &str, every: Duration) -> Duration {
-    if spec.starts_with("http") {
+    if is_web(spec) {
         every.max(Duration::from_secs(5))
     } else {
         every
@@ -469,7 +474,7 @@ pub fn start(shared: &Arc<Mutex<Shared>>, cfg: &Settings) -> Vec<JoinHandle<()>>
     if cfg.loss_mode == "active" {
         let every = Duration::from_secs(cfg.active_interval_s as u64);
         // No bursts at web servers: one HEAD every few seconds is plenty.
-        for (i, h) in cfg.ping_hosts.iter().enumerate().filter(|(_, h)| !h.starts_with("http")) {
+        for (i, h) in cfg.ping_hosts.iter().enumerate().filter(|(_, h)| !is_web(h)) {
             tasks.push(spawn(burst_loop(shared.clone(), i, h.clone(), every, cfg.active_burst)));
         }
     }

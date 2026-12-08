@@ -442,8 +442,11 @@ pub fn rebuild(app: &AppHandle, bar: &mut Bar, cfg: &Settings, menu: &Menu<Wry>)
         app.remove_tray_by_id(it.tray.id().as_ref());
     }
     let modules = item_modules(cfg);
-    let (snap, view, ctx) =
-        (Snapshot::default(), ping::View::default(), Ctx { clock: clock(cfg), hide_open: hide::is_active(), ..Ctx::default() });
+    let (snap, view, ctx) = (
+        Snapshot::default(),
+        ping::View::default(),
+        Ctx { clock: clock(cfg), hide_open: hide::mode() != hide::Mode::Hidden, ..Ctx::default() },
+    );
     for (i, module) in modules.iter().enumerate().rev() {
         let mut f = face_for(module, cfg, &snap, &view, &ctx);
         // An empty face (an idle camera light) is a hidden item.

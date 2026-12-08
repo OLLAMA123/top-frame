@@ -7,7 +7,7 @@ Numbers from an M3 Max MacBook Pro (96 GB), macOS 27.2.1, release build, default
 | Tray process, idle | **21-22 MB**, 9 threads |
 | Tray process, single text item, ping every 60 s | 15 MB |
 | Tray process while the dashboard is open | 22 MB (unchanged) |
-| UI process (window) | about 31 MB |
+| UI process (window) | about 23 MB |
 | WebKit helpers (WebContent, GPU, Networking) | about 60 MB together |
 | After closing the window | tray 22 MB, **no UI process, no WebKit helpers** |
 

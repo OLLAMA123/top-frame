@@ -80,7 +80,11 @@ fn counters(conns: &[Conn]) -> HashMap<String, (u64, u64)> {
 }
 
 pub fn snapshot() -> Option<Vec<Conn>> {
-    crate::tools::run_timeout("/usr/bin/nettop", &["-x", "-n", "-L", "1", "-J", "bytes_in,bytes_out"], 5).map(|t| parse(&t))
+    // A killed or failed run prints nothing (or half a table): no header, no snapshot, so the
+    // previous counters stay and the next run is not booked as one huge burst.
+    crate::tools::run_timeout("/usr/bin/nettop", &["-x", "-n", "-L", "1", "-J", "bytes_in,bytes_out"], 5)
+        .filter(|t| t.contains("bytes_in"))
+        .map(|t| parse(&t))
 }
 
 extern "C" {

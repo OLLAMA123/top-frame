@@ -163,6 +163,14 @@ async fn rpc(cmd: String, args: Option<Value>) -> Result<Value, String> {
     rpc::call(&cmd, args.unwrap_or(Value::Null)).await
 }
 
+/// Pinned from the dashboard's header: clicking elsewhere no longer closes it.
+static PINNED: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+fn set_pinned(on: bool) {
+    PINNED.store(on, Relaxed);
+}
+
 #[tauri::command]
 fn close_window(w: tauri::WebviewWindow) {
     dismiss(&w);
@@ -370,9 +378,18 @@ pub fn run_child(kind: &str, anchor: Option<[f64; 4]>, welcome: bool, focus: Opt
             std::process::exit(0);
         }
     });
+    // Tauri's default runtime starts a worker per CPU core (16 on an M3 Max) for a window that
+    // only relays a few requests: two start faster and use less memory.
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .thread_name("bw-ui-async")
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    tauri::async_runtime::set(rt.handle().clone());
     let popover = kind == "popover";
     let tauri_app = tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![rpc, close_window, popover_ready])
+        .invoke_handler(tauri::generate_handler![rpc, close_window, popover_ready, set_pinned])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -414,7 +431,7 @@ pub fn run_child(kind: &str, anchor: Option<[f64; 4]>, welcome: bool, focus: Opt
                 let w2 = w.clone();
                 w.on_window_event(move |e| {
                     // BARWATCH_KEEP_OPEN=1 keeps it open (memory measurements, screenshots).
-                    if let (WindowEvent::Focused(false), None) = (e, std::env::var_os("BARWATCH_KEEP_OPEN")) {
+                    if let (WindowEvent::Focused(false), None, false) = (e, std::env::var_os("BARWATCH_KEEP_OPEN"), PINNED.load(Relaxed)) {
                         dismiss(&w2);
                     }
                 });

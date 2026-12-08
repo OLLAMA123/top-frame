@@ -151,6 +151,13 @@ impl Outages {
         write_json(path, &self.log)
     }
 
+    /// Share (0-100) of the last `window` seconds the network was up, from the outage log.
+    pub fn up_pct(&self, now: u64, window: u64) -> f64 {
+        let from = now.saturating_sub(window);
+        let down: u64 = self.log.iter().map(|o| o.end.unwrap_or(now).min(now).saturating_sub(o.start.max(from))).sum();
+        100.0 * (1.0 - down.min(window) as f64 / window.max(1) as f64)
+    }
+
     pub fn ongoing(&self) -> bool {
         self.log.last().is_some_and(|o| o.end.is_none())
     }
@@ -241,6 +248,11 @@ mod tests {
         assert_eq!(o.observe(160, &view(&[None, None, None, Some(9.0)])), Some(Event::Ended { secs: 50 }));
         assert!(!o.ongoing());
         assert_eq!(o.log.len(), 1);
+        // 50 s down in the last 1000 s; nothing before the window counts.
+        assert!((o.up_pct(1100, 1000) - 95.0).abs() < 1e-9);
+        assert_eq!(o.up_pct(100_000, 1000), 100.0);
+        o.log.push(Outage { start: 1000, end: None }); // still down
+        assert!((o.up_pct(1100, 1000) - 85.0).abs() < 1e-9);
     }
 
     #[test]

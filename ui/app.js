@@ -61,7 +61,7 @@
         if (h > 23 || min > 59) return null;
         const at = new Date(now); at.setHours(h, min, 0, 0);
         if (at <= now) at.setDate(at.getDate() + 1);
-        m = Math.round((at - now) / 60000);
+        m = Math.max(1, Math.round((at - now) / 60000)); // 18:30 at 18:29:45 is "in 1 minute", not invalid
       }
     }
     return m != null && m >= 1 && m <= 1440 ? m : null;
@@ -115,6 +115,8 @@
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/>',
     menubar: '<rect x="2.5" y="4" width="19" height="16" rx="2.6"/><path d="M2.5 8.6h19M6.5 6.3h.1M9.3 6.3h.1"/>',
     activity: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+    pin: '<path d="M9 3.5h6l-1 5.5 3.5 3.5v1.5h-11V12.5L10 9z"/><path d="M12 14v6.5"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   };
   const icon = (name) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICON[name] || ""}</svg>`;
   const badge = (name, a, b) => `<div class="ib" style="--a:var(${a});--b:var(${b})">${icon(name)}</div>`;
@@ -220,7 +222,7 @@
     document.body.classList.remove("solid");
     document.documentElement.dataset.m = window.__MATERIAL || ""; // native backdrop: glass | frosted | solid
     root.innerHTML = `<div class="app">
-      <header class="hd">${brandLogo}<div class="ttl"><b>Top Frame</b><span id="sub">Starting…</span></div><div class="status off" id="status"><i></i><span id="status-txt">…</span></div></header>
+      <header class="hd">${brandLogo}<div class="ttl"><b>Top Frame</b><span id="sub">Starting…</span></div><button class="status off" id="status" title="Network details (⌘2)"><i></i><span id="status-txt">…</span></button><button class="pinb" id="b-pin" title="Keep the dashboard open (⌘P)" aria-label="Keep the dashboard open" aria-pressed="false">${icon("pin")}</button></header>
       <nav class="seg" id="tabs" role="tablist"><i class="thumb"></i>
         <button role="tab" data-t="ov" class="on">${icon("gauge")}Overview</button>
         <button role="tab" data-t="net">${icon("globe")}Network</button>
@@ -230,12 +232,17 @@
       <footer class="ft"><button class="btn" id="b-set">${icon("gear")}Settings</button><button class="btn" id="b-pause"></button><span class="sp"></span><button class="btn" id="b-quit">${icon("power")}Quit</button></footer><div class="toast" id="toast"></div></div>`;
     $$("#tabs button").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.t)));
     $("#b-set").addEventListener("click", () => call("open_settings"));
+    $("#status").addEventListener("click", () => selectTab("net"));
+    // Pinned: stays open when you click elsewhere (it still closes with Esc or ⌘W).
+    const pin = (on) => { const b = $("#b-pin"); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); try { window.__TAURI__.core.invoke("set_pinned", { on }).catch(() => {}); } catch (_) { /* mock */ } };
+    $("#b-pin").addEventListener("click", () => pin(!$("#b-pin").classList.contains("on")));
     $("#b-quit").addEventListener("click", () => call("quit"));
     $("#b-pause").addEventListener("click", async () => { const s = await call("settings_get"); if (ok(s)) await call("settings_set", { settings: { ...s, paused: !s.paused } }); });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" || (e.metaKey && e.key.toLowerCase() === "w")) closeWindow();
       if (e.metaKey && e.key >= "1" && e.key <= "4") { e.preventDefault(); selectTab(TABS[+e.key - 1]); }
       if (e.metaKey && e.key === ",") { e.preventDefault(); call("open_settings"); }
+      if (e.metaKey && e.key.toLowerCase() === "p") { e.preventDefault(); $("#b-pin").click(); }
       if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && document.activeElement && document.activeElement.closest("#tabs")) {
         const i = (TABS.indexOf(tab) + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length;
         selectTab(TABS[i]); $(`#tabs button[data-t=${TABS[i]}]`).focus();
@@ -457,9 +464,9 @@
   function updateDisk(s) {
     const disk = ov.disk, vols = s.disks.length ? s.disks : [{ name: "Startup disk", used: s.disk_used, total: s.disk_total }];
     set(disk.cv, pct((100 * s.disk_used) / Math.max(1, s.disk_total)));
-    const sig = vols.map((v) => v.name).join("|");
-    if (disk.sig !== sig) { disk.sig = sig; volEls.clear(); disk.vols.replaceChildren(...vols.map((v) => { const w = el("div", "vol"), top = el("div", "top"), b = bar(0, "--disk-a", "--disk-b"); top.append(el("span", "", v.name), el("span", "mut small", "")); w.append(top, b); volEls.set(v.name, { top: top.lastChild, fill: $("i", b) }); return w; })); }
-    vols.forEach((v) => { const r = volEls.get(v.name); if (r) { set(r.top, `${gb(v.used)} of ${gb(v.total)}`); css(r.fill, "width", (100 * v.used) / Math.max(1, v.total) + "%"); } });
+    const sig = vols.map((v) => v.mount).join("|");
+    if (disk.sig !== sig) { disk.sig = sig; volEls.clear(); disk.vols.replaceChildren(...vols.map((v) => { const w = el("div", "vol"), top = el("div", "top"), b = bar(0, "--disk-a", "--disk-b"); top.append(el("span", "", v.name), el("span", "mut small", "")); w.append(top, b); volEls.set(v.mount, { top: top.lastChild, fill: $("i", b) }); return w; })); }
+    vols.forEach((v) => { const r = volEls.get(v.mount); if (r) { set(r.top, `${gb(v.used)} of ${gb(v.total)}`); css(r.fill, "width", (100 * v.used) / Math.max(1, v.total) + "%"); } });
     const io = [["Read", rate(s.disk_read) + "/s"], ["Write", rate(s.disk_write) + "/s"], smart ? ["Health (SMART)", smart] : null];
     swap(disk.extra, io.join(), () => [kvEl(io)]);
   }
@@ -630,7 +637,8 @@
     const q = i === 0 ? quality(t) : null, qk = q ? q.join() : "";
     swap(c.q, qk, () => (q ? [chip(q[0], q[1])] : []));
     c.sp.set(t.hist);
-    const kv = [["Average", ms(t.avg)], ["Min / Max", `${ms(t.min)} / ${ms(t.max)}`], ["Jitter", ms(t.jitter)], ["Packet loss", t.loss.toFixed(1) + "%"], t.via_tcp ? ["Measured by", "TCP 443 (ICMP blocked, e.g. by a VPN)"] : null];
+    const any = t.loss < 100, m = (v) => ms(any ? v : null);
+    const kv = [["Average", m(t.avg)], ["Min / Max", `${m(t.min)} / ${m(t.max)}`], ["Jitter", m(t.jitter)], ["Packet loss", t.loss.toFixed(1) + "%"], t.via_tcp ? ["Measured by", "TCP 443 (ICMP blocked, e.g. by a VPN)"] : null];
     swap(c.kv, kv.filter(Boolean).map((x) => x[1]).join(), () => [kvEl(kv)]);
     return c;
   }
@@ -651,10 +659,14 @@
     if (p.dns.length) {
       out.push(keyed("dns", JSON.stringify(p.dns), () => { const c = card("DNS latency", "globe", "--net-a", "--net-b"); c.append(listEl(p.dns.map((r) => [r.server + (r.system ? "  (system)" : ""), r.ms == null ? "no reply" : ms(r.ms)]))); return c; }));
     }
-    if (d.outages && d.outages.length) {
-      out.push(keyed("out", JSON.stringify(d.outages), () => {
-        const c = card("Outages", "bell", "--bad", "--disk-b");
-        c.append(listEl(d.outages.map((o) => [new Date(o.start * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }), o.end ? (o.end === o.start ? "unknown length" : dur(o.end - o.start)) : "ongoing"])));
+    if (d.net_up) {
+      // Reliability: share of time up (from the outage log), then the last outages.
+      const upTxt = (v) => (v >= 99.995 ? "100" : v.toFixed(v >= 99 ? 2 : 1)) + "%", up = d.net_up.map(upTxt);
+      out.push(keyed("out", JSON.stringify([d.outages, up]), () => {
+        const c = card("Reliability", "bell", "--bad", "--disk-b", up[0]);
+        c.append(kvEl([["Up, last 24 hours", up[0]], ["Up, last 7 days", up[1]]]));
+        const o = d.outages || [];
+        c.append(o.length ? wrapEl("", el("div", "sub", "Recent outages"), listEl(o.map((x) => [new Date(x.start * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }), x.end ? (x.end === x.start ? "unknown length" : dur(x.end - x.start)) : "ongoing"]))) : el("div", "sub", "No outages logged. Top Frame notes one when every host stops answering."));
         return c;
       }));
     }
@@ -734,6 +746,9 @@
         btn("Top energy", async (b) => { b.disabled = true; const r = await call("top_energy"); b.disabled = false; out.replaceChildren(...(ok(r) && r.length ? r.map((x) => liRow(clean(x.name), x.power.toFixed(1))) : [liRow("No data", "")])); }),
       );
       c.append(row, out); host.append(c);
+      const am = el("div", "pill"); am.style.margin = "4px 2px 0";
+      am.append(btn("Open Activity Monitor", () => call("open_activity_monitor"), "", "activity"));
+      host.append(am);
     }
   }
 
@@ -804,7 +819,9 @@
     tools.awakeCv = awake.cv; tools.awakeInfo = el("div", "sub"); tools.awakeAgents = el("div", "list");
     [[30, "30 min"], [60, "1 h"], [120, "2 h"], [240, "4 h"], [0, "Until I stop it"]].forEach(([m, l]) => aRow.append(btn(l, async () => { const r = await call("awake_start", { minutes: m }); toast(ok(r) && r ? "Keeping your Mac awake" : ok(r) ? "Could not start" : errText(r)); })));
     tools.awakeStop = btn("Stop", () => call("awake_set", { on: false }), "danger");
-    aRow.append(tools.awakeStop);
+    // A timed session gets 15 more minutes (started again from what is left).
+    tools.awakeMore = btn("+15 min", async () => { const left = (lastDash && lastDash.awake_left) || 0; const r = await call("awake_start", { minutes: Math.ceil(left / 60) + 15 }); toast(ok(r) && r ? "15 more minutes" : errText(r)); });
+    aRow.append(tools.awakeMore, tools.awakeStop);
     const aMin = el("input"), aCustom = el("div", "pill");
     aMin.type = "text"; aMin.placeholder = "Minutes, or until 18:30"; aMin.style.flex = "1";
     const startCustom = async () => {
@@ -832,7 +849,9 @@
     const timer = card("Timer", "clock", "--mem-a", "--mem-b"), tRow = el("div", "pill");
     tools.timerVal = timer.cv;
     [5, 10, 25, 45].forEach((m) => tRow.append(btn(m + " min", () => call("timer_start", { secs: m * 60 }))));
-    tRow.append(btn("Stop", () => call("timer_stop"), "danger"));
+    tools.timerMore = btn("+5 min", () => { const left = (lastDash && lastDash.timer && lastDash.timer[0]) || 0; call("timer_start", { secs: left + 300 }); });
+    tools.timerStop = btn("Stop", () => call("timer_stop"), "danger");
+    tRow.append(tools.timerMore, tools.timerStop);
     const tIn = el("input"), tCustom = el("div", "pill"); tIn.type = "text"; tIn.placeholder = "Minutes, or until 18:30"; tIn.style.flex = "1";
     const startTimer = async () => { const m = minutesFrom(tIn.value); if (m == null) { toast("Type minutes (45) or a time (18:30)"); return; } const r = await call("timer_start", { secs: m * 60 }); toast(ok(r) ? `Timer: ${dur(m * 60)}` : errText(r)); };
     tIn.addEventListener("keydown", (e) => { if (e.key === "Enter") startTimer(); });
@@ -854,7 +873,7 @@
       hList.replaceChildren(...rows.map((a) => {
         const sec = hideCfg ? SECTION_OF(hideCfg, a.id) : "hidden", r = el("button", "li approw");
         r.append(appIcon(a), el("span", "grow", a.name), el("span", "tag " + sec, SECTION_NAME[sec]));
-        r.addEventListener("click", async () => { await call("hide_mode", { mode: sec === "always" ? "all" : "revealed" }); closeWindow(); });
+        r.addEventListener("click", async () => { const x = await call("hide_mode", { mode: sec === "always" ? "all" : "revealed" }); if (ok(x)) closeWindow(); else toast(errText(x)); });
         return r;
       }), ...(rows.length ? [] : [el("div", "sub", "No running app matches.")]));
     };
@@ -927,6 +946,7 @@
     if (tools.awakeInfo) {
       const [n, total] = d.awake_stats || [0, 0];
       tools.awakeStop.hidden = !d.awake;
+      tools.awakeMore.hidden = !(d.awake && d.awake_left != null);
       set(tools.awakeCv, d.awake ? (d.awake_left != null ? dur(d.awake_left) + " left" : "On") : "Off");
       const ag = d.agents || [], agKey = JSON.stringify(ag);
       swap(tools.awakeAgents, agKey, () => ag.map((x) => liRow(x.name, x.working ? "working" : "idle")));
@@ -939,7 +959,7 @@
       set(tools.lidInfo, lidText(v));
       swap(tools.lidRow, lidKey(v), () => lidButtons(v, async (cmd, args) => { const r = await call(cmd, args); tools.lidMsg.textContent = ok(r) ? "" : errText(r); }));
     }
-    if (tools.timerVal) set(tools.timerVal, d.timer ? mmss(d.timer[0]) : "");
+    if (tools.timerVal) { set(tools.timerVal, d.timer ? mmss(d.timer[0]) : ""); hide(tools.timerMore, !d.timer); hide(tools.timerStop, !d.timer); }
     if (tools.hideInfo) set(tools.hideInfo, d.hide === "hidden" ? "Icons are hidden." : d.hide === "revealed" ? "Hidden icons are revealed." : "All icons are shown.");
   }
 
@@ -971,15 +991,27 @@
   const adv = (n) => { n.classList.add("adv"); return n; };
   let S = null, saveTimer = null, ctxData = {};
 
+  // Switches the menu bar, the CLI and the dashboard also flip. Unless this page changed one,
+  // the live value wins: an older copy here must not switch Pause or Hide back on a save.
+  const LIVE = [[(o) => o, "paused"], [(o) => o, "bar_text_only"], [(o) => o.hide, "enabled"], [(o) => o.awake, "lid"], [(o) => o.awake, "agent_lid"]];
+  let base = null;
+  const snapLive = (o) => LIVE.map(([f, k]) => f(o)[k]);
+  async function saveNow() {
+    saveTimer = null;
+    const fresh = await call("settings_get");
+    if (ok(fresh) && base) LIVE.forEach(([f, k], i) => { if (f(S)[k] === base[i]) f(S)[k] = f(fresh)[k]; });
+    // The local copy stays: the controls hold references into it (S.awake, S.hide, ...), and
+    // swapping S for the reply made every later change there go nowhere.
+    const r = await call("settings_set", { settings: S });
+    base = snapLive(S);
+    flash(ok(r) ? "Saved" : "Could not save: " + errText(r));
+  }
   function save() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(async () => {
-      // The local copy stays: the controls hold references into it (S.awake, S.hide, ...), and
-      // swapping S for the reply made every later change there go nowhere.
-      const r = await call("settings_set", { settings: S });
-      flash(ok(r) ? "Saved" : "Could not save: " + errText(r));
-    }, 250);
+    saveTimer = setTimeout(saveNow, 250);
   }
+  // Closing within the 250 ms wait must not lose the change.
+  addEventListener("pagehide", () => { if (saveTimer) { clearTimeout(saveTimer); call("settings_set", { settings: S }); } });
   function flash(t) { const f = $("#saved"); if (!f) return; f.textContent = t; f.classList.add("on"); clearTimeout(flash.t); flash.t = setTimeout(() => f.classList.remove("on"), 1600); }
   function row(title, sub, control) {
     const r = el("div", "set"), t = el("div", "t", title);
@@ -993,7 +1025,8 @@
   }
   function number(get, setv, min, max, suffix) {
     const w = el("span", "numwrap"), i = el("input"); i.type = "number"; i.min = min; i.max = max; i.value = get();
-    i.addEventListener("change", () => { setv(Number(i.value)); save(); }); w.append(i); if (suffix) w.append(el("span", "mut small", " " + suffix)); return w;
+    // Clamped and whole: the tray stores these as unsigned integers and refuses anything else.
+    i.addEventListener("change", () => { const v = Math.round(Math.min(max, Math.max(min, Number(i.value) || 0))); i.value = v; setv(v); save(); }); w.append(i); if (suffix) w.append(el("span", "mut small", " " + suffix)); return w;
   }
   // Bind a control to obj[key]: the setting key names are the ones the tray process stores.
   const onoff = (o, k) => toggle(() => o[k], (v) => (o[k] = v));
@@ -1116,7 +1149,8 @@
       group("System",
         rule("CPU above", "Sustained, not a spike. 0 = off", "cpu_pct", "%", 0, 100), rule("…for at least", null, "cpu_secs", "s", 5, 3600),
         row("Memory pressure critical", null, onoff(A, "mem_critical")),
-        rule("Disk free below", "0 = off", "disk_free_pct", "%", 0, 90), rule("CPU temperature above", "0 = off", "temp_c", "°C", 0, 120)),
+        rule("Disk free below", "0 = off", "disk_free_pct", "%", 0, 90), rule("CPU temperature above", "0 = off", "temp_c", "°C", 0, 120),
+        rule("Remind me to restart after", "Days of uptime, once a day. 0 = off", "restart_days", "days", 0, 365)),
       group("Battery", rule("Battery below", "Only while on battery. 0 = off", "battery_low", "%", 0, 90), row("Battery full", "When it reaches 100% on the charger", onoff(A, "battery_full"))),
       group("Network", rule("Average ping above", "0 = off", "ping_ms", "ms", 0, 5000), rule("Packet loss above", "0 = off", "loss_pct", "%", 0, 100),
         row("Network outage", "Every host stopped answering, and when it is back", onoff(A, "outage")), row("Captive portal", null, onoff(A, "captive"))),
@@ -1299,7 +1333,7 @@
           return wrapEl("", wrapEl("pill",
             btn("Preview countdown", async () => say(m, await call("lid_preview"), "Previewing: the menu (and the lid page) count down, then nothing happens.")),
             btn("Test the lid for 30 s", async () => say(m, await call("lid_test", { seconds: 30 }), "For 30 s, close and open the lid: each change is logged below. Nothing runs.")),
-            btn("Copy diagnostic report", async () => { const r = await call("lid_report"); if (ok(r)) { try { await navigator.clipboard.writeText(r); } catch { } } say(m, r, "Report copied."); })), m);
+            btn("Copy diagnostic report", async () => { const r = await call("lid_report"); const c = ok(r) && (await copyText(r)); say(m, r, c ? "Report copied." : "Could not copy the report."); })), m);
         })()),
       adv(group("Presets", ...LID_PRESETS.map(([name, sub, p]) => row(name, sub, btn("Use", () => { Object.assign(L, p); save(); box.replaceChildren(...controls()); }))))),
     ];
@@ -1363,14 +1397,16 @@
     document.body.classList.add("solid", "settings-body");
     S = await call("settings_get");
     if (!ok(S)) { root.textContent = "Could not load settings: " + errText(S); return; }
-    S.clocks = S.clocks || []; S.widgets = S.widgets || {};
+    S.clocks = S.clocks || []; S.widgets = S.widgets || {}; base = snapLive(S);
     const [auto, hide, dash] = await Promise.all([call("autostart_get"), call("hide_status"), call("dash")]);
-    const apps = ok(hide) && hide.supported ? await call("running_apps") : null;
+    const appsR = ok(hide) && hide.supported ? await call("running_apps") : null, apps = ok(appsR) ? appsR : null;
     ctxData = { auto, hide, apps, version: ok(dash) ? dash.version : "" };
 
     const shell = tpl(`<div class="shell"><aside class="side"><div class="brand">${brandLogo}<div><b>Top Frame</b><span data-r="ver"></span></div></div><div data-r="nav" style="display:contents"></div></aside><div class="content" data-r="content"></div></div>`);
     const r = refs(shell); set(r.ver, ctxData.version ? "Version " + ctxData.version : "");
+    let cur = "general";
     const show = (id) => {
+      cur = id;
       const [, title, , , lead] = SECTIONS.find((s) => s[0] === id);
       $$(".nav", shell).forEach((n) => n.classList.toggle("on", n.dataset.id === id));
       r.content.replaceChildren(el("h1", "", title), el("p", "lead", lead), ...BUILDERS[id]());
@@ -1386,6 +1422,29 @@
     advSw.addEventListener("change", () => { setPref("adv", advSw.checked ? "1" : ""); applyAdv(); });
     const advRow = el("label", "advsw"); advRow.append(el("span", "", "Show advanced settings"), advSw); shell.querySelector(".side").append(advRow);
     applyAdv();
+    // Search every section at once: rows whose text (or group title) matches, advanced ones included.
+    const find = el("input"); find.type = "search"; find.className = "find side-find"; find.placeholder = "Search settings"; find.setAttribute("aria-label", "Search settings");
+    shell.querySelector(".side").insertBefore(find, r.nav);
+    const search = () => {
+      const q = find.value.trim().toLowerCase();
+      if (!q) { show(cur); applyAdv(); return; }
+      $$(".nav", shell).forEach((n) => n.classList.toggle("on", false));
+      const parts = [el("h1", "", "Search"), el("p", "lead", "Settings matching “" + find.value.trim() + "”")];
+      SECTIONS.forEach(([id, title]) => {
+        const groups = BUILDERS[id]().filter((g) => {
+          const head = $("h2", g), whole = !!head && head.textContent.toLowerCase().includes(q);
+          let any = whole;
+          $$(".set", g).forEach((rw) => { const m = whole || rw.textContent.toLowerCase().includes(q); rw.hidden = !m; any = any || m; });
+          return any;
+        });
+        if (groups.length) { const h = el("button", "search-sec", title + " ›"); h.addEventListener("click", () => { find.value = ""; show(id); applyAdv(); }); parts.push(h, ...groups); }
+      });
+      if (parts.length === 2) parts.push(el("div", "empty", "Nothing matches. Try “ping”, “battery” or “shortcut”."));
+      r.content.classList.add("adv-on");
+      r.content.replaceChildren(...parts); r.content.scrollTop = 0;
+    };
+    find.addEventListener("input", () => { clearTimeout(search.t); search.t = setTimeout(search, 120); });
+    document.addEventListener("keydown", (e) => { if (e.metaKey && e.key.toLowerCase() === "f") { e.preventDefault(); find.focus(); find.select(); } });
     root.replaceChildren(shell, Object.assign(el("div", "saved"), { id: "saved" }));
     let start = "general"; try { start = window.__WELCOME ? "general" : window.__FOCUS || sessionStorage.getItem("bw-section") || "general"; } catch (_) { /* ignore */ }
     show(SECTIONS.some((s) => s[0] === start) ? start : start === "backup" ? "about" : "general");
@@ -1394,7 +1453,13 @@
   // ------------------------------------------------------------ boot
   let clocksCache = null;
   // The window stays hidden until the first frame exists (no white flash).
-  const shown = () => { if (shown.done) return; shown.done = true; requestAnimationFrame(() => requestAnimationFrame(() => native("popover_ready"))); };
+  // WebKit pauses requestAnimationFrame in a window that was never shown, so the timer is what
+  // actually fires there (before, the window waited for the 2 s fallback in the tray process).
+  const shown = () => {
+    if (shown.done) return; shown.done = true;
+    let sent = false; const go = () => { if (!sent) { sent = true; native("popover_ready"); } };
+    requestAnimationFrame(() => requestAnimationFrame(go)); setTimeout(go, 30);
+  };
   async function tick() {
     if (window.__hidden || tick.busy) return; // kept ready after closing: no work until shown again
     tick.busy = true;

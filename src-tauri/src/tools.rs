@@ -20,9 +20,10 @@ pub fn run_timeout(cmd: &str, args: &[&str], secs: u64) -> Option<String> {
     let mut child = Command::new(cmd).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut out = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = out.read_to_string(&mut s);
-        s
+        // Bytes, then lossy: one byte of bad UTF-8 (a process or SSID name) must not blank it all.
+        let mut b = Vec::new();
+        let _ = out.read_to_end(&mut b);
+        String::from_utf8_lossy(&b).into_owned()
     });
     let (t0, mut nap) = (Instant::now(), 2);
     loop {

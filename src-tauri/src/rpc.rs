@@ -42,7 +42,11 @@ pub fn serve(app: AppHandle) {
         };
         let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
         loop {
-            let Ok((stream, _)) = listener.accept().await else { continue };
+            let Ok((stream, _)) = listener.accept().await else {
+                // Out of file descriptors: back off instead of spinning a worker.
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                continue;
+            };
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 let _ = handle(app, stream).await;

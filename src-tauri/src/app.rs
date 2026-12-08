@@ -1069,6 +1069,11 @@ pub fn powerbank_set(app: &AppHandle, on: bool) {
         st.powerbank.store(false, Relaxed);
         // Back to normal: network probes and icon watching resume on the next tick.
         restart_ping(&st, &lock(&st.cfg).clone());
+        // The lid is already shut, so no later close can fire the lid action. Leaving it armed
+        // would keep the Mac awake (sleep disabled) until the battery is flat; let it sleep.
+        if lid::closed() == Some(true) && lock(&st.lid).armed {
+            lid_disarm(app, "power bank mode ended with the lid closed");
+        }
         sync_nosleep(app);
         if opts.notify {
             alerts::notify("Power bank mode off", "The Mac sleeps normally again.");

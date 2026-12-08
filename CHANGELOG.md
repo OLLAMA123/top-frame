@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.15.0
+
+- **Power bank mode: charge a phone from the Mac sitting in a bag.** One switch keeps the Mac awake
+  with the lid shut (the USB ports stay powered), lets the screen sleep, and then makes the Mac as
+  quiet as it can: macOS Low Power Mode goes on, Top Frame stops its own network probes, icon scans
+  and process scans, closes its windows, and reads only the battery, spacing its own updates out so
+  it is almost idle. It stops itself once the battery drops to a floor you choose (15% by default,
+  0 = never) instead of running the Mac flat. While it runs, the lid action is held off too, so a
+  closed lid charges instead of powering the Mac off. It never changes your saved settings, and Low
+  Power Mode is put back when it stops. Switch it in Settings › Power bank, the tray menu, the
+  dashboard's Keep awake card, or `topframe powerbank on|off`. Low Power Mode needs the power
+  helper; `topframe helper install` updates it once.
+
 ## 0.14.1
 
 - **Barwatch is now Top Frame everywhere**: the repository moves to `github.com/OLLAMA123/top-frame`, the command is `topframe` (`ln -sf "/Applications/Top Frame.app/Contents/MacOS/barwatch" /opt/homebrew/bin/topframe`), links are `topframe://…`, and lid scripts get `TOPFRAME_LID_ACTION` / `TOPFRAME_LID_TEST`.

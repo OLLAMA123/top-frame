@@ -522,6 +522,22 @@ pub fn helper_send(cmd: &str) -> bool {
     helper_send_to(&helper_fifo(), cmd)
 }
 
+/// Enables or disables macOS Low Power Mode through the power helper (it needs root). Returns false
+/// when the helper is missing, so an older helper simply ignores the feature.
+pub fn set_low_power(on: bool) -> bool {
+    helper_send(&format!("lowpowermode {}", u8::from(on)))
+}
+
+/// Low Power Mode as macOS reports it (`pmset -g` needs no root to read). `None` = could not tell.
+pub fn low_power_state() -> Option<bool> {
+    let out = Command::new("/usr/bin/pmset").arg("-g").output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.lines().find_map(|l| {
+        let mut it = l.split_whitespace();
+        (it.next()? == "lowpowermode").then(|| it.next() == Some("1"))
+    })
+}
+
 fn helper_send_to(path: &str, cmd: &str) -> bool {
     use std::{io::Write, os::unix::fs::OpenOptionsExt};
     // Non-blocking: opening a pipe nobody reads fails at once instead of hanging.
@@ -533,35 +549,39 @@ fn helper_send_to(path: &str, cmd: &str) -> bool {
         .is_ok()
 }
 
-/// The helper, a LaunchDaemon run by root. It understands eight allow-listed commands and nothing
-/// else: `nosleep <pid>` switches sleep off while that process (Top Frame) lives, `sleep`
-/// switches it back on, `quit`, and the five lid actions. Sleep is switched back on at every start
-/// (boot, crash restart) and as soon as the owning process is gone. An idle helper only runs
-/// shell builtins (`read`, `kill`, `case`), so it costs nothing while it waits.
+/// The helper, a LaunchDaemon run by root. It understands a small allow-list of commands and nothing
+/// else: `nosleep <pid>` switches sleep off while that process (Top Frame) lives, `sleep` switches it
+/// back on, `lowpowermode <0|1>` sets macOS Low Power Mode (used by power bank mode), `quit`, and the
+/// five lid actions. Sleep is switched back on at every start (boot, crash restart) and as soon as the
+/// owning process is gone; Low Power Mode is switched back off only if the helper turned it on. An idle
+/// helper only runs shell builtins (`read`, `kill`, `case`), so it costs nothing while it waits.
 /// `$1` = uid allowed to send commands, `$2` = pipe path.
 const HELPER: &str = r#"#!/bin/bash
 # Top Frame power helper. Installed and removed from Top Frame's Lid action settings.
 U=$1; F=${2:-/var/run/io.github.ollama123.barwatch.power.fifo}
 case $U in ''|*[!0-9]*) exit 1;; esac
 restore() { /usr/bin/pmset -a disablesleep 0 >/dev/null 2>&1; }
+lpm_restore() { [ "$lpm" = 1 ] && /usr/bin/pmset -a lowpowermode 0 >/dev/null 2>&1; lpm=; }
 /bin/rm -f "$F"; /usr/bin/mkfifo -m 600 "$F" && /usr/sbin/chown "$U" "$F" || exit 1
 exec 3<>"$F"
-restore; owner=
+restore; owner=; lpm=
 while :; do
   if read -t 5 -u 3 c; then
     case $c in
       "nosleep "*) p=${c#nosleep }
         case $p in ''|*[!0-9]*) ;; *) if [ "$owner" != "$p" ]; then owner=$p; /usr/bin/pmset -a disablesleep 1 >/dev/null 2>&1; fi;; esac;;
-      sleep) owner=; restore;;
+      "lowpowermode "*) p=${c#lowpowermode }
+        case $p in 0|1) lpm=$p; /usr/bin/pmset -a lowpowermode "$p" >/dev/null 2>&1;; esac;;
+      sleep) owner=; restore; lpm_restore;;
       poweroff) restore; /sbin/shutdown -h now;;
       reboot) restore; /sbin/shutdown -r now;;
       hard) restore; /bin/sync; /sbin/halt -q;;
       hard-restart) restore; /bin/sync; /sbin/reboot -q;;
       nuke) restore; /sbin/halt -nq;;
-      quit) restore; exit 0;;
+      quit) restore; lpm_restore; exit 0;;
     esac
   fi
-  if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then owner=; restore; fi
+  if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then owner=; restore; lpm_restore; fi
 done
 "#;
 

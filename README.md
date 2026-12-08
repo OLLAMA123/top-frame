@@ -170,6 +170,13 @@ Any web page can open a `topframe://` link, so links cannot arm the lid action o
 - **AI agents**: stays awake while Claude Code, OpenCode, Kilo Code, Codex, Gemini CLI, Aider (or any command you list) is working, and lets the Mac sleep once it is done. "Working" is output in its terminal (they all animate a spinner while busy) or 2% CPU or more from the agent and everything it started (builds, tests); "done" is quiet for 1-30 minutes. Then a notification ("Claude Code finished"), and optionally the display or the whole Mac goes to sleep. Agents can keep working with the lid closed (power helper). The screen may sleep while an agent works. One process scan every 5 s, in-process (no `pgrep`), about 2 ms.
 - **End on low battery**, countdown, and session count / time since launch.
 
+### Power bank mode (charge a phone in a bag)
+
+- One switch for charging a phone from the Mac while it sits lid-closed in a bag: the Mac stays awake with the lid shut (the USB ports keep power), the screen sleeps, and macOS Low Power Mode goes on.
+- It quiets Top Frame itself too: network probes, icon scans and process scans stop, its windows close, and the sampler reads only the battery, so it adds as little heat as it can. The lid action is held off so a closed lid charges instead of powering off.
+- Stops on its own at a battery floor you choose (15% by default, 0 = never), so the Mac is never run flat. Saved settings are untouched and Low Power Mode is put back when it stops.
+- Settings › Power bank, the tray menu, the dashboard's Keep awake card, or `topframe powerbank on|off`. Low Power Mode needs the power helper (`topframe helper install` updates it).
+
 ### Charge limit (from AlDente)
 
 - Stop charging at 80, 85, 90 or 95% (Tools tab, or `topframe charge 80`), or charge to 100% once before a trip (`topframe charge full`).

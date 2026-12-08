@@ -28,12 +28,13 @@
     ping_warn_ms: 200, loss_window: 50, loss_mode: "passive", active_interval_s: 30, active_burst: 5, dns_probe: true, captive_check: true, dns_auto_revert: false, public_ip: false,
     battery_interval_s: 0, bar_text_only: false, ui_keep_s: 5, update_check: true, lid: { action: "poweroff", delay_s: 1, when: "any", ignore_external: false, notify: false, dry_run: false, arm_at_launch: false, armed: false, hook_enabled: false, hook: "", hook_timeout_s: 5, cancel_on_open: true, sound: false, page_enabled: false, page_url: "", page_secs: 25 }, paused: false, dock_icon: false, material: "solid", awake: { display: true, notify: true, start_at_launch: false, low_battery: 15, on_power: false, apps: ["Xcode"], wifi: [], battery_above: 0, cpu_above: 0, lid: false, default_minutes: 0, end_action: "none", timer: false, max_temp_c: 0 }, clocks: ["America/New_York", "Europe/Berlin", "Asia/Tokyo"],
     alerts: { enabled: false, cpu_pct: 90, cpu_secs: 30, mem_critical: true, disk_free_pct: 10, battery_low: 20, battery_full: false, temp_c: 95, ping_ms: 0, loss_pct: 20, outage: true, captive: true, cooldown_min: 10, restart_days: 0 },
+    powerbank: { min_battery: 15, screen_off: true, slow_updates: true, low_power: true, notify: true },
     hide: { enabled: false, auto_rehide_s: 10, visible: ["com.apple.Safari"], always_hidden: ["com.spotify.client"], system_items: [0, 1, 2, 3, 4, 5, 6, 7, 8], hover: false, hover_delay_ms: 300, middle_click: true, empty_click: false, click_away: true, chevron: true, chevron_style: "chevron" } };
-  let awake = false, timer = null, hideMode = "all";
+  let awake = false, powerbank = false, timer = null, hideMode = "all";
   const charge = { supported: true, limit: 80, limits: [80, 85, 90, 95, 100] };
   const lid = { supported: true, helper: false, armed: false, armed_left: null, pending_left: null, skip_next: false, action: "power off", log: ["14:02:11  armed: closing the lid will power off", "14:05:40  lid closed: ignored, an external display is connected"] };
   const api = {
-    dash: () => ({ version: "0.14.1", paused: false, net_up: [99.88, 99.97], lid, awake, awake_left: awake ? 1500 : null, awake_trigger: awake, awake_why: "Claude Code is working", agents: [{ name: "Claude Code", pid: 4211, working: true }, { name: "OpenCode", pid: 5120, working: false }], awake_stats: [2, 5400], timer: timer ? [Math.max(1, timer - Math.floor(Date.now() / 1000)), 300] : null, hide: hideMode,
+    dash: () => ({ version: "0.15.0", paused: false, net_up: [99.88, 99.97], lid, awake, awake_left: awake ? 1500 : null, awake_trigger: awake, awake_why: "Claude Code is working", agents: [{ name: "Claude Code", pid: 4211, working: true }, { name: "OpenCode", pid: 5120, working: false }], awake_stats: [2, 5400], timer: timer ? [Math.max(1, timer - Math.floor(Date.now() / 1000)), 300] : null, hide: hideMode, powerbank,
       outages: [{ start: Math.floor(Date.now() / 1000) - 7200, end: Math.floor(Date.now() / 1000) - 7100 }, { start: Math.floor(Date.now() / 1000) - 86400, end: Math.floor(Date.now() / 1000) - 86400 + 45 }],
       snap: {
       host: "MacBook-Pro", os: "macOS 27.2.1", uptime: 191000, cpu: H.cpu.at(-1), cpu_user: H.cpu.at(-1) * 0.7, cpu_system: H.cpu.at(-1) * 0.3, cpu_idle: 100 - H.cpu.at(-1),
@@ -54,6 +55,7 @@
         dns: [{ server: "192.168.1.1", ms: 6.2, system: true }, { server: "1.1.1.1", ms: 11.4, system: false }, { server: "8.8.8.8", ms: 14.9, system: false }, { server: "9.9.9.9", ms: null, system: false }],
         captive: { state: "ok", url: null }, public_ip: null } }),
     settings_get: () => settings, settings_set: ({ settings: s }) => (settings = s),
+    powerbank_get: () => powerbank, powerbank_set: ({ on }) => (powerbank = on),
     settings_export: () => JSON.stringify(settings, null, 2), settings_import: () => settings, settings_reset: () => settings,
     procs: () => ({ cpu: [{ pid: 412, name: "WindowServer", cpu: 18.2, mem: 6.1e8, io: 0 }, { pid: 9921, name: "Xcode", cpu: 12.7, mem: 3.4e9, io: 1e6 }, { pid: 301, name: "kernel_task", cpu: 6.4, mem: 1.1e9, io: 0 }],
       mem: [{ pid: 9921, name: "Xcode", cpu: 12.7, mem: 3.4e9, io: 0 }, { pid: 5521, name: "Google Chrome", cpu: 3.1, mem: 2.2e9, io: 0 }, { pid: 412, name: "WindowServer", cpu: 18.2, mem: 6.1e8, io: 0 }],

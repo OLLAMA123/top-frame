@@ -501,6 +501,7 @@ impl Settings {
         dedupe(&mut self.bar);
         one_of(&mut self.bar_mode, &["items", "single"], "items");
         self.awake.sanitize();
+        self.powerbank.min_battery = self.powerbank.min_battery.min(90);
         self.lid.sanitize();
         one_of(&mut self.material, &MATERIALS, "solid");
         self.widgets.retain(|m, s| MODULES.contains(&m.as_str()) && STYLES.contains(&s.as_str()) && s != "auto");
@@ -685,6 +686,7 @@ mod tests {
         s.hide.visible = vec!["com.a.b".into(), "bad id".into()];
         s.hide.always_hidden = vec!["com.a.b".into(), "com.c.d".into()];
         s.alerts.cpu_pct = 500;
+        s.powerbank.min_battery = 500;
         s.sanitize();
         assert_eq!(s.bar, vec!["cpu"]);
         assert_eq!((s.bar_interval_s, s.ping_interval_s, s.loss_window), (1, 60, 10));
@@ -694,6 +696,7 @@ mod tests {
         assert_eq!(s.hide.visible, vec!["com.a.b"]);
         assert_eq!(s.hide.always_hidden, vec!["com.c.d"]); // visible wins
         assert_eq!(s.alerts.cpu_pct, 100);
+        assert_eq!(s.powerbank.min_battery, 90);
     }
 
     #[test]

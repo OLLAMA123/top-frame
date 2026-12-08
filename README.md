@@ -26,7 +26,8 @@
   <a href="#install"><b>Install</b></a> ·
   <a href="#features">Features</a> ·
   <a href="#feature-parity">Compared with Stats, Dimble, PingBar</a> ·
-  <a href="#privacy">Privacy</a>
+  <a href="#privacy">Privacy</a> ·
+  <a href="ROADMAP.md"><b>Roadmap</b></a>
 </p>
 
 <p align="center">

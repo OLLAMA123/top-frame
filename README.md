@@ -173,8 +173,8 @@ Any web page can open a `topframe://` link, so links cannot arm the lid action o
 ### Power bank mode (charge a phone in a bag)
 
 - One switch for charging a phone from the Mac while it sits lid-closed in a bag: the Mac stays awake with the lid shut (the USB ports keep power), the screen sleeps, and macOS Low Power Mode goes on.
-- It quiets Top Frame itself too: network probes, icon scans and process scans stop, its windows close, and the sampler reads only the battery, so it adds as little heat as it can. The lid action is held off so a closed lid charges instead of powering off.
-- Stops on its own at a battery floor you choose (15% by default, 0 = never), so the Mac is never run flat. Saved settings are untouched and Low Power Mode is put back when it stops.
+- It quiets Top Frame itself too: network probes, icon scans and process scans stop, its windows close, and the sampler reads only the battery and CPU temperature, so it adds as little heat as it can. The lid action is held off so a closed lid charges instead of powering off.
+- Stops on its own at a battery floor you choose (15% by default, 0 = never) or when the CPU reaches 85 °C (configurable, 0 = never), so the Mac is never run flat or cooked in a bag. Saved settings are untouched and Low Power Mode is put back when it stops.
 - Settings › Power bank, the tray menu, the dashboard's Keep awake card, or `topframe powerbank on|off`. Low Power Mode needs the power helper (`topframe helper install` updates it).
 
 ### Charge limit (from AlDente)

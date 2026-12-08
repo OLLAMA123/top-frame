@@ -1516,11 +1516,12 @@
     };
     return [
       group("Power bank mode",
-        note("Carry the Mac in a bag and charge a phone from it: Top Frame keeps it awake with the lid closed, lets the screen sleep and turns on macOS Low Power Mode. It also stops its own network probes, icon scans and process scans and reads only the battery, so it adds as little heat as it can. It stops before the battery is drained. The dashboard's Keep awake card and `topframe powerbank on|off` switch it too."),
+        note("Carry the Mac in a bag and charge a phone from it: Top Frame keeps it awake with the lid closed, lets the screen sleep and turns on macOS Low Power Mode. It also stops its own network probes, icon scans and process scans and reads only the battery and CPU temperature, so it adds as little heat as it can. It stops before the battery is drained or the Mac gets too hot. The dashboard's Keep awake card and `topframe powerbank on|off` switch it too."),
         row("Power bank mode", "Turn it on now", pbToggle()),
         row("Stop at this battery level", "0 = never; the Mac sleeps normally again", amount(PB, "min_battery", 0, 90, "%")),
+        row("Stop if it gets too hot", "CPU temperature; 0 = never. A bag has no airflow", amount(PB, "max_temp_c", 0, 110, "°C")),
         row("Let the screen sleep", "The Mac stays awake; the bag is dark anyway", onoff(PB, "screen_off")),
-        row("Quiet while charging", "No pings, icon scans or process scans; reads only the battery", onoff(PB, "slow_updates")),
+        row("Quiet while charging", "No pings, icon scans or process scans; reads only the battery and CPU", onoff(PB, "slow_updates")),
         row("Low Power Mode while charging", "Needs the power helper; put back when it stops", onoff(PB, "low_power")),
         row("Notify when it starts or stops", null, onoff(PB, "notify"))),
     ];

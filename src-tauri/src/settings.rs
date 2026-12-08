@@ -134,9 +134,12 @@ pub struct PowerbankSettings {
     /// Stop the mode once the battery drops to or below this percent, even if that lets the Mac
     /// sleep again. 0 = never (charge the phone until the Mac dies).
     pub min_battery: u32,
+    /// Stop the mode when the CPU reaches this temperature in °C; 0 = never. A closed Mac in a
+    /// bag has no airflow, so this is the mode's safety stop.
+    pub max_temp_c: u32,
     /// Let the screen sleep while the Mac stays awake (it is dark with the lid shut anyway).
     pub screen_off: bool,
-    /// Space out Barwatch's own menu bar updates to cut the app's share of the heat.
+    /// Space out Top Frame's own menu bar updates to cut the app's share of the heat.
     pub slow_updates: bool,
     /// Switch macOS Low Power Mode on while the mode runs (needs the power helper; it reduces
     /// background activity system-wide). Turned off again when the mode stops.
@@ -147,7 +150,7 @@ pub struct PowerbankSettings {
 
 impl Default for PowerbankSettings {
     fn default() -> Self {
-        Self { min_battery: 15, screen_off: true, slow_updates: true, low_power: true, notify: true }
+        Self { min_battery: 15, max_temp_c: 85, screen_off: true, slow_updates: true, low_power: true, notify: true }
     }
 }
 
@@ -502,6 +505,7 @@ impl Settings {
         one_of(&mut self.bar_mode, &["items", "single"], "items");
         self.awake.sanitize();
         self.powerbank.min_battery = self.powerbank.min_battery.min(90);
+        self.powerbank.max_temp_c = self.powerbank.max_temp_c.min(110);
         self.lid.sanitize();
         one_of(&mut self.material, &MATERIALS, "solid");
         self.widgets.retain(|m, s| MODULES.contains(&m.as_str()) && STYLES.contains(&s.as_str()) && s != "auto");
@@ -687,6 +691,7 @@ mod tests {
         s.hide.always_hidden = vec!["com.a.b".into(), "com.c.d".into()];
         s.alerts.cpu_pct = 500;
         s.powerbank.min_battery = 500;
+        s.powerbank.max_temp_c = 500;
         s.sanitize();
         assert_eq!(s.bar, vec!["cpu"]);
         assert_eq!((s.bar_interval_s, s.ping_interval_s, s.loss_window), (1, 60, 10));
@@ -697,6 +702,7 @@ mod tests {
         assert_eq!(s.hide.always_hidden, vec!["com.c.d"]); // visible wins
         assert_eq!(s.alerts.cpu_pct, 100);
         assert_eq!(s.powerbank.min_battery, 90);
+        assert_eq!(s.powerbank.max_temp_c, 110);
     }
 
     #[test]

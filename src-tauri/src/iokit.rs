@@ -116,7 +116,8 @@ fn parse_battery(p: &Props) -> Option<Battery> {
     let data = p.dict("BatteryData");
     let cap = |key: &'static str| data.as_ref().and_then(|d| d.int(key)).or_else(|| p.int(key)).filter(|v| *v > 0);
     let design = cap("DesignCapacity");
-    let raw_max = cap("NominalChargeCapacity").or_else(|| cap("AppleRawMaxCapacity"));
+    // macOS "Maximum Capacity" is AppleRawMaxCapacity / DesignCapacity (Nominal reads ~2 pts high).
+    let raw_max = cap("AppleRawMaxCapacity").or_else(|| cap("FullChargeCapacity")).or_else(|| cap("NominalChargeCapacity"));
     let minutes = p.int("TimeRemaining").filter(|m| (0..65535).contains(m)).map(|m| m as u32);
     let ma = p.int("InstantAmperage").filter(|v| *v != 0).or_else(|| p.int("Amperage")).unwrap_or(0) as i32;
     let watts = match (p.int("Voltage"), p.int("Amperage")) {
@@ -133,7 +134,7 @@ fn parse_battery(p: &Props) -> Option<Battery> {
         full: p.flag("FullyCharged").unwrap_or(false),
         cycles: p.int("CycleCount").and_then(|c| u32::try_from(c).ok()),
         health: match (raw_max, design) {
-            (Some(r), Some(d)) => Some((100.0 * r as f32 / d as f32).clamp(0.0, 150.0)),
+            (Some(r), Some(d)) => Some((100.0 * r as f32 / d as f32).clamp(0.0, 100.0)),
             _ => None,
         },
         temp_c: p.int("Temperature").map(|t| t as f32 / 100.0).filter(|t| (-20.0..120.0).contains(t)),

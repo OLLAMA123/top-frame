@@ -243,7 +243,7 @@ impl Prober {
                 let out = timeout(
                     Duration::from_secs(7),
                     tokio::process::Command::new("/usr/bin/curl")
-                        .args(["-q", "-s", "-I", "-o", "/dev/null", "--proto", "=http,https", "--max-time", "6", "-A", "Barwatch"])
+                        .args(["-q", "-s", "-I", "-o", "/dev/null", "--proto", "=http,https", "--max-time", "6", "-A", "TopFrame"])
                         .args(["-w", "%{http_code} %{time_starttransfer}", "--", url.as_str()])
                         .stdin(std::process::Stdio::null())
                         .stderr(std::process::Stdio::null())
@@ -415,7 +415,7 @@ async fn dns_loop(shared: Arc<Mutex<Shared>>) {
 
 async fn http_get(host: &str, path: &str) -> Option<String> {
     let mut s = timeout(Duration::from_secs(5), TcpStream::connect((host, 80))).await.ok()?.ok()?;
-    let req = format!("GET {path} HTTP/1.0\r\nHost: {host}\r\nUser-Agent: Barwatch\r\nConnection: close\r\n\r\n");
+    let req = format!("GET {path} HTTP/1.0\r\nHost: {host}\r\nUser-Agent: TopFrame\r\nConnection: close\r\n\r\n");
     s.write_all(req.as_bytes()).await.ok()?;
     let mut buf = Vec::with_capacity(2048);
     timeout(Duration::from_secs(5), s.take(4096).read_to_end(&mut buf)).await.ok()?.ok()?;

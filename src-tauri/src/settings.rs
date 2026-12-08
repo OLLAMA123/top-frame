@@ -27,7 +27,7 @@ pub struct AwakeSettings {
     pub display: bool,
     /// Notification when a session starts or ends.
     pub notify: bool,
-    /// Begin an open-ended session when Barwatch starts.
+    /// Begin an open-ended session when Top Frame starts.
     pub start_at_launch: bool,
     /// End the session on battery at or below this percent; 0 = never.
     pub low_battery: u32,
@@ -44,7 +44,7 @@ pub struct AwakeSettings {
     /// Keep running with the lid closed (`pmset disablesleep`), for sessions you start yourself.
     /// Asks for the administrator password once per session.
     pub lid: bool,
-    /// Length of a session started from the menu toggle, `barwatch awake` or at launch, in
+    /// Length of a session started from the menu toggle, `topframe awake` or at launch, in
     /// minutes; 0 = until stopped.
     pub default_minutes: u32,
     /// One of `END_ACTIONS`: sleep the display or the Mac when a timed session runs out.
@@ -141,10 +141,10 @@ pub struct LidSettings {
     pub notify: bool,
     /// Log what would happen instead of doing it.
     pub dry_run: bool,
-    /// Arm when Barwatch starts.
+    /// Arm when Top Frame starts.
     pub arm_at_launch: bool,
-    /// Armed (until stopped) when Barwatch last ran: it arms again at launch, without a password
-    /// once the power helper is installed. Kept by Barwatch, not edited by the settings page.
+    /// Armed (until stopped) when Top Frame last ran: it arms again at launch, without a password
+    /// once the power helper is installed. Kept by Top Frame, not edited by the settings page.
     pub armed: bool,
     /// Run `hook` right before the action. Off by default; the path alone does nothing.
     pub hook_enabled: bool,
@@ -324,7 +324,7 @@ pub struct Settings {
     /// Seconds a closed dashboard stays ready (hidden) so opening it again is instant; then its
     /// process and memory are freed. 0 = free at once (lightest).
     pub ui_keep_s: u32,
-    /// Install new releases automatically: checked every 6 hours, installed while Barwatch is
+    /// Install new releases automatically: checked every 6 hours, installed while Top Frame is
     /// idle (no keep-awake session, timer, lid countdown or open window), then restarted.
     pub update_check: bool,
     /// Count each app's network traffic per day (a cheap `nettop` reading every 5 s while traffic flows, else once a minute).

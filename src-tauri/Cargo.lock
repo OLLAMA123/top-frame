@@ -94,31 +94,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
-name = "barwatch"
-version = "0.13.1"
-dependencies = [
- "block2",
- "chrono",
- "chrono-tz",
- "core-foundation",
- "io-kit-sys",
- "libc",
- "objc2",
- "objc2-app-kit",
- "objc2-core-wlan",
- "objc2-foundation",
- "serde",
- "serde_json",
- "surge-ping",
- "sysinfo",
- "tauri",
- "tauri-build",
- "tauri-plugin-autostart",
- "tauri-plugin-global-shortcut",
- "tokio",
-]
-
-[[package]]
 name = "base64"
 version = "0.21.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3797,6 +3772,31 @@ name = "toml_writer"
 version = "1.2.0+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
+
+[[package]]
+name = "topframe"
+version = "0.14.1"
+dependencies = [
+ "block2",
+ "chrono",
+ "chrono-tz",
+ "core-foundation",
+ "io-kit-sys",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-wlan",
+ "objc2-foundation",
+ "serde",
+ "serde_json",
+ "surge-ping",
+ "sysinfo",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-autostart",
+ "tauri-plugin-global-shortcut",
+ "tokio",
+]
 
 [[package]]
 name = "tower"

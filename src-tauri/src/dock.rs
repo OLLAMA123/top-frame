@@ -6,7 +6,7 @@ use std::{cell::OnceCell, ffi::c_void, ptr};
 
 define_class!(
     #[unsafe(super(NSObject))]
-    #[name = "BarwatchDockAppearanceObserver"]
+    #[name = "TopFrameDockAppearanceObserver"]
     #[thread_kind = MainThreadOnly]
     struct DockAppearanceObserver;
 

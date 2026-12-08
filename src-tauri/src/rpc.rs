@@ -18,7 +18,7 @@ use tokio::{
 const MAX_REQUEST: u64 = 64 * 1024;
 
 pub fn socket_path() -> PathBuf {
-    std::env::var_os("BARWATCH_SOCK").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("barwatch.sock"))
+    std::env::var_os("TOPFRAME_SOCK").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("topframe.sock"))
 }
 
 /// True when another tray process already answers on the socket (single-instance guard).
@@ -38,7 +38,7 @@ pub fn serve(app: AppHandle) {
         let _ = std::fs::remove_file(&path);
         let listener = match UnixListener::bind(&path) {
             Ok(l) => l,
-            Err(e) => return eprintln!("barwatch: cannot open {}: {e}", path.display()),
+            Err(e) => return eprintln!("topframe: cannot open {}: {e}", path.display()),
         };
         let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
         loop {
@@ -79,7 +79,7 @@ fn parse_reply(line: &str) -> Result<Value, String> {
     }
 }
 
-/// Blocking client for the command line (`barwatch toggle`, ...). No async runtime needed.
+/// Blocking client for the command line (`topframe toggle`, ...). No async runtime needed.
 pub fn call_blocking(cmd: &str, args: Value) -> Result<Value, String> {
     use std::io::{BufRead, BufReader, Write};
     let mut s = std::os::unix::net::UnixStream::connect(socket_path()).map_err(|_| "Top Frame is not running".to_string())?;
@@ -114,7 +114,7 @@ mod tests {
 
     #[tokio::test]
     async fn request_roundtrip_over_a_socket() {
-        let path = std::env::temp_dir().join(format!("barwatch-test-{}.sock", std::process::id()));
+        let path = std::env::temp_dir().join(format!("topframe-test-{}.sock", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let listener = UnixListener::bind(&path).unwrap();
         tokio::spawn(async move {
@@ -125,7 +125,7 @@ mod tests {
             let req: Value = serde_json::from_str(&line).unwrap();
             w.write_all(format!("{}\n", json!({ "ok": req["args"] })).as_bytes()).await.unwrap();
         });
-        std::env::set_var("BARWATCH_SOCK", &path);
+        std::env::set_var("TOPFRAME_SOCK", &path);
         let out = call("echo", json!({ "n": 7 })).await.unwrap();
         assert_eq!(out["n"], 7);
         let _ = std::fs::remove_file(&path);

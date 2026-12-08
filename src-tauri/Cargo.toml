@@ -1,11 +1,17 @@
 [package]
-name = "barwatch"
-version = "0.13.1"
+name = "topframe"
+version = "0.14.1"
 description = "One tiny menu bar app: hide icons, watch your network, monitor your Mac."
-authors = ["Barwatch contributors"]
+authors = ["Top Frame contributors"]
 license = "GPL-3.0-or-later"
 edition = "2021"
 rust-version = "1.92"
+
+# The executable inside the app keeps its old name: login items and command line symlinks made by
+# earlier versions point at Contents/MacOS/barwatch.
+[[bin]]
+name = "barwatch"
+path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

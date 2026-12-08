@@ -14,6 +14,7 @@ use serde::Serialize;
 use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 
 /// Bundle id of the bundled app: must always stay visible or the user loses the menu.
+// The bundle id keeps the old name: changing it would cut existing installs off from updates.
 pub const OWN_ID: &str = "io.github.ollama123.barwatch";
 /// Legacy menu extras (Siri, Time Machine, VPN...) live in this one bundle.
 pub const SYSTEM_UI_SERVER: &str = "com.apple.systemuiserver";
@@ -108,10 +109,33 @@ pub fn apply(cfg: &HideSettings, mode: Mode) -> Result<(), String> {
         deactivate();
         return Ok(());
     }
-    let running: Vec<String> = if mode == Mode::Revealed { running_apps(false).into_iter().map(|a| a.id).collect() } else { vec![] };
-    let (items, ids) = allowlist(cfg, OWN_ID, mode, &running);
+    if mode == Mode::Revealed {
+        // Only releasing the assertion makes macOS put other apps' icons back: allowing them in a
+        // new assertion leaves them off the bar (#30). `rehide_always` then hides the Always
+        // Hidden apps again once the rest are back.
+        deactivate();
+        set_mode(Mode::Revealed);
+        return Ok(());
+    }
+    let (items, ids) = allowlist(cfg, OWN_ID, mode, &[]);
     activate(&items, &ids)?;
     set_mode(mode);
+    Ok(())
+}
+
+/// After a reveal: hides the running Always Hidden apps again, keeping everything else visible.
+/// Does nothing when none of them runs. Main thread only.
+pub fn rehide_always(cfg: &HideSettings) -> Result<(), String> {
+    if mode() != Mode::Revealed || !cfg.enabled {
+        return Ok(());
+    }
+    let running: Vec<String> = running_apps(false).into_iter().map(|a| a.id).collect();
+    if !running.iter().any(|id| cfg.always_hidden.contains(id)) {
+        return Ok(());
+    }
+    let (items, ids) = allowlist(cfg, OWN_ID, Mode::Revealed, &running);
+    activate(&items, &ids)?;
+    set_mode(Mode::Revealed);
     Ok(())
 }
 
@@ -219,10 +243,10 @@ mod imp {
             let assertion: Retained<AnyObject> = msg_send![msg_send![assertion_cls, alloc], init];
             let done = RcBlock::new(|err: *mut NSError| {
                 if !err.is_null() {
-                    eprintln!("barwatch: menu bar assertion failed to activate");
+                    eprintln!("topframe: menu bar assertion failed to activate");
                     ACTIVE.store(false, Relaxed);
-                } else if std::env::var_os("BARWATCH_DEBUG").is_some() {
-                    eprintln!("barwatch: menu bar assertion active");
+                } else if std::env::var_os("TOPFRAME_DEBUG").is_some() {
+                    eprintln!("topframe: menu bar assertion active");
                 }
             });
             let _: () = msg_send![&*assertion, activateWithConfiguration: &*config, completionHandler: &*done];

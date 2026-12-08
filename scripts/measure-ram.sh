@@ -15,9 +15,9 @@ a=$(ps -o cputime= -p $PID | tr -d ' '); echo "footprint: $(fp $PID), threads: $
 sleep 33; b=$(ps -o cputime= -p $PID | tr -d ' '); echo "cpu time over 33 s: $a -> $b"
 kill $PID; wait $PID 2>/dev/null; sleep 1
 
-echo "== with the settings window open, then closed (BARWATCH_DEBUG closes it after 14 s)"
+echo "== with the settings window open, then closed (TOPFRAME_DEBUG closes it after 14 s)"
 before=$(webkit)
-BARWATCH_DEBUG=1 "$BIN" --show > /dev/null 2>&1 &
+TOPFRAME_DEBUG=1 "$BIN" --show > /dev/null 2>&1 &
 PID=$!; sleep 9
 echo "tray: $(fp $PID)"
 CH=$(pgrep -f "$BIN --ui settings" | head -1); [ -n "$CH" ] && echo "UI process: $(fp $CH)"

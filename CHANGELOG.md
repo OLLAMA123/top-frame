@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.14.1
+
+- **Barwatch is now Top Frame everywhere**: the repository moves to `github.com/OLLAMA123/top-frame`, the command is `topframe` (`ln -sf "/Applications/Top Frame.app/Contents/MacOS/barwatch" /opt/homebrew/bin/topframe`), links are `topframe://…`, and lid scripts get `TOPFRAME_LID_ACTION` / `TOPFRAME_LID_TEST`.
+- Nothing breaks: `barwatch://` links, `BARWATCH_LID_*` variables, existing `barwatch` symlinks, settings, the login item and permissions all keep working. The updater looks for releases under both repository names.
+- `topframe://` and `barwatch://` links now open the app: the URL schemes were never registered with macOS before.
+
+## 0.14.0
+
+- **New**
+  - **Activity Rings.** An "At a glance" card shows CPU, memory, disk and battery (or GPU) as Apple Watch-style rings, with a one-word verdict such as "All good" or "CPU high". Hide it in Settings › Dashboard.
+  - **Command palette (⌘K, or the search button in the header).** Jump to any tab or Settings section, pause, keep the Mac awake, start or stop a timer, hide or reveal icons, run a speed test, flush DNS, copy stats or quit.
+  - **The dashboard is resizable** from any edge, up to the whole screen, and opens slightly bigger (440 × 720). Wide windows lay the cards out in columns. The size is remembered. The Settings window opens bigger too.
+- **Design**
+  - Apple's system colours: every module has its own colour (CPU blue, memory purple, disk orange, network teal, battery green), and the card icons sit on coloured tiles like System Settings.
+  - Spring motion: the dashboard materialises from the menu bar, cards rise into place one after another, icons pop when their tab or section is picked, and the tab lens, switches, buttons and toasts move on real spring curves. Animations run once and touch only transform and opacity, so an idle dashboard costs nothing extra.
+  - Glass surfaces catch light on their top-left edge. Reduce Motion, Reduce Transparency and Increase Contrast turn the effects down.
+- **Fixes**
+  - **Reveal brings third-party menu bar icons back** (#30). macOS 27 does not re-place an app's icon when a new hiding assertion allows it again; a reveal now releases the assertion and hides only the Always Hidden apps again a moment later.
+  - Battery health matches macOS's Maximum Capacity (#17): it uses the raw maximum capacity and is capped at 100%.
+  - After an update or rename, the login item is reloaded so launchd starts the new copy (#24).
+- **Updates keep a rollback copy** (#23): the app being replaced is zipped to `~/Library/Application Support/io.github.ollama123.barwatch/rollback/` first (newest copy only).
+
 ## 0.13.1
 
 - **Fixes**

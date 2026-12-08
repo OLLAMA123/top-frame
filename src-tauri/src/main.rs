@@ -2,7 +2,7 @@
 //
 // Three modes of one binary: the tray process (default, no web view), the short-lived UI
 // process (`--ui popover|settings`) that shows the dashboard or the settings, and a tiny
-// command line client (`barwatch toggle`, `barwatch timer 25`, ...) that talks to the tray
+// command line client (`topframe toggle`, `topframe timer 25`, ...) that talks to the tray
 // process.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -49,7 +49,7 @@ pub fn context() -> tauri::Context {
 const HELP: &str = "\
 Top Frame: hide menu bar icons, watch your network, monitor your Mac.
 
-Usage: barwatch [COMMAND]
+Usage: topframe [COMMAND]
 
   (no command)        start the menu bar app
   toggle              reveal hidden icons, or hide them again
@@ -73,8 +73,8 @@ Usage: barwatch [COMMAND]
   stats               print CPU, memory, disk, network, battery and ping as plain text
   quit                quit the menu bar app
 
-Also: barwatch://toggle, barwatch://reveal-all, barwatch://timer?minutes=25,
-      barwatch://move?icon=Tailscale&to=hidden ...
+Also: topframe://toggle, topframe://reveal-all, topframe://timer?minutes=25,
+      topframe://move?icon=Tailscale&to=hidden ...
 ";
 
 const COMMANDS: [&str; 23] = [
@@ -108,7 +108,7 @@ use serde_json::Value;
 fn cli(cmd: &str, arg: Option<&str>) -> i32 {
     match cmd {
         "help" => print!("{HELP}"),
-        "version" => println!("barwatch {}", env!("CARGO_PKG_VERSION")),
+        "version" => println!("topframe {}", env!("CARGO_PKG_VERSION")),
         action => {
             let arg = match (action, arg) {
                 ("awake", None) => "toggle",
@@ -119,7 +119,7 @@ fn cli(cmd: &str, arg: Option<&str>) -> i32 {
                 Ok(Value::String(s)) if action == "stats" => println!("{s}"),
                 Ok(v) => println!("{v}"),
                 Err(e) => {
-                    eprintln!("barwatch: {e}");
+                    eprintln!("topframe: {e}");
                     return 1;
                 }
             }
@@ -146,7 +146,7 @@ fn main() {
         #[cfg(target_os = "macos")]
         Some("--charge") => std::process::exit(charge::child_main(&args[2..])),
         Some("--help" | "-h") => print!("{HELP}"),
-        Some("--version" | "-V") => println!("barwatch {}", env!("CARGO_PKG_VERSION")),
+        Some("--version" | "-V") => println!("topframe {}", env!("CARGO_PKG_VERSION")),
         Some(cmd) if COMMANDS.contains(&cmd) => std::process::exit(cli(cmd, (args.len() > 2).then(|| args[2..].join(" ")).as_deref())),
         _ => app::run(),
     }

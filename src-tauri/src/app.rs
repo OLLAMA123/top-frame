@@ -1852,6 +1852,8 @@ struct Dash {
     awake_left: Option<u64>,
     /// Started by a trigger rather than by hand.
     awake_trigger: bool,
+    /// Power bank mode is on (charging a phone from the Mac in a bag).
+    powerbank: bool,
     /// The trigger that keeps it running, in words.
     awake_why: String,
     /// AI coding agents running now, and which of them work.
@@ -2232,6 +2234,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 awake: awake_on(&st),
                 awake_left: awake_left(&st),
                 awake_trigger,
+                powerbank: powerbank_on(&st),
                 awake_why,
                 agents,
                 awake_stats,
@@ -2470,6 +2473,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             powerbank_set(app, bool_arg(&args, "on")?);
             to_json(powerbank_on(&st))
         }
+        "powerbank_get" => to_json(powerbank_on(&st)),
         // (Re)install the root power helper; asks for the password once. Used to pick up a helper
         // that gained commands, such as `lowpowermode`, after an update.
         "helper_install" => {

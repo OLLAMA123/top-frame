@@ -1091,6 +1091,7 @@
     ["dashboard", "Dashboard", "gauge", "#30b0c7", "Simple numbers or detailed cards, and what each one shows."],
     ["menubar", "Menu bar", "menubar", "#0a84ff", "What shows in the menu bar and how it looks."],
     ["awake", "Keep awake", "power", "#ff9500", "Keep the Mac from sleeping, for a while or while something runs."],
+    ["powerbank", "Power bank", "batt", "#ff9f0a", "Charge a phone from the Mac in a bag without heating it up."],
     ["hide", "Hide icons", "eyeoff", "#af52de", "Tuck other apps' menu bar icons away until you need them."],
     ["alerts", "Alerts", "bell", "#ff3b30", "Notifications when something needs your attention. Off by default."],
     ["ping", "Network", "activity", "#34c759", "Ping hosts, packet loss, DNS and data usage."],
@@ -1501,7 +1502,31 @@
     return out;
   }
 
-  const BUILDERS = { general: generalGroups, dashboard: dashboardGroups, menubar: menuBarGroups, ping: pingGroups, alerts: alertsGroups, awake: awakeGroups, lid: lidGroups, hide: hideGroups, about: aboutGroups };
+  function powerbankGroups() {
+    const PB = S.powerbank;
+    const pbToggle = () => {
+      const i = checkbox("sw", false);
+      i.addEventListener("change", async () => {
+        const on = i.checked; i.disabled = true;
+        const r = await call("powerbank_set", { on }); i.disabled = false;
+        if (ok(r)) { i.checked = r; flash(on ? "Power bank mode: charging in a bag" : "Power bank mode off"); } else { i.checked = !on; flash(errText(r)); }
+      });
+      call("powerbank_get").then((r) => { if (ok(r)) i.checked = !!r; });
+      return i;
+    };
+    return [
+      group("Power bank mode",
+        note("Carry the Mac in a bag and charge a phone from it: Top Frame keeps it awake with the lid closed, lets the screen sleep, turns on macOS Low Power Mode and reads only the battery so it adds as little heat as it can. It stops before the battery is drained. The dashboard's Keep awake card and `barwatch powerbank on|off` switch it too."),
+        row("Power bank mode", "Turn it on now", pbToggle()),
+        row("Stop at this battery level", "0 = never; the Mac sleeps normally again", amount(PB, "min_battery", 0, 90, "%")),
+        row("Let the screen sleep", "The Mac stays awake; the bag is dark anyway", onoff(PB, "screen_off")),
+        row("Space out Top Frame's own updates", "Reads only the battery while charging", onoff(PB, "slow_updates")),
+        row("Low Power Mode while charging", "Needs the power helper; put back when it stops", onoff(PB, "low_power")),
+        row("Notify when it starts or stops", null, onoff(PB, "notify"))),
+    ];
+  }
+
+  const BUILDERS = { general: generalGroups, dashboard: dashboardGroups, menubar: menuBarGroups, ping: pingGroups, alerts: alertsGroups, awake: awakeGroups, powerbank: powerbankGroups, lid: lidGroups, hide: hideGroups, about: aboutGroups };
 
   async function buildSettings() {
     document.body.classList.add("solid", "settings-body");

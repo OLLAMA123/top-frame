@@ -8,9 +8,9 @@
   updates out so it is almost idle. It stops itself once the battery drops to a floor you choose (15%
   by default, 0 = never) instead of running the Mac flat. While it runs, the lid action is held off
   too, so a closed lid charges instead of powering the Mac off. It never changes your saved settings,
-  and Low Power Mode is put back when it stops. In the tray menu, the dashboard's Keep awake card, or
-  `barwatch powerbank on|off`. Low Power Mode needs the power helper; `barwatch helper install`
-  updates it once.
+  and Low Power Mode is put back when it stops. Switch it in Settings › Power bank, the tray menu,
+  the dashboard's Keep awake card, or `barwatch powerbank on|off`. Low Power Mode needs the power
+  helper; `barwatch helper install` updates it once.
 
 ## 0.14.1
 

@@ -41,6 +41,7 @@
 
 ```bash
 brew tap OLLAMA123/top-frame https://github.com/OLLAMA123/top-frame
+brew trust ollama123/top-frame
 brew install --cask OLLAMA123/top-frame/top-frame
 ```
 
@@ -126,10 +127,11 @@ Details and the measurement method: [docs/RAM.md](docs/RAM.md), [docs/ARCHITECTU
 
 ```bash
 brew tap OLLAMA123/top-frame https://github.com/OLLAMA123/top-frame
+brew trust ollama123/top-frame
 brew install --cask OLLAMA123/top-frame/top-frame
 ```
 
-Homebrew is the recommended way to install and update Top Frame. The cask clears the download quarantine in a postflight step, so there is no "Open Anyway" detour. Homebrew 7 removed the old `--no-quarantine` flag; if you are on an older version that still supports it, adding it does the same thing.
+Homebrew is the recommended way to install and update Top Frame. Homebrew 7 requires you to trust a third-party tap before it will run its cask, so the `brew trust` line does that once; updates keep working after it. The cask clears the download quarantine in a postflight step, so there is no "Open Anyway" detour. (Homebrew 7 also removed the old `--no-quarantine` flag; if you are on an older version that still supports it, adding it does the same thing.)
 
 ### Quick script install
 

@@ -4,7 +4,7 @@ cask "top-frame" do
 
   url "https://github.com/OLLAMA123/top-frame/releases/download/v#{version}/Top-Frame-#{version}-macOS.dmg"
   name "Top Frame"
-  desc "Menu bar app to hide icons, monitor your Mac and watch your network"
+  desc "Menu bar app to hide icons, monitor system stats and watch your network"
   homepage "https://github.com/OLLAMA123/top-frame"
 
   livecheck do
@@ -13,7 +13,7 @@ cask "top-frame" do
   end
 
   auto_updates true
-  depends_on macos: ">= :monterey"
+  depends_on macos: :monterey
 
   app "Top Frame.app"
 
@@ -29,8 +29,8 @@ cask "top-frame" do
 
   zap trash: [
     "~/Library/Application Support/io.github.ollama123.barwatch",
-    "~/Library/Preferences/io.github.ollama123.barwatch.plist",
     "~/Library/Caches/io.github.ollama123.barwatch",
+    "~/Library/Preferences/io.github.ollama123.barwatch.plist",
     "~/Library/WebKit/io.github.ollama123.barwatch",
   ]
 end

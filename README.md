@@ -276,6 +276,8 @@ topframe layout [set JSON|FILE]  topframe move <app> visible|hidden|always-hidde
 open "topframe://toggle"         open "topframe://timer?minutes=25"
 ```
 
+`topframe status` prints JSON — the current modes plus a compact system snapshot (`cpu`, `mem_*`, `disk_*`, `net_*`, `battery`, `wifi`, `vpn`, thermal) and the first ping target. It is the `system_snapshot` primitive the planned 1.0 agent bridge will expose.
+
 Any web page can open a `topframe://` link, so links cannot arm the lid action or change the charge limit (disarming, skipping and cancelling work); use the menu or the command line for those.
 
 </details>

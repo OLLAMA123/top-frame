@@ -4,8 +4,12 @@ Every release, newest first. The same notes are on the [Releases](https://github
 
 ## 0.19.0
 
-The flagship presentation release. **No runtime changes** — the app behaves exactly as 0.18.0.
+The flagship presentation release, plus one small piece of groundwork for 1.0.
 
+- **Groundwork for 1.0 in the CLI.** `topframe status` now returns a machine-readable JSON snapshot —
+  CPU, memory, disk, network, battery, Wi-Fi, VPN, thermal state and the first ping target — next to
+  the existing modes. It is the `system_snapshot` primitive the planned agent bridge and MCP server
+  will expose, with stable, additive-only field names.
 - **A rewritten README.** A centered hero with the app icon, a one-line tagline and badges (release,
   license, macOS, universal, RAM, CI, downloads, stars); a light/dark screenshot grid and menu-bar
   strip placeholders; an architecture callout ("small by design"); five scannable module pillars

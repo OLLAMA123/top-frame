@@ -20,7 +20,7 @@ of the time. Last updated: 2026-12-09 (0.19.0).
 
 - **0.19** — the flagship presentation: a rewritten README, `docs/COMPARISON.md`,
   `docs/SECURITY_ARCHITECTURE.md`, new issue and pull-request templates, and standardized metadata.
-  No runtime changes.
+  Also the first piece of 1.0 groundwork: `topframe status` now emits a JSON `system_snapshot`.
 - **0.18** — one fix: the dashboard's Ping tile now uses the configured "warn above" threshold
   instead of a hardcoded 150 ms, so it agrees with the menu bar.
 - **0.17** — Christmas themes (Candy Cane, Snowfall, Evergreen, Midnight Gold), the String Lights

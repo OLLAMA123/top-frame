@@ -1,7 +1,7 @@
 # Known bugs — the 1.0 bug backlog
 
-Status as of **0.19.0**. A deep pass over the tray process (`src-tauri/src/`) and the dashboard UI
-(`ui/`). **Nothing here is fixed in 0.19 on purpose** — fix it during 1.0. Each entry gives the
+Status as of **0.19.0**. Two deep passes over the tray process (`src-tauri/src/`) and the dashboard UI
+(`ui/`), 31 issues in all. **Nothing here is fixed in 0.19 on purpose** — fix it during 1.0. Each entry gives the
 location, the symptom, a suggested fix, and a confidence mark.
 
 Legend: 🔴 confirmed · 🟡 confirmed but minor / cost · 🟠 edge or robustness · 🟢 needs review / cosmetic
@@ -114,6 +114,58 @@ The README badge and `docs/RAM.md` say ~21 MB; `ROADMAP.md` says "about 20 MB". 
 ### 🟢 22. `topframe status` reports only the first ping target — `src-tauri/src/app.rs` (`ping_json`)
 `targets.first()` means a dead first host hides a healthy second in the JSON. **Fix:** report the best
 target, or include all.
+
+---
+
+## Second audit pass (same rules, lower in the stack)
+
+### 🟠 23. "VPN connected" can fire with no VPN — `src-tauri/src/system.rs:142-148`
+`vpn()` reports the first interface whose name starts with `utun`/`ppp`/`ipsec`/`tun`/`tap`/`wg` **and**
+has an IPv4 address. macOS creates `utun*` for non-VPN tunnels too (iCloud Private Relay, Handoff, Back
+to My Mac), so the Network tab and the "VPN connected/disconnected" alert can report a tunnel that is
+not a VPN. **Fix:** cross-check `scutil --nc list` (a connected VPN service), or exclude the known
+system utuns / require the tunnel to own the default route.
+
+### 🟠 24. SMC signed fixed-point decoded unsigned — `src-tauri/src/sensors.rs:134-141`
+`sp78`, `sp87`, `sp96`, `spb4` decode as `be16 as i16 / …` (signed), but `sp5a`, `sp4b`, `sp3c`, `sp1e`
+decode as `be16 as f32 / …` (unsigned). SMC `sp*` types are signed, so a negative reading of one of
+those types (a current, a sub-zero value) becomes a huge positive. **Fix:** `be16 as i16` for every
+`sp*` type.
+
+### 🟡 25. A beta and its final release compare equal — `src-tauri/src/tools.rs:287-291`
+`is_newer` strips `-beta`/`+…`, so `0.20.0-beta` and `0.20.0` both parse to `[0,20,0]` → `newer` is
+false, and a user on a `0.20.0` beta is never offered the `0.20.0` final. It also treats `1.2` as
+*older* than `1.2.0` (lexicographic vec compare). **Fix:** compare the pre-release suffix and pad the
+shorter version with zeros.
+
+### 🟢 26. Time Machine percent guessed by value — `src-tauri/src/system.rs:220`
+`if p <= 1.0 { p * 100 }` decides "fraction vs percent" by the number: a real 1 % backup reads
+`0.01 → 1 %` (good), but a line that reports `1.0` is ambiguous. **Fix:** read the unit `tmutil` prints,
+or require a decimal fraction.
+
+### 🟢 27. Now Playing splits on tab — `src-tauri/src/system.rs:247-248`
+The AppleScript joins fields with a tab and the parser splits on `\t`; a track or artist containing a
+tab misaligns every field after it, and `f.len() >= 4` silently drops the extras. **Fix:** a safer
+separator, or JSON from the script.
+
+### 🟢 28. Empty-space reveal is blocked by any open menu — `src-tauri/src/mouse.rs:56`
+`empty_space` returns false if **any** layer-101 popup window exists anywhere, so a menu open on a
+second display stops "click empty menu bar space" from working. **Fix:** scope the popup check to the
+bar's screen.
+
+### 🟢 29. Secondary-display clicks use the main screen's height — `src-tauri/src/mouse.rs:162,165`
+`Event::BarClick` / `ClickAway` compute `main_h() - p.1` with the **main** display's height; on a
+display above or below it the converted Quartz point is wrong, so click-away / hit-testing can land in
+the wrong place. **Fix:** use the `Zone` the click fell in.
+
+### 🟢 30. The timer disappears for up to a second before it is cleared — `src-tauri/src/app.rs:257-261`
+`timer_left_of` returns `None` as soon as `left == 0`, but the timer entry is cleared by the finishing
+task a tick later, so the menu/dashboard can show no timer for ~1 s. Cosmetic.
+
+### 🟢 31. Jitter ignores lost probes — `src-tauri/src/ping.rs:128-130`
+`summarize` computes jitter over `ok` (successful samples only), so two probes separated by a lost one
+are compared as if adjacent; a lossy line reads a *lower* jitter than it should. **Fix:** treat a lost
+probe as a gap.
 
 ---
 

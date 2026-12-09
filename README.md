@@ -27,6 +27,7 @@
   <a href="#features">Features</a> ·
   <a href="#feature-parity">Compared with Stats, Dimble, PingBar</a> ·
   <a href="#privacy">Privacy</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
   <a href="ROADMAP.md"><b>Roadmap</b></a>
 </p>
 
@@ -43,6 +44,7 @@
 - **Pomodoro:** work and break rounds with notifications, `topframe pomodoro 25 5 4`.
 - **Shortcuts you can change:** every global shortcut can be re-recorded or switched off in Settings › Shortcuts. Middle click can reveal Always hidden icons too.
 - **Keep awake on calls, audio and a weekly schedule**, and new alerts for quiet hours, data caps, swap, VPN, Wi-Fi changes, thermal throttling and break reminders.
+- **Power bank mode now watches the CPU temperature** while quiet and stops at 85 °C by default, so a closed Mac in a bag has an overheat guard (0.15.1).
 - **Homebrew:** `brew install --cask` (see [Install](#install)).
 
 ### New in 0.14
@@ -103,7 +105,7 @@ Easiest, on any Mac (also updates an existing install):
 curl -fsSL https://raw.githubusercontent.com/OLLAMA123/top-frame/main/scripts/install.sh | bash
 ```
 
-It downloads the latest release, checks its SHA-256, puts Top Frame in Applications, clears the download quarantine and opens it. After that Top Frame keeps itself up to date: it checks every 6 hours and installs new versions on its own while you are not using it (Settings › General).
+It downloads the latest release, checks its SHA-256, puts Top Frame in Applications, clears the download quarantine and opens it. After that Top Frame keeps itself up to date: it checks every 6 hours and installs new versions on its own while you are not using it (Settings › General). Every release and its notes are in **[CHANGELOG.md](CHANGELOG.md)**.
 
 Or download the latest `.dmg` from [Releases](https://github.com/OLLAMA123/top-frame/releases), drag **Top Frame** to Applications and open it. Builds are not notarized yet: on first launch macOS asks you to confirm: open **System Settings › Privacy & Security** and click **Open Anyway**, or run `xattr -dr com.apple.quarantine "/Applications/Top Frame.app"` once.
 

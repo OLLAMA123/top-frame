@@ -1,5 +1,12 @@
 # Changelog
 
+Every release, newest first. The same notes are on the [Releases](https://github.com/OLLAMA123/top-frame/releases) page.
+
+## Unreleased
+
+- **Power bank diagnostics.** `scripts/pb-doctor.py` snapshots the Mac (version, battery, cycles, health, temperatures, Low Power Mode, memory) and compares two snapshots; `scripts/pb-watch.py` logs a session; `scripts/pb-test.sh` runs all three in one command. Read-only, so a real-Mac test can confirm the 0.15.1 heat guard.
+- **Modes plan.** `docs/MODES.md` designs runtime modes (Gaming, Work, Battery saver) that apply on entry and restore on exit without rewriting saved settings; Gaming hides other apps by default.
+
 ## 0.16.0
 
 - **Themes and appearance**

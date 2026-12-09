@@ -2,6 +2,14 @@
 
 Every release, newest first. The same notes are on the [Releases](https://github.com/OLLAMA123/top-frame/releases) page.
 
+## 0.18.0
+
+- **The dashboard's Ping tile now uses your "warn above" threshold.** The tile had a hardcoded 150 ms
+  amber limit while the menu bar used the configured `ping_warn_ms` (200 ms by default), so a latency
+  of 160-200 ms showed amber on the dashboard but not in the menu bar, and the tile's number could not
+  be changed. The dashboard now receives the threshold and colours the tile with it.
+
+
 ## 0.17.0
 
 - **Christmas themes.** Four new themes in Settings › Appearance:

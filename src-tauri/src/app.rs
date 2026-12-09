@@ -2114,6 +2114,9 @@ struct Dash {
     snap: Arc<stats::Snapshot>,
     ping: ping::View,
     paused: bool,
+    /// The configured "marks the menu bar item as slow" threshold, sent so the dashboard's Ping
+    /// tile can use the same number instead of a hardcoded one.
+    ping_warn_ms: u32,
     version: &'static str,
     awake: bool,
     /// Seconds left of a timed session.
@@ -2544,10 +2547,12 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let snap = lock(&st.snap).clone();
             let ping = lock(&st.ping).view();
             let paused = lock(&st.cfg).paused;
+            let ping_warn_ms = lock(&st.cfg).ping_warn_ms;
             to_json(Dash {
                 snap,
                 ping,
                 paused,
+                ping_warn_ms,
                 version: env!("CARGO_PKG_VERSION"),
                 awake: awake_on(&st),
                 awake_left: awake_left(&st),

@@ -347,7 +347,7 @@
     ["gpu", "GPU", (s) => (s.gpu == null ? null : [pct(s.gpu), s.gpu_temp != null ? tmp(s.gpu_temp) : s.gpu_name || "Graphics", lvl(s.gpu)])],
     ["disk", "Disk", (s) => { const p = (100 * s.disk_used) / Math.max(1, s.disk_total); return [pct(p), `${gbn(Math.max(0, s.disk_total - s.disk_used))} GB free`, lvl(p, 85, 95)]; }],
     ["batt", "Battery", (s) => { const b = s.battery; if (!b) return null; const low = !b.plugged && b.percent <= 10 ? "bad" : !b.plugged && b.percent <= 20 ? "warn" : ""; return [pct(b.percent), b.full ? "Charged" : b.charging ? (b.minutes != null ? hm(b.minutes) + " to full" : "Charging") : b.plugged ? "Plugged in" : b.minutes != null ? hm(b.minutes) + " left" : "On battery", low]; }],
-    ["ping", "Ping", (s, d) => { const t = d.ping.targets[0]; if (!t) return null; return [ms(t.last), t.loss >= 1 ? `${t.loss.toFixed(0)}% loss` : t.host, t.last == null && t.samples ? "bad" : t.loss > 5 || t.last > 150 ? "warn" : ""]; }],
+    ["ping", "Ping", (s, d) => { const t = d.ping.targets[0]; if (!t) return null; return [ms(t.last), t.loss >= 1 ? `${t.loss.toFixed(0)}% loss` : t.host, t.last == null && t.samples ? "bad" : t.loss > 5 || t.last > (d.ping_warn_ms || 200) ? "warn" : ""]; }],
     ["down", "Download", (s) => [rate(s.net_down) + "/s", "Today " + size(s.today_down), ""]],
     ["up", "Upload", (s) => [rate(s.net_up) + "/s", "Today " + size(s.today_up), ""]],
     ["temp", "CPU temp", (s) => (s.cpu_temp == null ? null : [tmp(s.cpu_temp), "", lvl(s.cpu_temp, 85, 95)])],

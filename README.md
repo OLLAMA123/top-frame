@@ -61,6 +61,11 @@ curl -fsSL https://raw.githubusercontent.com/OLLAMA123/top-frame/main/scripts/in
 
 It also replaces PingBar: hide icons, stats, ping, keep awake and charge limiting in one app, with native macOS 26.4+ charge limiting and AI-agent keep-awake.
 
+### New in 0.17.1
+
+- **A new theme: String Lights**, plus **Christmas lights** — a switchable string of twinkling bulbs across the top of the window, on top of any theme (Settings › Appearance, or the *Christmas lights* command in ⌘K). That makes **23 themes**. Every Christmas theme is written out palette by palette in [docs/THEMES.md](docs/THEMES.md).
+- **Fixes:** the Wi-Fi band no longer reads "2 GHz" (it is *2.4 GHz*); exported CSV/JSON files use the local date instead of UTC, so an evening export is no longer dated tomorrow; and changing Temperature or Network speed units applies to an open dashboard at once.
+
 ### New in 0.17
 
 - **Four Christmas themes:** Candy Cane (red and white), Snowfall (icy blue), Evergreen (pine and gold) and Midnight Gold (near-black and gold) in Settings › Appearance — 22 themes in all.
@@ -283,12 +288,13 @@ Any web page can open a `topframe://` link, so links cannot arm the lid action o
 
 ## Themes
 
-Settings › Appearance has 22 themes: System, Graphite, High Contrast, Midnight, Nord, Dracula, Solarized Light, Solarized Dark, Catppuccin Latte, Catppuccin Mocha, Tokyo Night, Gruvbox, Rosé Pine, Monokai, Ocean, Forest, Sunset, Paper, Candy Cane, Snowfall, Evergreen and Midnight Gold. Each one recolours the dashboard and settings (cards, rings, graphs and chips). The command palette has a `Theme: …` command for each one.
+Settings › Appearance has 23 themes: System, Graphite, High Contrast, Midnight, Nord, Dracula, Solarized Light, Solarized Dark, Catppuccin Latte, Catppuccin Mocha, Tokyo Night, Gruvbox, Rosé Pine, Monokai, Ocean, Forest, Sunset, Paper, Candy Cane, Snowfall, Evergreen, Midnight Gold and String Lights. Each one recolours the dashboard and settings (cards, rings, graphs and chips). The command palette has a `Theme: …` command for each one.
 
 - **Appearance**: follow the Mac, or force Light or Dark for Top Frame's windows.
 - **Accent colour**: the theme's default, nine swatches, or any colour.
 - **Text size** (90–125%) and a **compact** density.
 - **Custom themes**: export the current colours as JSON, edit them, and apply them in the same pane, on top of any theme.
+- **Christmas lights**: a string of twinkling bulbs across the top of the window, off by default.
 
 ## Feature parity
 

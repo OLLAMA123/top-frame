@@ -564,3 +564,19 @@ kbd { flex: none; padding: 2px 7px; border-radius: 6px; background: var(--well);
 #b-cmd { margin-left: -5px; }
 @media (prefers-reduced-motion: reduce) { .cmdk-p, .app > .cmdk, .cmdk-l > .cmdk-i { animation: none; } }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .cmdk-p { background: var(--bar); } }
+
+
+/* ---------- Christmas lights (Settings › Appearance ▸ Christmas lights) ----------
+   A string of bulbs across the top of the window. The wire is one stretched SVG, so it sags with
+   the window; the bulbs sit along the same curve, placed by the script. Inert, and twinkling —
+   Reduce Motion holds them steady. The strip is 58px, so the content starts below it. */
+.lights { position: fixed; inset: 0 0 auto 0; height: 58px; z-index: 4; pointer-events: none; overflow: hidden; }
+.lights::before { content: ""; position: absolute; inset: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 58' preserveAspectRatio='none'%3E%3Cpath d='M0 10 Q500 50 1000 10' fill='none' stroke='%232f7a4d' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat 0 0 / 100% 100%; }
+.lights i { position: absolute; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, rgba(255, 255, 255, .85), rgba(255, 255, 255, 0) 45%), var(--c);
+  box-shadow: 0 0 7px 1px var(--c), 0 0 2px var(--c), inset 0 -1px 2px rgba(0, 0, 0, .35);
+  animation: twinkle 3.4s ease-in-out infinite; animation-delay: var(--d, 0s); }
+.lights i::before { content: ""; position: absolute; left: 50%; top: -5px; width: 5px; height: 6px; margin-left: -2.5px; border-radius: 1.5px 1.5px 0 0; background: #16321f; }
+@keyframes twinkle { 0%, 100% { opacity: 1; filter: brightness(1); } 45% { opacity: .38; filter: brightness(.62); } }
+@media (prefers-reduced-motion: reduce) { .lights i { animation: none; } }
+body.lights-on .app, body.lights-on .shell { padding-top: 58px; }

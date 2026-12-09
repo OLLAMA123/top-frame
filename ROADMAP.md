@@ -4,7 +4,7 @@ Top Frame is deliberately small: one menu bar process, about 20 MB of memory whi
 view until the dashboard opens, and no account or telemetry. The roadmap keeps that shape.
 
 These are candidates, not commitments. Priorities can change when a release uncovers a better use
-of the time. Last updated: 2026-12-09 (0.17.0).
+of the time. Last updated: 2026-12-09 (0.17.1).
 
 ## Guiding rules
 

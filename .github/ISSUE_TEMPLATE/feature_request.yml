@@ -1,11 +1,49 @@
 name: Feature request
 description: Suggest something Top Frame should do
-labels: [enhancement]
+title: "[feature] "
+labels: ["enhancement"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Top Frame stays small on purpose: **every feature has to justify its memory and CPU**. A clear
+        problem statement helps more than a long wish list.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: The situation you are in, before any idea of how to fix it.
+    validations:
+      required: true
   - type: textarea
     id: idea
-    attributes: { label: What would you like, description: The problem first, then the idea }
-    validations: { required: true }
+    attributes:
+      label: What would you like it to do?
+      description: The behaviour you have in mind, and where it would live (menu bar, dashboard, CLI…).
+    validations:
+      required: true
   - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you have tried
+      description: Other apps, scripts, or workarounds.
+  - type: dropdown
     id: cost
-    attributes: { label: Memory and CPU, description: Does it need to run all the time or only when the dashboard is open? }
+    attributes:
+      label: Does it need to run all the time?
+      options:
+        - Only when the dashboard is open
+        - In the menu bar, all the time
+        - On a trigger or a schedule
+        - Not sure
+    validations:
+      required: true
+  - type: checkboxes
+    id: ack
+    attributes:
+      label: Before submitting
+      options:
+        - label: I checked ROADMAP.md — this is not already planned or listed under "not planned".
+          required: true
+        - label: I searched existing issues and discussions.
+          required: true

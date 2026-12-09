@@ -1,8 +1,29 @@
 {
   "name": "top-frame",
   "private": true,
-  "version": "0.18.0",
-  "description": "Top Frame: tiny Rust/Tauri menu bar app (hide icons, ping, system stats).",
+  "version": "0.19.0",
+  "description": "Top Frame \u2014 one tiny native macOS menu bar app: hide icons, monitor every stat, watch your network.",
+  "license": "GPL-3.0-or-later",
+  "author": "Top Frame contributors",
+  "homepage": "https://github.com/OLLAMA123/top-frame#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OLLAMA123/top-frame.git"
+  },
+  "bugs": {
+    "url": "https://github.com/OLLAMA123/top-frame/issues"
+  },
+  "keywords": [
+    "macos",
+    "menu-bar",
+    "tray",
+    "system-monitor",
+    "ping",
+    "dns",
+    "keep-awake",
+    "tauri",
+    "rust"
+  ],
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",

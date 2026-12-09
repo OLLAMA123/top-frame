@@ -2,6 +2,29 @@
 
 Every release, newest first. The same notes are on the [Releases](https://github.com/OLLAMA123/top-frame/releases) page.
 
+## 0.19.0
+
+The flagship presentation release. **No runtime changes** — the app behaves exactly as 0.18.0.
+
+- **A rewritten README.** A centered hero with the app icon, a one-line tagline and badges (release,
+  license, macOS, universal, RAM, CI, downloads, stars); a light/dark screenshot grid and menu-bar
+  strip placeholders; an architecture callout ("small by design"); five scannable module pillars
+  (System & Sensor Monitor, Ping/DNS & Network, Smart Keep Awake, Menu Bar Manager, Power & Lid
+  Utilities); streamlined install with Homebrew, script and source; and collapsible deep dives for the
+  CLI, themes, full comparison and development. Release notes now live only in this changelog.
+- **New docs.** [docs/COMPARISON.md](docs/COMPARISON.md) collects the full feature-parity tables
+  (Dimble, PingBar, Stats, iStat Menus, Amphetamine, AlDente), and
+  [docs/SECURITY_ARCHITECTURE.md](docs/SECURITY_ARCHITECTURE.md) describes the privilege model, the
+  user-only Unix socket (mode 0600) and the audited root helper.
+- **New and upgraded GitHub templates.** A structured *macOS 27 icon-hiding feedback* form, richer
+  bug-report and feature-request forms (area, version, diagnostics, screenshots, duplicate check), a
+  PR template with a testing and screenshot checklist, and clearer CONTRIBUTING.md and SECURITY.md.
+- **Standardized metadata.** One description and the same repository / homepage / keywords across
+  `package.json`, `src-tauri/Cargo.toml`, `tauri.conf.json` and the cask description. The internal
+  `barwatch` identifiers (binary name, bundle id, zap paths) are deliberately unchanged, so updates
+  and login items keep working.
+- **Changelog order fixed**, so releases read newest-first.
+
 ## 0.18.0
 
 - **The dashboard's Ping tile now uses your "warn above" threshold.** The tile had a hardcoded 150 ms
@@ -9,20 +32,6 @@ Every release, newest first. The same notes are on the [Releases](https://github
   of 160-200 ms showed amber on the dashboard but not in the menu bar, and the tile's number could not
   be changed. The dashboard now receives the threshold and colours the tile with it.
 
-
-## 0.17.0
-
-- **Christmas themes.** Four new themes in Settings › Appearance:
-  - **Candy Cane** — light red and white, with pine-green and berry accents.
-  - **Snowfall** — light icy blue on a frost-white panel.
-  - **Evergreen** — dark pine with warm gold.
-  - **Midnight Gold** — near-black with gold, cream text and a red secondary.
-
-  That makes 22 themes, and every one has a `Theme: …` command in the palette.
-- **Fixes**
-  - The Welcome sheet no longer closes when saving its settings fails; it shows the error and stays open.
-  - A saved theme that no longer exists (or a mistyped id) falls back to System instead of leaving the gallery with nothing selected.
-  - …and the rest of the bug fixes.
 
 ## 0.17.1
 
@@ -50,6 +59,20 @@ Every release, newest first. The same notes are on the [Releases](https://github
   - **The "time for a restart" alert never fired.** With the window closed it always saw an `uptime` of 0; it is read on every tick now.
   - **Wi-Fi band said "2 GHz".** It is labelled **2.4 GHz** now, in the tile, the card and the speed test.
   - **Changing units did nothing until you reopened the window.** Temperature and Network speed are re-read every tick now.
+  - …and the rest of the bug fixes.
+
+## 0.17.0
+
+- **Christmas themes.** Four new themes in Settings › Appearance:
+  - **Candy Cane** — light red and white, with pine-green and berry accents.
+  - **Snowfall** — light icy blue on a frost-white panel.
+  - **Evergreen** — dark pine with warm gold.
+  - **Midnight Gold** — near-black with gold, cream text and a red secondary.
+
+  That makes 22 themes, and every one has a `Theme: …` command in the palette.
+- **Fixes**
+  - The Welcome sheet no longer closes when saving its settings fails; it shows the error and stays open.
+  - A saved theme that no longer exists (or a mistyped id) falls back to System instead of leaving the gallery with nothing selected.
   - …and the rest of the bug fixes.
 
 ## Unreleased

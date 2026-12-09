@@ -1,17 +1,70 @@
 name: Bug report
 description: Something is wrong or missing in the menu bar, dashboard or settings
-labels: [bug]
+title: "[bug] "
+labels: ["bug"]
 body:
-  - type: textarea
-    id: what
-    attributes: { label: What happened, description: What you expected and what you saw }
-    validations: { required: true }
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. A **diagnostics paste** and a **screenshot** make it far easier to fix.
+        Please do **not** report security issues here — see [SECURITY.md](../blob/main/SECURITY.md).
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where is it?
+      options:
+        - Menu bar icons / hiding
+        - Dashboard (Stats)
+        - Network / Ping / DNS
+        - Keep awake / Power bank
+        - Charge limit / Lid action
+        - Settings / Themes
+        - Memory or CPU use
+        - Command line / topframe:// links
+        - Something else
+    validations:
+      required: true
   - type: input
     id: version
-    attributes: { label: Top Frame version, placeholder: "0.1.0" }
+    attributes:
+      label: Top Frame version
+      description: "Settings › About, or `topframe --version`"
+      placeholder: "0.19.0"
+    validations:
+      required: true
   - type: input
     id: macos
-    attributes: { label: macOS version and Mac model, placeholder: "macOS 27.2.1, MacBook Pro M3" }
+    attributes:
+      label: macOS version and Mac model
+      placeholder: "macOS 27.2.1, MacBook Pro M3"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: The steps that led to it, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshot or recording
+      description: Drag an image or a short clip here.
   - type: textarea
     id: diag
-    attributes: { label: Diagnostics, description: "Dashboard › Tools › Copy diagnostics, then paste here", render: text }
+    attributes:
+      label: Diagnostics
+      description: "Dashboard › Tools › Copy diagnostics, then paste here."
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: ack
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: This is not a security issue (those go through SECURITY.md).
+          required: true

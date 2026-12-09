@@ -20,6 +20,10 @@ The flagship presentation release, plus one small piece of groundwork for 1.0.
   (Dimble, PingBar, Stats, iStat Menus, Amphetamine, AlDente), and
   [docs/SECURITY_ARCHITECTURE.md](docs/SECURITY_ARCHITECTURE.md) describes the privilege model, the
   user-only Unix socket (mode 0600) and the audited root helper.
+- **A readable roadmap and a 1.0 brief.** `ROADMAP.md` is now scannable (tables, short sections) and
+  points to two new files: [`docs/1.0-BRIEF.md`](docs/1.0-BRIEF.md) — the full 1.0 "Menu Bar Platform"
+  spec, paste-ready as a prompt for Claude or Cursor — and [`docs/KNOWN-BUGS.md`](docs/KNOWN-BUGS.md),
+  the open bug backlog to clear in 1.0.
 - **New and upgraded GitHub templates.** A structured *macOS 27 icon-hiding feedback* form, richer
   bug-report and feature-request forms (area, version, diagnostics, screenshots, duplicate check), a
   PR template with a testing and screenshot checklist, and clearer CONTRIBUTING.md and SECURITY.md.

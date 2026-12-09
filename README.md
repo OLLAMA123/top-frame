@@ -365,6 +365,8 @@ Found a visual problem with icon hiding, or a fix? **We want to hear it** — op
 | [docs/THEMES.md](docs/THEMES.md) | All 23 themes, palette by palette |
 | [docs/SECURITY_ARCHITECTURE.md](docs/SECURITY_ARCHITECTURE.md) | Privilege model, IPC socket and the root helper |
 | [docs/MODES.md](docs/MODES.md) | The planned runtime modes (Gaming, Work, Battery saver) |
+| [docs/1.0-BRIEF.md](docs/1.0-BRIEF.md) | The 1.0 build brief and prompt: folders, plugins, agent bridge |
+| [docs/KNOWN-BUGS.md](docs/KNOWN-BUGS.md) | The open bug backlog to clear in 1.0 |
 
 ---
 

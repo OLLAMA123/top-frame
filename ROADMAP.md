@@ -1,134 +1,87 @@
 # Roadmap
 
-Top Frame is deliberately small: one menu bar process, about 20 MB of memory while idle, no web
-view until the dashboard opens, and no account or telemetry. The roadmap keeps that shape.
+Top Frame stays small on purpose: one menu bar process, about 20 MB of memory while idle, no web view
+until the dashboard opens, and no account or telemetry.
 
-These are candidates, not commitments. Priorities can change when a release uncovers a better use
-of the time. Last updated: 2026-12-09 (0.19.0).
+> These are candidates, not commitments. Last updated: 2026-12-09 (0.19.0).
 
-## Guiding rules
+## Principles
 
 - Keep the idle footprint around 20–25 MB and the whole app under ~150 MB with windows open.
-- Features must work offline and keep data on the Mac.
-- No new background daemons. The single root power helper stays the only exception, and only for
-  `pmset`.
+- Work offline; keep data on the Mac.
+- No new background daemons. The single root power helper stays the only exception (for `pmset`).
 - Prefer one clear switch over a page of knobs.
-- Every new surface has to earn its memory. A feature that needs a browser engine at idle does not
-  ship.
+- Every new surface has to earn its memory. Nothing needs a browser engine at idle.
 
 ## Shipped recently
 
-- **0.19** — the flagship presentation: a rewritten README, `docs/COMPARISON.md`,
-  `docs/SECURITY_ARCHITECTURE.md`, new issue and pull-request templates, and standardized metadata.
-  Also the first piece of 1.0 groundwork: `topframe status` now emits a JSON `system_snapshot`.
-- **0.18** — one fix: the dashboard's Ping tile now uses the configured "warn above" threshold
-  instead of a hardcoded 150 ms, so it agrees with the menu bar.
-- **0.17** — Christmas themes (Candy Cane, Snowfall, Evergreen, Midnight Gold), the String Lights
-  theme and twinkling Christmas lights, and a batch of small, safe bug fixes.
+| Release | What |
+| --- | --- |
+| **0.19** | Flagship presentation: new README, `docs/COMPARISON.md`, `docs/SECURITY_ARCHITECTURE.md`, new issue/PR templates, standardized metadata, and a `topframe status` JSON `system_snapshot` (1.0 groundwork). |
+| **0.18** | One fix: the dashboard Ping tile uses the configured "warn above" threshold. |
+| **0.17** | Christmas themes (Candy Cane, Snowfall, Evergreen, Midnight Gold), the String Lights theme and twinkling Christmas lights, and a batch of small, safe fixes. |
 
-## Big ideas
+## 1.0 — The Menu Bar Platform  🚀
 
-These are the ideas worth doing next. They are not assigned to a version yet; one of them may grow
-into a release, several may ship together, and some may wait. Order is a guess, not a promise.
+**The biggest update ever.** 1.0 is not "more settings" — it is the release where other people can
+build on Top Frame, and it makes the Mac's menu bar a first-class surface.
 
-- **Modes.** One switch each for Gaming, Work, Meeting and Battery saver: a named bundle of settings
-  applied at runtime and restored on exit. Optional triggers from an app, the power source, a call
-  or a weekly schedule. Full design: [`docs/MODES.md`](docs/MODES.md).
-- **A local system DVR.** Sample CPU, GPU, memory, disk, network, battery and temperatures into a
-  rolling 24-hour record, draw sparklines on the cards, and answer "what happened at 14:32?" with a
-  one-click Markdown incident report. SQLite, capped at roughly 50 MB, pruned in the background.
-- **Automation.** Shortcuts and App Intents, `topframe://` URLs for safe actions, a
-  `topframe status --json` output, and a read-only MCP server so Claude Code, Codex or Cursor can
-  ask the Mac how it is doing. No network listener by default.
-- **Battery health over time.** Cycles, health and the charge-limit state over months, with the days
-  the limit was active marked on the chart.
-- **Menu bar layout snapshots.** Save and restore which icons are visible for desk, travel and
-  presentation, per display where macOS allows.
-- **Bluetooth device batteries.** AirPods and other Apple HID peripherals in the dashboard.
+The full spec — features, acceptance criteria, phases and the quality bar — is the **build brief**:
+**[docs/1.0-BRIEF.md](docs/1.0-BRIEF.md)** (paste-ready as a prompt for Claude/Cursor).
 
-## 1.0 — The Menu Bar Platform
+In one screen, the six pillars are:
 
-The big one. 1.0 is not "more settings"; it is the release where other people can build on Top
-Frame. Everything below stays local, offline and free.
+1. **Menu bar folders** — drag icons into named folders (AI, Work, VPN…), shown as an icon/count/dot,
+   with a shelf, hover peek, a cycle shortcut and the palette finding any item. Per-display where macOS
+   allows.
+2. **Plugin runtime (xbar / SwiftBar compatible)** — run existing community scripts as menu bar items or
+   cards, with a manifest, a sandboxed runner (timeout, no network unless asked, cache-only writes) and
+   a validated gallery.
+3. **Agent bridge (MCP server)** — scoped read tools (`system_snapshot`, `thermal_state`,
+   `battery_history`, `network_summary`, `agent_sessions`), opt-in write actions with confirmation and
+   an audit log, and an agent session timeline. Local only.
+4. **Theme & plugin gallery** — `topframe theme install <url>`, a static index in this repo, CI-validated
+   submissions. No server, no telemetry.
+5. **App-wide overhaul** — a native visual refresh, simpler settings, an accessibility pass
+   (VoiceOver, focus, Reduce Motion, Increase Contrast, 200 % text) and honest onboarding.
+6. **Reliability** — clear the bug backlog in **[docs/KNOWN-BUGS.md](docs/KNOWN-BUGS.md)**.
 
-### Folders for the menu bar
+> 1.0 is not: accounts, cloud sync, telemetry, subscriptions, an iOS/App Store build, a remote
+> dashboard, kernel extensions or extra launch daemons. It stays one menu bar process plus one optional
+> `pmset` helper.
 
-Bartender's best idea, done natively and free. Drag any menu bar icon into a named folder — "AI",
-"Work", "VPN", "Media" — and choose whether it shows as an icon, a count or a dot. Click to open a
-shelf under the menu bar, hover to peek, and cycle folders with a shortcut. Folders, visibility and
-order are saved per display and survive sleep, resolution changes and restarts.
+## Big ideas (after 1.0)
 
-The command palette learns the same trick: ⌘K finds and clicks any menu bar item, including ones
-macOS is hiding, so you never hunt for a stray icon again.
+Short list; not assigned to a version.
 
-This depends on what Accessibility and the macOS 27 menu bar API allow. If macOS blocks a piece,
-the release ships the parts it can and says so.
+- **Modes** — one switch each for Gaming, Work, Meeting, Battery saver; apply on entry, restore on exit.
+  Design: [`docs/MODES.md`](docs/MODES.md).
+- **Local system DVR** — a rolling 24 h record of CPU/GPU/memory/disk/network/battery/temps, sparklines,
+  and a one-click "what happened at 14:32?" report. SQLite, ~50 MB cap.
+- **Battery health over time** — cycles/health/charge-limit over months.
+- **Menu bar layout snapshots** — desk / travel / presentation.
+- **Bluetooth device batteries** — AirPods and other Apple HID peripherals.
 
-### Plugins that already exist
+## Beyond 1.0
 
-A plugin runtime compatible with **xbar and SwiftBar**: any script that prints `title | dropdown`
-lines becomes a menu bar item or a dashboard card. That instantly gives Top Frame thousands of
-community plugins without asking anyone to rewrite them. On top of that:
-
-- a small manifest (`plugin.json`) for refresh interval, timeout, environment and permissions;
-- a sandboxed runner: no network unless the manifest asks, no writes outside its cache, a hard
-  timeout and a kill switch;
-- a built-in gallery with one-click install from an index in this repository that CI validates;
-- native plugins in Rust for people who want more than a script (stretch goal for 1.0).
-
-### An agent bridge, not an agent
-
-Top Frame already knows when an AI coding agent is keeping your Mac awake. 1.0 makes that a
-first-class idea:
-
-- **MCP server (GA)** with scoped tools: `system_snapshot`, `thermal_state`, `battery_history`,
-  `network_summary`, `agent_sessions`.
-- **Opt-in actions** with confirmation: start or stop power bank, set a keep-awake timer, switch
-  mode. Read-only by default; every write is logged and visible in the dashboard.
-- **Agent session timeline**: which agent, how long, how much CPU and GPU, whether the Mac
-  throttled, whether a battery floor stopped it.
-- **Local only.** Loopback or a Unix socket, token auth, no cloud relay, no account.
-
-### A theme and plugin gallery
-
-- `topframe theme install <url>` and a gallery in Settings › Appearance.
-- Community themes and plugins submitted as pull requests; CI validates JSON, manifests,
-  screenshots and licences.
-- The gallery is a static index in this repository — no server to run, no install telemetry.
-
-### What 1.0 is not
-
-No accounts, no cloud sync, no telemetry, no subscription, no iOS App Store build. The app stays
-one menu bar process and one optional `pmset` helper.
-
-## Beyond 1.0 — parking lot
-
-- **Developer ID signing and notarization** — removes the "Open Anyway" step; needs an Apple
-  Developer Program membership.
-- **SMAppService helper** — install and update the root power helper through Apple's supported
-  mechanism.
-- **Accessibility pass** — VoiceOver labels for the dashboard and settings, visible keyboard focus,
-  Reduce Motion, Increase Contrast, 200% text.
-- **Per-display hide and reveal** — choose which displays hide icons and which reveal on hover.
-- **Menu bar spacing refinement** — keep the experimental "Restart menu bar" button; make the
-  spacing survive sleep and display changes if macOS allows.
+- Developer ID signing and notarization (removes the "Open Anyway" step).
+- `SMAppService` for the root helper.
+- A full accessibility audit; per-display hide/reveal refinement.
 
 ## Not planned
 
-- Fan control: root SMC writes, too risky for the benefit.
-- Accounts, cloud sync, telemetry, subscriptions.
-- A remote dashboard or cloud relay: the menu bar should not need a server, and a safe remote is a
-  bigger security surface than the benefit justifies today.
-- macOS desktop widgets or an iOS app: a second UI stack for a menu bar utility.
-- Kernel extensions or extra launch daemons.
-- Media, Focus or camera-pill replacements that depend on private APIs.
-- App Store builds: the hide feature uses a private macOS API.
+Fan control (root SMC writes) · accounts, cloud, telemetry, subscriptions · a remote dashboard or cloud
+relay · desktop widgets or an iOS app · kernel extensions or extra daemons · App Store builds (private
+API).
+
+## Known bugs
+
+Open, reproducible issues to fix in 1.0 — **[docs/KNOWN-BUGS.md](docs/KNOWN-BUGS.md)**.
 
 ## Maintenance
 
-- Close #30 if the reveal fix is confirmed on macOS 27; add a regression note.
+- Close #30 once the reveal fix is confirmed on macOS 27; add a regression note.
 - Add a headless Playwright smoke test for the mock Settings pages to CI.
 - Measure memory after each release; keep zero WebKit processes while the dashboard is closed.
-- Keep the tag/`tauri.conf.json` version check and SHA256SUMS verification in the release workflow.
-- Keep `Casks/top-frame.rb` version and SHA-256 updated by the release workflow, and run
-  `brew style` on the cask before tagging.
+- Keep the tag/version check and SHA256SUMS verification in the release workflow.
+- Keep `Casks/top-frame.rb` version and SHA updated by the workflow; run `brew style` before tagging.

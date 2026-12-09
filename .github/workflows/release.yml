@@ -84,6 +84,10 @@ jobs:
             printf '`xattr -dr com.apple.quarantine "/Applications/%s.app"` once.\n' "$APP_NAME"
             echo
             awk -v v="$version" '$0 == "## " v {f=1; next} /^## / {f=0} f' CHANGELOG.md
+            echo
+            echo "---"
+            echo
+            echo "**Full changelog:** [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md) · [All releases](https://github.com/${{ github.repository }}/releases)"
           } > notes.md
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/* --clobber

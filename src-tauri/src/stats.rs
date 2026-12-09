@@ -605,6 +605,10 @@ impl Sampler {
         if let Ok(l) = System::load_average() {
             s.load = [l.one, l.five, l.fifteen];
         }
+        // Unconditional for the same reason as `load`: the "time for a restart" alert reads it, and
+        // the alert engine runs whether or not a window is open. Gated on `want.detail` it was always
+        // 0 with the dashboard closed, so the notification never fired.
+        s.uptime = System::uptime().unwrap_or(0);
         #[cfg(target_os = "macos")]
         {
             (s.thermal, s.low_power) = crate::system::thermal();
@@ -617,7 +621,6 @@ impl Sampler {
             }
         }
         if want.detail {
-            s.uptime = System::uptime().unwrap_or(0);
             s.cores =
                 if self.load.cores.is_empty() { self.sys.cpus().iter().map(|c| c.usage()).collect() } else { self.load.cores.clone() };
             s.disks = self.vols.clone();
@@ -849,6 +852,17 @@ mod tests {
         let mut g = Gpus::new_with_refreshed_list().unwrap();
         t("gpu refresh", || g.refresh(false));
         t("tick bare", || s.tick(&Want::default()));
+    }
+
+    /// The "time for a restart" alert reads `uptime` from the alert engine, which runs on every
+    /// tick whether or not a window is open — so `tick` must fill it without `want.detail`.
+    #[test]
+    fn uptime_is_reported_with_the_dashboard_closed() {
+        let path = std::env::temp_dir().join(format!("topframe-uptime-{}.json", std::process::id()));
+        let mut s = Sampler::new(&path);
+        let bar = Want { battery: true, ..Want::default() };
+        assert!(s.tick(&bar).uptime > 0);
+        let _ = std::fs::remove_file(path);
     }
 
     /// `cargo test -- --ignored --nocapture bench_tick`: per-call time of `tick` for the menu bar

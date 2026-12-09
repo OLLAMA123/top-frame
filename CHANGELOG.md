@@ -40,8 +40,21 @@ Every release, newest first. The same notes are on the [Releases](https://github
   - **String Lights** — midnight green with the bulbs; a red accent on gold and cyan secondaries.
 
 - **Fixes**
+  - **The "time for a restart" alert never fired.** The rule reads `uptime`, but `uptime` was only
+    filled in while the dashboard window was open — so with the window closed the alert always saw
+    `0` and stayed silent. It is now read on every tick, like the load average next to it.
+  - **The power bank heat limit had no lower bound.** The spinner offers 0-110 °C and only the upper
+    end was clamped, so anything from 1 to 49 °C ended the session on its first tick — the opposite
+    of "charge a phone in a bag". It now uses the same "off, or 50-110 °C" rule as the keep-awake
+    limit.
   - **Wi-Fi band said "2 GHz".** The band arrives as `2`, `5` or `6` and was printed as `2 GHz`; the
     2.4 GHz band is now labelled **2.4 GHz** in the Wi-Fi tile, the Wi-Fi card and the speed test.
+  - **The battery estimate read "0h 47m".** Anything under an hour was printed with a `0h`, in the
+    Battery tile and the Battery card. It reads `47m` now.
+  - **The Wi-Fi tile went amber where the Wi-Fi card said "Weak".** Below −85 dBm the card shows
+    red, but the tile stopped at amber. The tile now uses the card's own thresholds.
+  - **The usage chart read "Last 1 days"** on a fresh install, where the only day it has is today.
+    That row is now only shown when there is more than one day to total.
   - **Exports were dated in UTC.** `topframe-usage-…csv` and `topframe-snapshot-…json` took their
     date from `toISOString()`, so an export made in the evening in the Americas (or anywhere west of
     Greenwich) was named with tomorrow's date. They now use the local date, as the rest of the app

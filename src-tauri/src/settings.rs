@@ -624,7 +624,10 @@ impl Settings {
         one_of(&mut self.bar_mode, &["items", "single"], "items");
         self.awake.sanitize();
         self.powerbank.min_battery = self.powerbank.min_battery.min(90);
-        self.powerbank.max_temp_c = self.powerbank.max_temp_c.min(110);
+        // The same "off, or 50-110 °C" as the keep-awake limit. Without the floor, a value from the
+        // UI's 0-110 spinner that is below 50 made power bank mode stop on the very first tick.
+        self.powerbank.max_temp_c =
+            if self.powerbank.max_temp_c == 0 { 0 } else { self.powerbank.max_temp_c.clamp(50, 110) };
         self.lid.sanitize();
         one_of(&mut self.material, &MATERIALS, "solid");
         self.widgets.retain(|m, s| MODULES.contains(&m.as_str()) && STYLES.contains(&s.as_str()) && s != "auto");
@@ -835,6 +838,18 @@ mod tests {
         assert_eq!(s.alerts.cpu_pct, 100);
         assert_eq!(s.powerbank.min_battery, 90);
         assert_eq!(s.powerbank.max_temp_c, 110);
+    }
+
+    #[test]
+    fn powerbank_heat_limit_has_a_floor_like_the_keep_awake_one() {
+        // The spinner offers 0-110; a value under 50 would end the session on the first tick.
+        let mut s = Settings::default();
+        s.powerbank.max_temp_c = 10;
+        s.sanitize();
+        assert_eq!(s.powerbank.max_temp_c, 50);
+        s.powerbank.max_temp_c = 0;
+        s.sanitize();
+        assert_eq!(s.powerbank.max_temp_c, 0, "0 still means off");
     }
 
     #[test]

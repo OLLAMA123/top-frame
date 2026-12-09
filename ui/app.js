@@ -338,7 +338,8 @@
 
   // ------------------------------------------------------------ simple view tiles (dashboard + settings)
   const lvl = (v, warn = 70, bad = 90) => (v >= bad ? "bad" : v >= warn ? "warn" : "");
-  const hm = (m) => `${Math.floor(m / 60)}h ${m % 60}m`;
+  // Battery estimates are usually under an hour: "47m", not "0h 47m".
+  const hm = (m) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`);
   // [id, label, (snapshot, dash) => [value, detail, "" | "warn" | "bad"] or null when there is no data]
   const TILES = [
     ["cpu", "CPU", (s) => [pct(s.cpu), `${pct(s.cpu_user)} user · ${pct(s.cpu_system)} system`, lvl(s.cpu)]],
@@ -350,7 +351,7 @@
     ["down", "Download", (s) => [rate(s.net_down) + "/s", "Today " + size(s.today_down), ""]],
     ["up", "Upload", (s) => [rate(s.net_up) + "/s", "Today " + size(s.today_up), ""]],
     ["temp", "CPU temp", (s) => (s.cpu_temp == null ? null : [tmp(s.cpu_temp), "", lvl(s.cpu_temp, 85, 95)])],
-    ["wifi", "Wi-Fi", (s) => { const w = s.wifi; return w && w.on && w.rssi ? [w.rssi + " dBm", w.ssid || bandText(w.band), w.rssi < -75 ? "warn" : ""] : null; }],
+    ["wifi", "Wi-Fi", (s) => { const w = s.wifi; return w && w.on && w.rssi ? [w.rssi + " dBm", w.ssid || bandText(w.band), w.rssi < -85 ? "bad" : w.rssi < -75 ? "warn" : ""] : null; }],
     ["power", "Power", (s) => (s.sensors && s.sensors.system_w != null ? [s.sensors.system_w.toFixed(0) + " W", "Whole Mac", ""] : null)],
     ["fan", "Fans", (s) => { const f = s.sensors && s.sensors.fans; if (!f || !f.length) return null; const r = Math.max(...f.map((x) => x.rpm)); return [r > 0 ? r.toFixed(0) + " rpm" : "Off", f.length > 1 ? f.length + " fans" : "", ""]; }],
     ["load", "Load", (s) => [s.load[0].toFixed(2), "1-minute average", ""]],
@@ -880,7 +881,9 @@
       bar.style.height = Math.max(3, (100 * (dn + up)) / max) + "%"; col.title = `${lbl}: ↓ ${size(dn)} ↑ ${size(up)}`;
       col.append(bar, el("span", "", lbl)); return col;
     }));
-    const rows = [["Today", `↓ ${size(s.today_down)} ↑ ${size(s.today_up)}`], [`Last ${week.length} days`, size(sum(week))]];
+    // "Last 1 days" is not a range; with only today, the row above already says it.
+    const rows = [["Today", `↓ ${size(s.today_down)} ↑ ${size(s.today_up)}`]];
+    if (week.length > 1) rows.push([`Last ${week.length} days`, size(sum(week))]);
     if (days.length > week.length) rows.push([`Last ${days.length} days`, size(sum(days))]);
     u.kv.replaceChildren(kvEl(rows));
   }

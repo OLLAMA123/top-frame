@@ -46,6 +46,7 @@ Each mode is a set of *channels*. A channel the mode does not mention is left al
 | **System (helper)** | Low Power Mode, `disablesleep`, display-sleep seconds | `lowpowermode 0|1`, `nosleep`/`sleep` already exist |
 | **Feedback / sys** | keyboard backlight? no — not portable. Skip private APIs. | keep to what we can do |
 | **Toolbox toggles** | Dark Mode, desktop icons, Finder hidden files, mute mic, screen saver, eject disks | all reversible; 0.16.0 toolbox already does these |
+| **Other apps** | hide every other app (“Hide Others”, ⌥⌘H); optionally minimise their windows; quit a named list | hiding and minimising are free and reversible; quitting is not — opt-in |
 | **Optional, off by default** | quit a named list of apps; run `purge` | see Risks — never on by default |
 
 Deliberately **not** in a mode: the battery charge limit (consequential and system-wide), the lid
@@ -78,6 +79,11 @@ Concrete first drafts. Every row is a *default*; each is editable.
 - **Alerts:** muted except thermal.
 - **Keep awake:** display awake (don't sleep mid-game); no agent trigger.
 - **System:** Low Power Mode **off** (it throttles); `disablesleep` on.
+- **Other apps:** **hide every other app** so the game has the screen (macOS “Hide Others”; bring them
+  back with one click, or when the mode ends). Optionally **minimise their windows** instead, if you
+  would rather keep them in the Dock.
+- **Quit (opt-in):** a list of apps you name (e.g. Dropbox, Chrome) get a *polite quit* — Top Frame
+  asks them to close, never force-kills — so a game gets real RAM back. Off by default.
 - **Auto:** enter when a chosen app runs (e.g. `com.valvesoftware.steam`), exit when it quits.
 - **Optional:** warn on thermal `serious` (0.16.0 already knows the thermal state).
 
@@ -207,6 +213,9 @@ Be straight with the user in the UI:
 - **A mode cannot free other apps' RAM.** Optional, off-by-default extras that genuinely help:
   quitting a named list of apps (risks unsaved work — always confirm) and `purge` (a brief system
   stall — bad in a game; off by default).
+- **Hiding or minimising other apps frees no memory** — those windows stay in RAM. It is a *focus*
+  aid (the game gets the screen), not a memory one. Only the opt-in quit actually frees RAM, which is
+  why gaming mode hides by default and quits only a list you name.
 
 ## Risks and honest notes
 
@@ -227,8 +236,8 @@ Be straight with the user in the UI:
   modes only.
 
 **Suggested MVP cut for 0.17:** Gaming, Work and Battery saver, manual plus one trigger each (app
-running, weekly schedule, on battery), no app-quitting, no purge, no URL. Small enough to fit
-beside the power-bank polish already planned for this cycle.
+running, weekly schedule, on battery), hide-others yes but **no app-quitting**, no purge, no URL.
+Small enough to fit beside the power-bank polish already planned for this cycle.
 
 ## Open questions
 

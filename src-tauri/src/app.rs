@@ -2341,6 +2341,49 @@ fn icon_spacing(px: Option<u32>) -> Result<Value, String> {
 }
 
 /// Command line and `topframe://` URL actions.
+/// A compact, machine-readable summary of the last sample. This is the `system_snapshot`
+/// primitive the planned agent bridge (1.0) will expose: stable, additive-only field names.
+fn snapshot_json(s: &stats::Snapshot) -> Value {
+    json!({
+        "host": s.host,
+        "os": s.os,
+        "uptime": s.uptime,
+        "cpu": s.cpu,
+        "cpu_user": s.cpu_user,
+        "cpu_system": s.cpu_system,
+        "load": s.load,
+        "mem_used": s.mem_used,
+        "mem_total": s.mem_total,
+        "mem_pressure": s.mem_pressure,
+        "swap_used": s.swap_used,
+        "disk_used": s.disk_used,
+        "disk_total": s.disk_total,
+        "net_down": s.net_down,
+        "net_up": s.net_up,
+        "today_down": s.today_down,
+        "today_up": s.today_up,
+        "gpu": s.gpu,
+        "cpu_temp": s.cpu_temp,
+        "thermal": s.thermal,
+        "low_power": s.low_power,
+        "battery": s.battery.as_ref().map(|b| json!({
+            "percent": b.percent, "charging": b.charging, "plugged": b.plugged,
+            "full": b.full, "minutes": b.minutes, "health": b.health, "cycles": b.cycles,
+        })),
+        "wifi": s.wifi.as_ref().map(|w| json!({
+            "on": w.on, "ssid": w.ssid, "rssi": w.rssi, "band": w.band,
+        })),
+        "vpn": s.vpn.as_ref().map(|(iface, address)| json!({ "iface": iface, "address": address })),
+    })
+}
+
+/// The first ping target as a small object, or `null` when nothing is configured.
+fn ping_json(p: &ping::View) -> Value {
+    p.targets.first().map_or(Value::Null, |t| {
+        json!({ "host": t.host, "last": t.last, "loss": t.loss, "samples": t.samples, "via_tcp": t.via_tcp })
+    })
+}
+
 async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, String> {
     let st = app.state::<AppState>();
     match action {
@@ -2443,7 +2486,26 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
                 _ => Err("use: topframe charge <80-100>|off|full|status".into()),
             };
         }
-        "status" => {}
+        // Machine-readable state for scripts and the planned agent bridge (1.0): the modes plus a
+        // compact system snapshot. Field names are stable and only ever grow.
+        "status" => {
+            let snap = lock(&st.snap).clone();
+            let ping = lock(&st.ping).view();
+            let paused = lock(&st.cfg).paused;
+            return to_json(json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "hide": hide::mode(),
+                "hide_supported": hide::supported(),
+                "paused": paused,
+                "awake": awake_on(&st),
+                "awake_left": awake_left(&st),
+                "powerbank": powerbank_on(&st),
+                "lid": lid_view(&st),
+                "timer_left": timer_left(&st).map(|t| t.0),
+                "snapshot": snapshot_json(snap.as_ref()),
+                "ping": ping_json(&ping),
+            }));
+        }
         // Dimble's Get / Set Menu Bar Layout: the sections as JSON, from text or a file.
         "layout" => {
             if arg.is_empty() || arg == "get" {
@@ -3202,5 +3264,22 @@ mod tests {
         assert_eq!(temp_limit(true, 0, 0), 0);
         assert_eq!(temp_limit(true, 70, 85), 70);
         assert_eq!(temp_limit(true, 95, 85), 85);
+    }
+
+    #[test]
+    fn status_snapshot_is_machine_readable() {
+        let mut s = stats::Snapshot::default();
+        s.cpu = 42.5;
+        s.mem_total = 16 * 1024 * 1024 * 1024;
+        s.uptime = 7200;
+        s.thermal = 1;
+        let v = snapshot_json(&s);
+        assert!((v["cpu"].as_f64().unwrap() - 42.5).abs() < 0.001);
+        assert_eq!(v["mem_total"].as_u64(), Some(16 * 1024 * 1024 * 1024));
+        assert_eq!(v["uptime"].as_u64(), Some(7200));
+        assert_eq!(v["thermal"].as_u64(), Some(1));
+        assert!(v["battery"].is_null(), "no battery reports null, not a missing key");
+        assert!(v.get("wifi").is_some(), "the wifi key is always present");
+        assert!(ping_json(&ping::View::default()).is_null(), "no targets -> null");
     }
 }

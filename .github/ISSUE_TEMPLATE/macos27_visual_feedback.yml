@@ -1,0 +1,82 @@
+name: macOS 27 icon-hiding feedback
+description: Report how the experimental menu bar hiding looks on your Mac (macOS 27)
+title: "[hiding] "
+labels: ["hiding", "macos27", "feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Icon hiding is experimental.** It uses a private macOS 27 API, and the author could not
+        look at the screen while developing it. Your report is how the visuals get verified — thank you.
+
+        Please attach a screenshot (or a short screen recording) in the box below. It is the single
+        most useful thing you can include.
+  - type: input
+    id: version
+    attributes:
+      label: Top Frame version
+      description: "Settings › About, or `topframe --version`"
+      placeholder: "0.19.0"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: Exact macOS version and Mac model
+      placeholder: "macOS 27.2.1 (26C…), MacBook Pro M3 Max"
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Which mode were you in?
+      options:
+        - Hidden
+        - Revealed
+        - All (reveal all)
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: problem
+    attributes:
+      label: What did you see?
+      multiple: true
+      options:
+        - Icons hide and reveal correctly
+        - Some icons do not hide
+        - Top Frame's own items disappear too
+        - Nothing hides at all
+        - Icons flicker or animate oddly
+        - Menu bar spacing shifts
+        - Control Center items vanish
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: detail
+    attributes:
+      label: Details
+      description: Which apps' icons behaved how? Did a reveal bring them back? What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshot or recording
+      description: Drag an image or a short clip here (before and after is ideal).
+  - type: textarea
+    id: diag
+    attributes:
+      label: Diagnostics (optional)
+      description: "Dashboard › Tools › Copy diagnostics, then paste here."
+      render: text
+  - type: checkboxes
+    id: ack
+    attributes:
+      label: Before submitting
+      options:
+        - label: I understand icon hiding is experimental and may change with macOS releases.
+          required: true
+        - label: I searched existing issues and this is not a duplicate.
+          required: true

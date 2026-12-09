@@ -4,7 +4,7 @@ Top Frame is deliberately small: one menu bar process, about 20 MB of memory whi
 view until the dashboard opens, and no account or telemetry. The roadmap keeps that shape.
 
 These are candidates, not commitments. Priorities can change when a release uncovers a better use
-of the time. Last updated: 2026-12-09 (0.17.1).
+of the time. Last updated: 2026-12-09 (0.19.0).
 
 ## Guiding rules
 
@@ -16,18 +16,15 @@ of the time. Last updated: 2026-12-09 (0.17.1).
 - Every new surface has to earn its memory. A feature that needs a browser engine at idle does not
   ship.
 
-## 0.17 — Christmas themes and fixes
+## Shipped recently
 
-A small, seasonal release. No new machinery, just four themes and a handful of bug fixes.
-
-- **Candy Cane** — a light red-and-white theme with pine-green and berry accents.
-- **Snowfall** — a light icy-blue theme with a frost-white panel.
-- **Evergreen** — a dark pine theme with warm gold.
-- **Midnight Gold** — a near-black theme with gold, cream text and a red secondary.
-
-The fixes are deliberately small and safe: the Welcome sheet no longer closes when its save fails,
-a saved theme that no longer exists falls back to System, the dashboard's Pause button reports an
-error instead of doing nothing, and the UI stops logging a missing-favicon 404.
+- **0.19** — the flagship presentation: a rewritten README, `docs/COMPARISON.md`,
+  `docs/SECURITY_ARCHITECTURE.md`, new issue and pull-request templates, and standardized metadata.
+  Also the first piece of 1.0 groundwork: `topframe status` now emits a JSON `system_snapshot`.
+- **0.18** — one fix: the dashboard's Ping tile now uses the configured "warn above" threshold
+  instead of a hardcoded 150 ms, so it agrees with the menu bar.
+- **0.17** — Christmas themes (Candy Cane, Snowfall, Evergreen, Midnight Gold), the String Lights
+  theme and twinkling Christmas lights, and a batch of small, safe bug fixes.
 
 ## Big ideas
 

@@ -53,8 +53,9 @@ of the time. Last updated: 2026-12-08 (0.16.0).
   dashboard. Today only some HID devices report.
 - **Shortcuts / App Intents** (medium). Native actions for power bank, awake, hide and charge limit,
   plus `topframe://powerbank`. Today Shortcuts must run the CLI or open a URL.
-- **Profiles** (medium). One click for “Meeting” (hide icons, pause pings) or “Work” (reveal,
-  normal monitoring), with an optional menu bar switcher.
+- **Modes** (medium). One-click Gaming / Work / Meeting / Battery profiles that overlay settings
+  and restore them on exit, with optional auto-triggers (an app, the power source, a call, a weekly
+  schedule). Full plan: [`docs/MODES.md`](docs/MODES.md).
 
 ## Later — bigger or external
 

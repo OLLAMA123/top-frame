@@ -9,7 +9,7 @@
 
 <p align="center">
   <b>The free, open-source macOS menu bar app: hide menu bar icons, monitor your Mac, watch your network.</b><br>
-  Rust + Tauri 2 · Liquid Glass design · about 21 MB of memory while idle · zero web view until you open the dashboard.
+  Rust + Tauri 2 · Native macOS design · about 21 MB of memory while idle · zero web view until you open the dashboard.
 </p>
 
 <p align="center">
@@ -36,6 +36,29 @@
 </p>
 
 **Top Frame is a free alternative to Bartender, Ice, iStat Menus, Stats, Amphetamine and AlDente in one tiny native app.** It hides menu bar icons on macOS 27 and later, shows CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures in the menu bar, pings your hosts, measures DNS and packet loss, keeps your Mac awake, caps battery charge and can power off when you close the lid. No account, no telemetry, no subscription.
+
+### Quick install
+
+```bash
+brew tap OLLAMA123/top-frame https://github.com/OLLAMA123/top-frame
+brew install --cask OLLAMA123/top-frame/top-frame
+```
+
+Or one line with the install script (it checks the SHA-256, clears quarantine and keeps the app up to date):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/OLLAMA123/top-frame/main/scripts/install.sh | bash
+```
+
+### Why Top Frame?
+
+| | Bartender + iStat Menus + Amphetamine + AlDente | Top Frame |
+|---|---|---|
+| **Cost** | ~$35+ in licences | **Free, GPL-3.0 open source** |
+| **Memory** | ~250+ MB across four apps | **~21 MB idle** |
+| **Privacy** | Separate accounts and telemetry settings | **Zero telemetry, no account** |
+
+It also replaces PingBar: hide icons, stats, ping, keep awake and charge limiting in one app, with native macOS 26.4+ charge limiting and AI-agent keep-awake.
 
 ### New in 0.16
 
@@ -99,7 +122,16 @@ Details and the measurement method: [docs/RAM.md](docs/RAM.md), [docs/ARCHITECTU
 
 ## Install
 
-Easiest, on any Mac (also updates an existing install):
+### Homebrew (recommended)
+
+```bash
+brew tap OLLAMA123/top-frame https://github.com/OLLAMA123/top-frame
+brew install --cask OLLAMA123/top-frame/top-frame
+```
+
+Homebrew is the recommended way to install and update Top Frame. The cask clears the download quarantine in a postflight step, so there is no "Open Anyway" detour. Homebrew 7 removed the old `--no-quarantine` flag; if you are on an older version that still supports it, adding it does the same thing.
+
+### Quick script install
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/OLLAMA123/top-frame/main/scripts/install.sh | bash
@@ -107,16 +139,17 @@ curl -fsSL https://raw.githubusercontent.com/OLLAMA123/top-frame/main/scripts/in
 
 It downloads the latest release, checks its SHA-256, puts Top Frame in Applications, clears the download quarantine and opens it. After that Top Frame keeps itself up to date: it checks every 6 hours and installs new versions on its own while you are not using it (Settings › General). Every release and its notes are in **[CHANGELOG.md](CHANGELOG.md)**.
 
-Or download the latest `.dmg` from [Releases](https://github.com/OLLAMA123/top-frame/releases), drag **Top Frame** to Applications and open it. Builds are not notarized yet: on first launch macOS asks you to confirm: open **System Settings › Privacy & Security** and click **Open Anyway**, or run `xattr -dr com.apple.quarantine "/Applications/Top Frame.app"` once.
+Or download the latest `.dmg` from [Releases](https://github.com/OLLAMA123/top-frame/releases), drag **Top Frame** to Applications and open it.
 
-Or with Homebrew, using the cask in this repository (add the tap once, with its URL, then install):
+### About Gatekeeper
+
+Top Frame is free and open source (GPL-3.0) and **not notarized yet**: notarization needs a $99/year Apple Developer account, which the project does not have. The build is ad-hoc signed, so the first launch may show **"Top Frame is damaged"** or **"cannot be opened"**. That is Gatekeeper's download check, not a problem with the app.
+
+Installing with Homebrew (the cask clears the quarantine attribute) handles it; if you installed another way, run this once:
 
 ```bash
-brew tap OLLAMA123/top-frame https://github.com/OLLAMA123/top-frame
-brew install --cask OLLAMA123/top-frame/top-frame
+xattr -dr com.apple.quarantine "/Applications/Top Frame.app"
 ```
-
-The app is not notarized, so the first launch still needs the **Open Anyway** step above.
 
 macOS 26 and later also ask you to allow every app's menu bar items under **System Settings › Menu Bar**. If nothing appears, that is the reason (Settings › Top Frame has a shortcut button).
 
@@ -327,6 +360,8 @@ Everything stays on your Mac. The only traffic Top Frame generates:
 - `api.github.com` **only when** you press "Check for updates".
 
 Changing DNS or flushing the cache goes through macOS's own administrator dialog. Top Frame never stores a password. The tray and UI processes talk over a Unix socket (mode 0600) in your per-user temp folder.
+
+The optional root helper is installed only when you explicitly enable Lid Action or Power Bank mode, and it is never required for monitoring, ping or icon hiding.
 
 ## Limits and honest notes
 

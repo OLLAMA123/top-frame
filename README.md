@@ -64,7 +64,7 @@ It also replaces PingBar: hide icons, stats, ping, keep awake and charge limitin
 ### New in 0.17.1
 
 - **A new theme: String Lights**, plus **Christmas lights** — a switchable string of twinkling bulbs across the top of the window, on top of any theme (Settings › Appearance, or the *Christmas lights* command in ⌘K). That makes **23 themes**. Every Christmas theme is written out palette by palette in [docs/THEMES.md](docs/THEMES.md).
-- **Fixes:** the Wi-Fi band no longer reads "2 GHz" (it is *2.4 GHz*); exported CSV/JSON files use the local date instead of UTC, so an evening export is no longer dated tomorrow; and changing Temperature or Network speed units applies to an open dashboard at once.
+- **Fixes:** the *time for a restart* alert now fires with the dashboard closed (it read an `uptime` that was only filled in while a window was open); the power-bank heat limit can no longer be set below 50 °C, where it ended the session on the first tick; the Wi-Fi band no longer reads "2 GHz" (it is *2.4 GHz*); the battery estimate no longer reads "0h 47m"; the Wi-Fi tile matches the Wi-Fi card below −85 dBm; the usage chart no longer says "Last 1 days"; exported CSV/JSON files use the local date instead of UTC; and changing Temperature or Network speed units applies to an open dashboard at once.
 
 ### New in 0.17
 

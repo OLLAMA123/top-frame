@@ -61,6 +61,11 @@ curl -fsSL https://raw.githubusercontent.com/OLLAMA123/top-frame/main/scripts/in
 
 It also replaces PingBar: hide icons, stats, ping, keep awake and charge limiting in one app, with native macOS 26.4+ charge limiting and AI-agent keep-awake.
 
+### New in 0.17
+
+- **Four Christmas themes:** Candy Cane (red and white), Snowfall (icy blue), Evergreen (pine and gold) and Midnight Gold (near-black and gold) in Settings › Appearance — 22 themes in all.
+- **Fixes:** the Welcome sheet stays open and explains a failed save, a removed theme falls back to System, the dashboard's Pause button reports an error instead of failing silently, and the UI no longer logs a missing-favicon 404.
+
 ### New in 0.16
 
 - **Themes:** 18 themes in Settings › Appearance, plus follow-the-Mac or forced Light / Dark, an accent colour, text size (90–125%), a compact density, and custom colours you export, edit and apply as JSON.
@@ -278,7 +283,7 @@ Any web page can open a `topframe://` link, so links cannot arm the lid action o
 
 ## Themes
 
-Settings › Appearance has 18 themes: System, Graphite, High Contrast, Midnight, Nord, Dracula, Solarized Light, Solarized Dark, Catppuccin Latte, Catppuccin Mocha, Tokyo Night, Gruvbox, Rosé Pine, Monokai, Ocean, Forest, Sunset and Paper. Each one recolours the dashboard and settings (cards, rings, graphs and chips). The command palette has a `Theme: …` command for each one.
+Settings › Appearance has 22 themes: System, Graphite, High Contrast, Midnight, Nord, Dracula, Solarized Light, Solarized Dark, Catppuccin Latte, Catppuccin Mocha, Tokyo Night, Gruvbox, Rosé Pine, Monokai, Ocean, Forest, Sunset, Paper, Candy Cane, Snowfall, Evergreen and Midnight Gold. Each one recolours the dashboard and settings (cards, rings, graphs and chips). The command palette has a `Theme: …` command for each one.
 
 - **Appearance**: follow the Mac, or force Light or Dark for Top Frame's windows.
 - **Accent colour**: the theme's default, nine swatches, or any colour.
@@ -378,12 +383,11 @@ The optional root helper is installed only when you explicitly enable Lid Action
 
 | Release | Theme | What lands |
 | --- | --- | --- |
-| **0.17** | Modes | Gaming, Work, Meeting and Battery profiles that restore everything on exit, plus power-bank polish. |
-| **0.18** | Memory | A local system DVR: 24-hour history, sparklines, battery trend and one-click incident reports. |
-| **0.19** | Automate | Shortcuts, `topframe://`, `topframe status --json` and a read-only MCP server for AI agents. |
+| **0.17** | Christmas | Candy Cane, Snowfall, Evergreen and Midnight Gold themes, plus a small batch of fixes. |
+| **Big ideas** | Next | Modes, a local system DVR, Shortcuts/URL automation and a read-only MCP server. No dates; shipped when they are good. |
 | **1.0** | Platform | Menu bar folders, an xbar/SwiftBar-compatible plugin runtime and an agent bridge. |
 
-The big one is **1.0**: folders for the menu bar, plugins that already exist, and a local MCP bridge so agents can ask your Mac how it is doing. Principles, scope and the parking lot: **[ROADMAP.md](ROADMAP.md)**.
+The big one is **1.0**: folders for the menu bar, plugins that already exist, and a local MCP bridge so agents can ask your Mac how it is doing. The ideas in between have no version numbers yet. Principles, scope and the parking lot: **[ROADMAP.md](ROADMAP.md)**.
 
 ## Development
 

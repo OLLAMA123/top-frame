@@ -2,6 +2,21 @@
 
 Every release, newest first. The same notes are on the [Releases](https://github.com/OLLAMA123/top-frame/releases) page.
 
+## 0.17.0
+
+- **Christmas themes.** Four new themes in Settings › Appearance:
+  - **Candy Cane** — light red and white, with pine-green and berry accents.
+  - **Snowfall** — light icy blue on a frost-white panel.
+  - **Evergreen** — dark pine with warm gold.
+  - **Midnight Gold** — near-black with gold, cream text and a red secondary.
+
+  That makes 22 themes, and every one has a `Theme: …` command in the palette.
+- **Fixes**
+  - The Welcome sheet no longer closes when saving its settings fails; it shows the error and stays open.
+  - A saved theme that no longer exists (or a mistyped id) falls back to System instead of leaving the gallery with nothing selected.
+  - The dashboard's Pause button reports a settings error instead of silently doing nothing.
+  - The UI no longer requests a missing favicon and logs a 404 on load.
+
 ## Unreleased
 
 - **Power bank diagnostics.** `scripts/pb-doctor.py` snapshots the Mac (version, battery, cycles, health, temperatures, Low Power Mode, memory) and compares two snapshots; `scripts/pb-watch.py` logs a session; `scripts/pb-test.sh` runs all three in one command. Read-only, so a real-Mac test can confirm the 0.15.1 heat guard.

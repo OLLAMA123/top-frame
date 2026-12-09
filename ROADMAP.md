@@ -4,7 +4,7 @@ Top Frame is deliberately small: one menu bar process, about 20 MB of memory whi
 view until the dashboard opens, and no account or telemetry. The roadmap keeps that shape.
 
 These are candidates, not commitments. Priorities can change when a release uncovers a better use
-of the time. Last updated: 2026-12-09 (after 0.16.0).
+of the time. Last updated: 2026-12-09 (0.17.0).
 
 ## Guiding rules
 
@@ -16,66 +16,38 @@ of the time. Last updated: 2026-12-09 (after 0.16.0).
 - Every new surface has to earn its memory. A feature that needs a browser engine at idle does not
   ship.
 
-## The next four releases
+## 0.17 — Christmas themes and fixes
 
-| Release | Theme | In one line |
-| --- | --- | --- |
-| **0.17** | Modes | One switch each for Gaming, Work, Meeting and Battery, with everything restored on exit. |
-| **0.18** | Memory | A small local system DVR: history, sparklines and "what happened at 14:32?". |
-| **0.19** | Automate | Shortcuts, URLs, a JSON status API and the first read-only MCP server. |
-| **1.0** | Platform | Menu bar folders, a plugin runtime and an agent bridge. Top Frame becomes the place your menu bar lives. |
+A small, seasonal release. No new machinery, just four themes and a handful of bug fixes.
 
-## Shipped in 0.16.0
+- **Candy Cane** — a light red-and-white theme with pine-green and berry accents.
+- **Snowfall** — a light icy-blue theme with a frost-white panel.
+- **Evergreen** — a dark pine theme with warm gold.
+- **Midnight Gold** — a near-black theme with gold, cream text and a red secondary.
 
-- ~~**Custom global hotkeys**~~ Done: every global shortcut can be changed or switched off in
-  Settings › Shortcuts.
-- ~~**Homebrew cask**~~ Done: `Casks/top-frame.rb`, with a real checksum, a quarantine-clearing
-  postflight step and release automation that keeps it current.
-- 18 themes, Pie and PingBar menu bar styles, Pomodoro, per-shortcut editing, new alerts, and the
-  power bank heat guard.
+The fixes are deliberately small and safe: the Welcome sheet no longer closes when its save fails,
+a saved theme that no longer exists falls back to System, the dashboard's Pause button reports an
+error instead of doing nothing, and the UI stops logging a missing-favicon 404.
 
-## 0.17 — Modes
+## Big ideas
 
-The full design is in [`docs/MODES.md`](docs/MODES.md). The cut for this release:
+These are the ideas worth doing next. They are not assigned to a version yet; one of them may grow
+into a release, several may ship together, and some may wait. Order is a guess, not a promise.
 
-- **Four modes** — Gaming, Work, Meeting, Battery saver — as overlays that restore every changed
-  setting on exit. One active mode at a time; power bank and an armed lid action always win.
-- **One trigger each** — app running, weekly schedule, call or audio, on battery — with a
-  notification and an undo, never a silent switch.
-- **Power bank polish** — stop when the lid opens (with a desk-charging checkbox), a time-left
-  estimate, a Low Power Mode self-check, and a thermal-pressure fallback when the SMC temperature
-  is unavailable.
-- **Trust work** — native notifications with actions, a one-click diagnostic report, and
-  export/import of settings as JSON.
-
-## 0.18 — Memory
-
-"Memory" as in the app's memory of what your Mac did, not RAM.
-
-- **System DVR.** Sample CPU, GPU, memory, disk, network, battery and temperatures into a rolling
-  24-hour record (7 days optional). SQLite, capped at roughly 50 MB and pruned in the background.
-  It reuses the sampler tick, so there is no new daemon and no idle process.
-- **Sparklines everywhere.** 60-second and 24-hour lines on the dashboard cards, plus a tiny trend
-  in the menu bar for CPU, memory and temperature.
-- **Battery health trend.** Cycles, health and the charge-limit state over months; mark the days
-  the limit was active so the chart explains itself.
-- **Incident report.** "It was slow at 14:32" becomes one click: a Markdown timeline of CPU,
-  memory pressure, thermal state, top processes and network at that moment. Export only.
-- **CSV and JSON export** of any range for debugging.
-
-## 0.19 — Automate
-
-- **Shortcuts and App Intents** for modes, power bank, keep awake, hide and charge limit.
-- **`topframe://` URLs** for the safe actions. No URL can arm the lid action or change the charge
-  limit without a confirmation.
-- **CLI parity and `topframe status --json`** so scripts, bars and editors can consume the same
-  state the app shows.
-- **MCP server, read-only beta.** A local stdio server that lets Claude Code, Codex, Cursor or any
-  MCP client ask honest questions: "Is the Mac thermal throttling?", "What used the battery
-  between 13:00 and 14:00?", "Which agent is keeping it awake?" No network listener by default,
-  no file access, tokens scoped to the tools they need.
+- **Modes.** One switch each for Gaming, Work, Meeting and Battery saver: a named bundle of settings
+  applied at runtime and restored on exit. Optional triggers from an app, the power source, a call
+  or a weekly schedule. Full design: [`docs/MODES.md`](docs/MODES.md).
+- **A local system DVR.** Sample CPU, GPU, memory, disk, network, battery and temperatures into a
+  rolling 24-hour record, draw sparklines on the cards, and answer "what happened at 14:32?" with a
+  one-click Markdown incident report. SQLite, capped at roughly 50 MB, pruned in the background.
+- **Automation.** Shortcuts and App Intents, `topframe://` URLs for safe actions, a
+  `topframe status --json` output, and a read-only MCP server so Claude Code, Codex or Cursor can
+  ask the Mac how it is doing. No network listener by default.
+- **Battery health over time.** Cycles, health and the charge-limit state over months, with the days
+  the limit was active marked on the chart.
 - **Menu bar layout snapshots.** Save and restore which icons are visible for desk, travel and
   presentation, per display where macOS allows.
+- **Bluetooth device batteries.** AirPods and other Apple HID peripherals in the dashboard.
 
 ## 1.0 — The Menu Bar Platform
 
@@ -141,7 +113,6 @@ one menu bar process and one optional `pmset` helper.
 - **Accessibility pass** — VoiceOver labels for the dashboard and settings, visible keyboard focus,
   Reduce Motion, Increase Contrast, 200% text.
 - **Per-display hide and reveal** — choose which displays hide icons and which reveal on hover.
-- **Bluetooth device batteries** — AirPods and other Apple HID peripherals in the dashboard.
 - **Menu bar spacing refinement** — keep the experimental "Restart menu bar" button; make the
   spacing survive sleep and display changes if macOS allows.
 

@@ -133,15 +133,14 @@ Every release, newest first. The same notes are on the [Releases](https://github
   - Glass surfaces catch light on their top-left edge. Reduce Motion, Reduce Transparency and Increase Contrast turn the effects down.
 - **Fixes**
   - **Reveal brings third-party menu bar icons back** (#30). macOS 27 does not re-place an app's icon when a new hiding assertion allows it again; a reveal now releases the assertion and hides only the Always Hidden apps again a moment later.
-  - Battery health matches macOS's Maximum Capacity (#17): it uses the raw maximum capacity and is capped at 100%.
-  - After an update or rename, the login item is reloaded so launchd starts the new copy (#24).
+  - …and the rest of the bug fixes.
 - **Updates keep a rollback copy** (#23): the app being replaced is zipped to `~/Library/Application Support/io.github.ollama123.barwatch/rollback/` first (newest copy only).
 
 ## 0.13.1
 
 - **Fixes**
   - The Network card in the detailed Overview showed only the unit ("M/s"), never the number.
-  - Settings' sidebar icons sat in the corner of their coloured tiles, and the sidebar scrolled sideways by a few pixels.
+  - …and the rest of the bug fixes.
 - **Polish**
   - Tabs slide in from the side of the tab you came from.
   - Content fades out under the tab bar instead of being cut off by a hard edge.

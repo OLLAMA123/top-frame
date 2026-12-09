@@ -17,6 +17,39 @@ Every release, newest first. The same notes are on the [Releases](https://github
   - The dashboard's Pause button reports a settings error instead of silently doing nothing.
   - The UI no longer requests a missing favicon and logs a 404 on load.
 
+## 0.17.1
+
+- **A new theme: String Lights.** A deep midnight-green theme with a string of lights strung across
+  the top of the window. It is the 23rd theme, and the first with anything drawn besides colour.
+
+- **Christmas lights.** Settings › Appearance has a **Christmas lights** switch (there is also a
+  *Christmas lights* command in the ⌘K palette): a string of bulbs across the top of the window,
+  each one twinkling out of phase, on top of whatever theme you like. Picking the String Lights
+  theme turns it on for you. Reduce Motion holds the bulbs steady. Off until you ask for it.
+
+- **The Christmas themes, written out.** Each of the four from 0.17.0 (Candy Cane, Snowfall,
+  Evergreen, Midnight Gold) now has its full palette — every variable, not just a description — in
+  **[docs/THEMES.md](docs/THEMES.md)**, next to String Lights:
+  - **Candy Cane** — a light red-and-white theme. White panel over a blush background, a soft pink
+    bar, a peppermint-red accent, and a pine-green and berry secondaries.
+  - **Snowfall** — a light icy theme. A white panel over a cool blue background, a frost-blue bar
+    and a deep winter-blue accent.
+  - **Evergreen** — a dark pine theme. A near-black green background with a deeper panel, a warm
+    gold accent and cream text.
+  - **Midnight Gold** — a near-black theme with gold, cream text and a red secondary.
+  - **String Lights** — midnight green with the bulbs; a red accent on gold and cyan secondaries.
+
+- **Fixes**
+  - **Wi-Fi band said "2 GHz".** The band arrives as `2`, `5` or `6` and was printed as `2 GHz`; the
+    2.4 GHz band is now labelled **2.4 GHz** in the Wi-Fi tile, the Wi-Fi card and the speed test.
+  - **Exports were dated in UTC.** `topframe-usage-…csv` and `topframe-snapshot-…json` took their
+    date from `toISOString()`, so an export made in the evening in the Americas (or anywhere west of
+    Greenwich) was named with tomorrow's date. They now use the local date, as the rest of the app
+    does.
+  - **Changing units did nothing until you reopened the window.** Temperature and Network speed were
+    read once when the dashboard loaded, so switching them in Settings had no effect on an open
+    dashboard. They are re-read every tick now, like the view and theme preferences.
+
 ## Unreleased
 
 - **Power bank diagnostics.** `scripts/pb-doctor.py` snapshots the Mac (version, battery, cycles, health, temperatures, Low Power Mode, memory) and compares two snapshots; `scripts/pb-watch.py` logs a session; `scripts/pb-test.sh` runs all three in one command. Read-only, so a real-Mac test can confirm the 0.15.1 heat guard.

@@ -1,6 +1,6 @@
 [package]
 name = "topframe"
-version = "0.17.0"
+version = "0.17.1"
 description = "One tiny menu bar app: hide icons, watch your network, monitor your Mac."
 authors = ["Top Frame contributors"]
 license = "GPL-3.0-or-later"

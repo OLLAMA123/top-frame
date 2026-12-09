@@ -57,10 +57,42 @@
     {"id": "candy-cane", "name": "Candy Cane", "scheme": "light", "c": ["#fff1f2", "#ffe4e6", "#d81e3f", "#15803d", "#db2777", "#ea580c"]},
     {"id": "snowfall", "name": "Snowfall", "scheme": "light", "c": ["#f3f7fd", "#e6effc", "#2f6fed", "#15803d", "#7c3aed", "#0891b2"]},
     {"id": "evergreen", "name": "Evergreen", "scheme": "dark", "c": ["#07130d", "#122c1e", "#d4af37", "#34d399", "#f9a8d4", "#fb923c"]},
-    {"id": "midnight-gold", "name": "Midnight Gold", "scheme": "dark", "c": ["#08080f", "#1a1a28", "#e6b450", "#22c55e", "#fb7185", "#f59e0b"]}];
+    {"id": "midnight-gold", "name": "Midnight Gold", "scheme": "dark", "c": ["#08080f", "#1a1a28", "#e6b450", "#22c55e", "#fb7185", "#f59e0b"]},
+    {"id": "string-lights", "name": "String Lights", "scheme": "dark", "c": ["#07180f", "#0e2718", "#e5484d", "#34d399", "#fcd34d", "#67e8f9"]}];
   /** Colour variables a custom theme may set (export writes these, import accepts any --name). */
   const THEME_VARS = ["--bg", "--panel", "--bar", "--fg", "--fg2", "--fg3", "--accent", "--ok", "--warn", "--bad", "--blue", "--cyan", "--teal", "--mint", "--green", "--yellow", "--orange", "--red", "--pink", "--purple", "--indigo", "--gray"];
   const cleanVars = (o) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([k, v]) => /^--[a-z0-9-]{1,40}$/.test(k) && typeof v === "string" && v.length < 200 && !/[;{}<>]/.test(v)));
+  // ------------------------------------------------------------ Christmas lights (Settings › Appearance)
+  // The bulbs of the string that hangs across the top of the window. The wire is drawn by CSS
+  // (`.lights::before`, one stretched SVG); the bulbs are placed here, on the same curve, so they
+  // follow the window's width. Off unless the "Christmas lights" switch is on.
+  const BULBS = ["#ff453a", "#34c759", "#0a84ff", "#ff9f0a", "#ffd60a", "#ff375f"];
+  let lightsEl = null;
+  /** The wire is a quadratic from (0,10) to (1000,10); y(f) is its height at a fraction `f` across. */
+  const wireY = (f) => 10 + 80 * f * (1 - f);
+  function buildLights() {
+    const n = Math.max(10, Math.min(24, Math.round(innerWidth / 74)));
+    const box = el("div", "lights");
+    for (let i = 0; i < n; i++) {
+      const f = (i + 0.5) / n, b = el("i");
+      b.style.left = (f * 100).toFixed(2) + "%";
+      b.style.top = wireY(f).toFixed(2) + "px";
+      b.style.setProperty("--c", BULBS[(i * 5) % BULBS.length]);
+      // All bulbs share one 3.4s cycle, just started at a different point, so they twinkle apart.
+      b.style.setProperty("--d", (-(i * 0.73) % 3.4).toFixed(2) + "s");
+      box.append(b);
+    }
+    return box;
+  }
+  /** Shows or hides the lights. Cheap and idempotent, so every tick can call it. */
+  function syncLights(on) {
+    document.body.classList.toggle("lights-on", !!on);
+    if (lightsEl && !lightsEl.isConnected) lightsEl = null;
+    if (!on) { if (lightsEl) { lightsEl.remove(); lightsEl = null; } return; }
+    if (lightsEl) return;
+    lightsEl = buildLights();
+    document.body.append(lightsEl); // on body, not in .app: the dashboard and Settings both get them
+  }
   let themeKey = "";
   /** Applies the theme prefs; cheap when nothing changed, so every tick can call it (the settings window may change them). */
   function applyTheme() {
@@ -68,6 +100,7 @@
     // instead of leaving the gallery with no selection and the palette with no checkmark.
     let id = pref("theme", "system");
     if (!THEMES.some((t) => t.id === id)) { id = "system"; setPref("theme", id); }
+    syncLights(pref("lights", "") === "on");
     const mode = pref("appearance", "auto"), acc = pref("accent", ""), zoom = pref("textsize", "100"), dense = pref("density", "") === "compact", custom = pref("customtheme", "");
     const key = [id, mode, acc, zoom, dense, custom].join("|");
     if (key === themeKey) return;
@@ -91,7 +124,8 @@
   const accelText = (a) => (!a ? "Off" : a.split("+").map((p) => ({ Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Cmd: "⌘" })[p] || KEYSYM[p] || p.replace(/^(Key|Digit)/, "")).join(""));
   /** A KeyboardEvent.code Top Frame can bind (the tray checks the same list). */
   const bindable = (c) => /^(Key[A-Z]|Digit[0-9]|F([1-9]|1[0-9]|20))$/.test(c) || c in KEYSYM;
-  const isoDay = () => new Date().toISOString().slice(0, 10);
+  // Local date, not UTC: an export made at 19:00 in California is still the 9th, not the 10th.
+  const isoDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   async function exportUsage() {
     const h = await call("usage_history"); if (!ok(h)) return h;
     const rows = (Array.isArray(h) ? h : h.days || []).map(([d, a, b]) => `${d},${Math.round(a)},${Math.round(b)}`);
@@ -106,7 +140,10 @@
     ["restart_finder", "Restart Finder", "relaunch", "Restart Finder"], ["restart_dock", "Restart the Dock", "relaunch", "Restart Dock"], ["screen_saver", "Start the screen saver", "lock away", "Screen saver"],
     ["mic_mute", "Mute or unmute the microphone", "mic input silence", "Mute mic"], ["eject", "Eject all external disks", "unmount usb drive", "Eject disks"]];
   const THERMAL = ["Nominal", "Fair", "Serious", "Critical"];
-  const bits = pref("units", "bytes") === "bits", fahrenheit = pref("temp", "c") === "f";
+  // Re-read every tick: the Settings window can change these while the dashboard is open, and they
+  // used to be read once at load, so switching units did nothing until the window was reopened.
+  let bits = pref("units", "bytes") === "bits", fahrenheit = pref("temp", "c") === "f";
+  const syncUnits = () => { bits = pref("units", "bytes") === "bits"; fahrenheit = pref("temp", "c") === "f"; };
   const tmp = (c, d = 0) => (fahrenheit ? (c * 9) / 5 + 32 : c).toFixed(d) + " °" + (fahrenheit ? "F" : "C");
   const rate = (b) => {
     let v = Math.max(0, b || 0) * (bits ? 8 : 1), i = 0; const base = bits ? 1000 : 1024;
@@ -118,6 +155,8 @@
   const gb = (b) => (b / 1073741824).toFixed(1) + " GB";
   const gbn = (b) => (b / 1073741824).toFixed(b >= 1.07e11 ? 0 : 1);
   const ms = (v) => (v == null || !isFinite(v) ? "—" : (v < 10 ? v.toFixed(1) : v.toFixed(0)) + " ms");
+  // The Wi-Fi band arrives as 2, 5 or 6. "2" is the 2.4 GHz band, never a 2 GHz one.
+  const bandText = (b) => (b === 2 ? "2.4 GHz" : b === 5 ? "5 GHz" : b === 6 ? "6 GHz" : "");
   const pct = (v) => Math.round(v || 0) + "%";
   const uptime = (s) => { const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
   const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -197,6 +236,7 @@
     keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.4"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7.5 14h9"/>',
     music: '<path d="M9 17.5V5.5l11-2v12"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="15.5" r="2.5"/>',
     wrench: '<path d="M15 4a5 5 0 0 0-4.6 6.9L3.5 17.8a1.8 1.8 0 0 0 2.6 2.6l6.9-6.9A5 5 0 0 0 20 9l-3 1.2L14.8 8 16 5z"/>',
+    gift: '<rect x="3" y="8.5" width="18" height="12.5" rx="2"/><path d="M2.5 8.5h19v3.6h-19zM12 8.5v12.5M12 8.5S10.7 3.5 8.2 3.5a2.3 2.3 0 0 0 0 5M12 8.5s1.3-5 3.8-5a2.3 2.3 0 0 1 0 5"/>',
   };
   const icon = (name) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICON[name] || ""}</svg>`;
   const badge = (name, a, b) => `<div class="ib" style="--a:var(${a});--b:var(${b})">${icon(name)}</div>`;
@@ -310,7 +350,7 @@
     ["down", "Download", (s) => [rate(s.net_down) + "/s", "Today " + size(s.today_down), ""]],
     ["up", "Upload", (s) => [rate(s.net_up) + "/s", "Today " + size(s.today_up), ""]],
     ["temp", "CPU temp", (s) => (s.cpu_temp == null ? null : [tmp(s.cpu_temp), "", lvl(s.cpu_temp, 85, 95)])],
-    ["wifi", "Wi-Fi", (s) => { const w = s.wifi; return w && w.on && w.rssi ? [w.rssi + " dBm", w.ssid || (w.band ? w.band + " GHz" : ""), w.rssi < -75 ? "warn" : ""] : null; }],
+    ["wifi", "Wi-Fi", (s) => { const w = s.wifi; return w && w.on && w.rssi ? [w.rssi + " dBm", w.ssid || bandText(w.band), w.rssi < -75 ? "warn" : ""] : null; }],
     ["power", "Power", (s) => (s.sensors && s.sensors.system_w != null ? [s.sensors.system_w.toFixed(0) + " W", "Whole Mac", ""] : null)],
     ["fan", "Fans", (s) => { const f = s.sensors && s.sensors.fans; if (!f || !f.length) return null; const r = Math.max(...f.map((x) => x.rpm)); return [r > 0 ? r.toFixed(0) + " rpm" : "Off", f.length > 1 ? f.length + " fans" : "", ""]; }],
     ["load", "Load", (s) => [s.load[0].toFixed(2), "1-minute average", ""]],
@@ -397,7 +437,8 @@
       ["archive", "--misc-a", "Export data usage (CSV)", "", async () => { const r = await exportUsage(); toast(ok(r) ? "Saved to Downloads" : errText(r)); }, "download history spreadsheet"],
       ["archive", "--misc-a", "Export a snapshot (JSON)", "", async () => { const r = await exportSnapshot(); toast(ok(r) ? "Saved to Downloads" : errText(r)); }, "download"],
       ["keyboard", "--misc-a", "Keyboard shortcuts", "?", () => cheats(), "help keys hotkeys cheat sheet"],
-      ...THEMES.map((t) => ["palette", "--gpu-b", "Theme: " + t.name, pref("theme", "system") === t.id ? "✓" : "", () => { setPref("theme", t.id); applyTheme(); toast("Theme: " + t.name); }, "appearance colour color look"]),
+      ...(THEMES.map((t) => ["palette", "--gpu-b", "Theme: " + t.name, pref("theme", "system") === t.id ? "✓" : "", () => { setPref("theme", t.id); if (t.id === "string-lights") setPref("lights", "on"); applyTheme(); toast("Theme: " + t.name); }, "appearance colour color look"])),
+        ["gift", "--temp-a", pref("lights", "") === "on" ? "Christmas lights: on" : "Christmas lights: off", "", () => { const on = pref("lights", "") !== "on"; setPref("lights", on ? "on" : ""); applyTheme(); toast(on ? "Christmas lights on" : "Christmas lights off"); }, "twinkle festive holiday xmas string lights"],
       sec("appearance", "Appearance", "palette", "--gpu-b"), sec("keys", "Shortcuts", "keyboard", "--misc-a"),
       sec("general", "General", "sliders", "--misc-a"), sec("dashboard", "Dashboard", "gauge", "--net-a"), sec("menubar", "Menu bar", "menubar", "--cpu-a"),
       sec("awake", "Keep awake", "power", "--temp-b"), sec("hide", "Hide icons", "eyeoff", "--gpu-b"), sec("alerts", "Alerts", "bell", "--temp-a"),
@@ -783,7 +824,7 @@
     swap(r.q, qk, () => (q ? [chip(q[0], q[1])] : []));
     swap(r.name, !w.on ? "off" : !conn ? "idle" : w.ssid ? "n:" + w.ssid : "a:" + w.name_access, () => (
       !w.on ? ["Wi-Fi is off"] : !conn ? ["Not connected"] : w.ssid ? [w.ssid] : w.name_access === "allowed" ? ["Connected"] : [el("span", "mut", "Name hidden "), nameBtn(w.name_access)]));
-    set(r.meta, conn ? `${w.rssi} dBm · ${w.band ? w.band + " GHz · " : ""}channel ${w.channel}` : w.on ? "Pick a network in Control Center" : "Switch it on to connect");
+    set(r.meta, conn ? `${w.rssi} dBm · ${w.band ? bandText(w.band) + " · " : ""}channel ${w.channel}` : w.on ? "Pick a network in Control Center" : "Switch it on to connect");
     swap(r.kv, conn ? [w.tx_rate, w.rssi, w.noise].join() : "", () => (conn ? [kvEl([["Link speed", w.tx_rate.toFixed(0) + " Mbit/s"], ["Signal-to-noise", `${w.rssi - w.noise} dB`], ["Noise", w.noise + " dBm"]])] : []));
   }
 
@@ -1002,7 +1043,7 @@
       sRes.replaceChildren(...(g ? [chip("Bufferbloat " + g, /^[CDF]/.test(g) ? "bad" : g === "B" ? "warn" : "")] : []), kvEl([
         ["Download", `${r.down_mbps.toFixed(0)} Mbit/s`], ["Upload", `${r.up_mbps.toFixed(0)} Mbit/s`],
         ["Latency idle", lat(r.rtt_ms)], ["While downloading", lat(r.down_lat_ms)], ["While uploading", lat(r.up_lat_ms)],
-        r.wifi_link ? ["Wi-Fi link", `${r.wifi_link.toFixed(0)} Mbit/s · ${r.wifi_rssi} dBm · ${r.wifi_band} GHz`] : null,
+        r.wifi_link ? ["Wi-Fi link", `${r.wifi_link.toFixed(0)} Mbit/s · ${r.wifi_rssi} dBm · ${bandText(r.wifi_band)}`] : null,
         ["Connection", `${r.kind || "unknown"}${r.iface ? " (" + r.iface + ")" : ""} · ${(r.data_mb || 0).toFixed(0)} MB used`]]));
     };
     sRow.append(btn("Run speed test", async (b) => {
@@ -1782,7 +1823,8 @@
         row("Appearance", "For System, Graphite and High Contrast; the other themes are light or dark by design", look([["auto", "Follow the Mac"], ["light", "Light"], ["dark", "Dark"]], "appearance", "auto")),
         (() => { const w = el("div", "set col"); w.append(el("div", "t", "Accent colour"), sw); return w; })(),
         row("Text size", null, look([["90", "Smaller"], ["100", "Default"], ["110", "Larger"], ["125", "Largest"]], "textsize", "100")),
-        row("Density", "Compact fits more cards on screen", look([["", "Comfortable"], ["compact", "Compact"]], "density", ""))),
+        row("Density", "Compact fits more cards on screen", look([["", "Comfortable"], ["compact", "Compact"]], "density", "")),
+        row("Christmas lights", "A string of twinkling bulbs across the top of the window. The String Lights theme is built for it", (() => { const i = checkbox("sw", pref("lights", "") === "on"); i.addEventListener("change", () => { setPref("lights", i.checked ? "on" : ""); applyTheme(); flash(i.checked ? "Lights on" : "Lights off"); }); return i; })())),
       adv(group("Custom theme", note("Any of the theme's colour variables, as JSON. They apply on top of the theme you picked."), cw)),
     ];
   }
@@ -1918,6 +1960,7 @@
   }
   async function tickOnce() {
     applyTheme();
+    syncUnits();
     clocksCache ??= call("settings_get"); // in parallel with the first dash
     const d = await call("dash");
     if (!ok(d)) { if (!lastDash) { set($("#sub"), "Can't reach the menu bar app"); shown(); } return; }

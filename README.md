@@ -36,6 +36,15 @@
 
 **Top Frame is a free alternative to Bartender, Ice, iStat Menus, Stats, Amphetamine and AlDente in one tiny native app.** It hides menu bar icons on macOS 27 and later, shows CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures in the menu bar, pings your hosts, measures DNS and packet loss, keeps your Mac awake, caps battery charge and can power off when you close the lid. No account, no telemetry, no subscription.
 
+### New in 0.16
+
+- **Themes:** 18 themes in Settings › Appearance, plus follow-the-Mac or forced Light / Dark, an accent colour, text size (90–125%), a compact density, and custom colours you export, edit and apply as JSON.
+- **Menu bar:** a Pie style, a PingBar-style status dot for Ping, and Date, Today, Load average and Privacy (● CAM / MIC) modules. Nine chevron styles.
+- **Pomodoro:** work and break rounds with notifications, `topframe pomodoro 25 5 4`.
+- **Shortcuts you can change:** every global shortcut can be re-recorded or switched off in Settings › Shortcuts. Middle click can reveal Always hidden icons too.
+- **Keep awake on calls, audio and a weekly schedule**, and new alerts for quiet hours, data caps, swap, VPN, Wi-Fi changes, thermal throttling and break reminders.
+- **Homebrew:** `brew install --cask` (see [Install](#install)).
+
 ### New in 0.14
 
 - **Activity Rings:** CPU, memory, disk and battery as Apple Watch-style rings, with a one-word verdict ("All good", "CPU high").
@@ -98,6 +107,15 @@ It downloads the latest release, checks its SHA-256, puts Top Frame in Applicati
 
 Or download the latest `.dmg` from [Releases](https://github.com/OLLAMA123/top-frame/releases), drag **Top Frame** to Applications and open it. Builds are not notarized yet: on first launch macOS asks you to confirm: open **System Settings › Privacy & Security** and click **Open Anyway**, or run `xattr -dr com.apple.quarantine "/Applications/Top Frame.app"` once.
 
+Or with Homebrew, using the cask in this repository (add the tap once, with its URL, then install):
+
+```bash
+brew tap OLLAMA123/top-frame https://github.com/OLLAMA123/top-frame
+brew install --cask OLLAMA123/top-frame/top-frame
+```
+
+The app is not notarized, so the first launch still needs the **Open Anyway** step above.
+
 macOS 26 and later also ask you to allow every app's menu bar items under **System Settings › Menu Bar**. If nothing appears, that is the reason (Settings › Top Frame has a shortcut button).
 
 **Trouble on another Mac?** "Top Frame is damaged" or "cannot be opened" means the download quarantine: use the install command above, or run `xattr -dr com.apple.quarantine "/Applications/Top Frame.app"`. No icons: allow Top Frame under System Settings › Menu Bar, and make room (a full menu bar hides the newest icons). Hiding other apps' icons needs macOS 27; everything else runs on macOS 12 or later, Apple silicon or Intel.
@@ -130,7 +148,8 @@ npm install && npm run tauri build      # needs Rust (rustup) and Xcode command 
 - **Network**: download / upload speed with history, usage today and since launch, interface and addresses, optional public IP, **Wi-Fi** on/off switch, signal quality, noise, link speed, channel and band (the network name needs a one-time Location Services permission: click **Show name**), top network processes.
 - **Battery**: level, state, time left, power draw, charger wattage, maximum capacity, cycles, temperature, top energy users. **Cycle care** adds the exact cycle count against the pack's rated life, an estimate of the cycles avoided by running from the adapter (from the controller's accumulated system energy), the measured AC energy behind it, and a 30-day projection assuming 8 hours a day on the adapter. The totals persist in `battery_cycles.json`; only observed time on AC counts.
 - **Sensors**: grouped temperatures (CPU cores, SSD, battery, power management) with a "show all" list. **Bluetooth** peripheral batteries. **Clocks** for any time zones.
-- **Menu bar widgets** per module: history bars, history line, bar, ring or number only, and a global **Numbers only** switch (also in the right-click menu) for just the percentages. Choose modules, order and labels. One item per module or a single combined item.
+- **Menu bar widgets** per module: history bars, history line, bar, ring, pie or number only, and a global **Numbers only** switch (also in the right-click menu) for just the percentages. Choose modules, order and labels. One item per module or a single combined item.
+- **Date** (weekday and date, week number in the tooltip), **Today** (data moved today), **Load average** and a **Privacy indicator** that shows ● CAM or ● MIC only while the camera or microphone is in use. Separator opacity and a 12-hour clock.
 - **Dashboard**: **Simple** view (large or compact number tiles that turn orange or red when high, no graphs; click one for its details, or copy them all as text) or **Detailed** cards; pick the tiles and cards in Settings › Dashboard.
 
 ### Ping (network monitor)
@@ -140,6 +159,8 @@ npm install && npm run tauri build      # needs Rust (rustup) and Xcode command 
 - Latency of your DNS resolvers plus 1.1.1.1 / 8.8.8.8 / 9.9.9.9. **One-click DNS** presets (Cloudflare, Google, Quad9, 114DNS, **dnscrypt-proxy**), custom servers, flush cache.
 - **Captive portal** detection with an "Open login" button and optional DNS auto-revert.
 - **Outage log** that survives restarts, a warning marker in the menu bar above your latency threshold.
+- **Status dot** (PingBar-style): the centre colour is latency against your warn threshold and the ring is packet loss, with amber and red loss thresholds. The ring stays grey until enough probes are in; the centre is purple behind a captive portal and grey when offline.
+- The right-click menu can show a **Ping graph** (sparkline with avg, min and max) and a **Loss** row; choose which items it shows.
 
 ### Hide (menu bar manager)
 
@@ -147,17 +168,20 @@ macOS 27 only. **Experimental**: see [limits](#limits-and-honest-notes).
 
 - Three sections like Dimble: **Visible** (never hidden), **Hidden** (back on a reveal) and **Always hidden** (only on "reveal all"), assigned per app, plus the system items that stay visible.
 - Reveal with the **chevron** (click: reveal or hide, double-click: everything), **⌥⌘,** and **⌃⌥⌘,**, **hover** in the right part of the menu bar, or the menu. Hide again after a delay or when you click elsewhere.
-- Chevron styles: chevrons, arrow, dots, eye. Experimental tighter icon spacing.
+- Middle click can reveal everything, Always hidden included. Icons hide again after 1 s or 2 s.
+- Nine chevron styles, including grid, panel and two dots. Experimental tighter icon spacing.
 
 ### More than the originals
 
-Alerts (CPU, memory pressure, disk space, battery, temperature, latency, loss, outage, captive portal) · **keep awake** · **timer** with menu bar countdown · **speed test** (Apple `networkQuality`) · **traceroute** · Wi-Fi on / off · per-process network and energy · diagnostics report · settings export, import and reset · update check · Dock icon option · launch at login · a **command line and `topframe://` URLs** for Shortcuts, Raycast or BetterTouchTool:
+Alerts (CPU, memory pressure, swap, disk space, battery and charge level, temperature, thermal throttling, latency, loss, outage, captive portal, daily data cap, Wi-Fi or VPN change, break reminders; quiet hours) · **keep awake** · **timer** with menu bar countdown · **speed test** (Apple `networkQuality`) · **traceroute** · Wi-Fi on / off · per-process network and energy · diagnostics report · settings export, import and reset · update check · Dock icon option · launch at login · a **command line and `topframe://` URLs** for Shortcuts, Raycast or BetterTouchTool:
 
 ```bash
 topframe toggle | hide | reveal | reveal-all | open | settings
 topframe awake on | off          topframe timer 25 | stop
 topframe charge 80 | off | full  (battery charge limit)
 topframe pause | resume | status | stats | quit
+topframe pomodoro [work [break [rounds]]] | off   (e.g. topframe pomodoro 25 5 4)
+topframe search <text>           topframe separator add | remove
 open "topframe://toggle"         open "topframe://timer?minutes=25"
 ```
 
@@ -167,7 +191,7 @@ Any web page can open a `topframe://` link, so links cannot arm the lid action o
 
 - Sessions of any length up to 24 h, until a clock time (type `18:30`) or open-ended, from the dashboard, the menu (**Keep awake for…**), `topframe awake 30` or `topframe://awake?minutes=30`.
 - Option to let the display sleep while the Mac stays awake; notifications when a session starts or ends; start a session at launch.
-- **Triggers**: stay awake while on the power adapter, while the battery is above a level, while the CPU is busy, while chosen apps run, on chosen Wi-Fi networks, while an external display is connected, or while a download or upload runs (held a minute after it slows). Stopping by hand pauses the trigger until its condition clears. The dashboard says which trigger keeps the Mac awake.
+- **Triggers**: stay awake while on the power adapter, while the battery is above a level, while the CPU is busy, while chosen apps run, on chosen Wi-Fi networks, while an external display is connected, while a download or upload runs (held a minute after it slows), during a call (camera or microphone in use), while audio plays, or on a weekly schedule (days and hours; overnight windows work). Stopping by hand pauses the trigger until its condition clears. The dashboard says which trigger keeps the Mac awake.
 - **AI agents**: stays awake while Claude Code, OpenCode, Kilo Code, Codex, Gemini CLI, Aider (or any command you list) is working, and lets the Mac sleep once it is done. "Working" is output in its terminal (they all animate a spinner while busy) or 2% CPU or more from the agent and everything it started (builds, tests); "done" is quiet for 1-30 minutes. Then a notification ("Claude Code finished"), and optionally the display or the whole Mac goes to sleep. Agents can keep working with the lid closed (power helper). The screen may sleep while an agent works. One process scan every 5 s, in-process (no `pgrep`), about 2 ms.
 - **End on low battery**, countdown, and session count / time since launch.
 
@@ -203,7 +227,26 @@ Any web page can open a `topframe://` link, so links cannot arm the lid action o
 - **Sleep display** and **Sleep Mac** buttons.
 - Temperature in °C or °F, network speeds in bytes or bits.
 - **Speed test** measures download and upload one after the other, shows latency while each runs, grades bufferbloat (A+ to F), and explains what limits you: the Wi-Fi link (compared with its link speed, signal and band), the internet line, or latency under load. History of recent results, and click-to-copy for IP addresses.
-- **Data usage per app**: today, 7 or 30 days, from `nettop`'s per-connection counters every 5 s while traffic flows and once a minute when idle (about 20 ms of CPU each; the system's own per-socket statistics need an Apple-private entitlement). Helpers count for their app (Chrome's helpers as Chrome, WebKit's networking process as Safari). Local (loopback) traffic is ignored; connections that open and close between two readings show as "Other".
+- **Data usage per app**: today, 7 or 30 days, from `nettop`'s per-connection counters every 5 s while traffic flows and once a minute when idle (about 20 ms of CPU each; the system's own per-socket statistics need an Apple-private entitlement). Helpers count for their app (Chrome's helpers as Chrome, WebKit's networking process as Safari). Local (loopback) traffic is ignored; connections that open and close between two readings show as "Other". Export it as CSV, or a full snapshot as JSON, to Downloads.
+
+### Tools
+
+- **Pomodoro**: work and break rounds with notifications, from the dashboard, the command palette or `topframe pomodoro`. The timer sound can be switched off.
+- **Mac toolbox**: toggle Dark Mode, desktop icons and hidden files in Finder; restart Finder or the Dock; start the screen saver; mute the microphone; eject all external disks; Time Machine status.
+- **Now Playing**: track and artist from Music or Spotify, with play/pause, next and previous. It never launches either app.
+- **Network tools**: port check (TCP connect time), DNS lookup (addresses and time) and a Wake-on-LAN magic packet. The Network tab shows the router (default gateway) and an active VPN.
+- **Sensors** shows the macOS thermal state and Low Power Mode. **Processes** can filter by name.
+- **Command palette** (⌘K) has aliases (`bt`, `wifi`, `dns`, `vpn`…), lists the most-used commands first, and press **?** in the dashboard for the keyboard shortcut cheat sheet.
+- An optional **beta update channel** installs pre-releases.
+
+## Themes
+
+Settings › Appearance has 18 themes: System, Graphite, High Contrast, Midnight, Nord, Dracula, Solarized Light, Solarized Dark, Catppuccin Latte, Catppuccin Mocha, Tokyo Night, Gruvbox, Rosé Pine, Monokai, Ocean, Forest, Sunset and Paper. Each one recolours the dashboard and settings (cards, rings, graphs and chips). The command palette has a `Theme: …` command for each one.
+
+- **Appearance**: follow the Mac, or force Light or Dark for Top Frame's windows.
+- **Accent colour**: the theme's default, nine swatches, or any colour.
+- **Text size** (90–125%) and a **compact** density.
+- **Custom themes**: export the current colours as JSON, edit them, and apply them in the same pane, on top of any theme.
 
 ## Feature parity
 
@@ -227,9 +270,9 @@ Legend: ✅ done, 🟡 partly, ❌ not implemented.
 | Keep Live Activities | ❌ |
 | Shortcuts actions, `dimble://` links | ✅ CLI and `topframe://` links incl. `layout` get / set and `move` (use them from Shortcuts with "Open URLs" or "Run Shell Script") |
 | Per-display behavior | ❌ |
-| Built-in replacements (media, AirDrop, camera pill, focus...) | 🟡 AirDrop, Lock screen, Shortcut buttons, keep-awake and timer; no media, Focus or camera pill (private or polling APIs) |
+| Built-in replacements (media, AirDrop, camera pill, focus...) | 🟡 AirDrop, Lock screen, Shortcut buttons, keep-awake and timer, Now Playing (Music, Spotify), a ● CAM / MIC privacy indicator (text, not a notch pill); no Focus (private API) |
 | Separators, app launchers | ✅ |
-| Menu bar icon styles | ✅ six chevron styles |
+| Menu bar icon styles | ✅ nine chevron styles |
 | Tighter icon spacing | 🟡 experimental, with a "Restart menu bar" button to apply it to the system's icons |
 | Update checks | ✅ daily check with a notification (can be switched off), plus a one-line installer |
 </details>
@@ -239,7 +282,7 @@ Legend: ✅ done, 🟡 partly, ❌ not implemented.
 
 | PingBar feature | Top Frame |
 | --- | --- |
-| Latency in the menu bar, loss ring | ✅ ring widget |
+| Latency in the menu bar, loss ring | ✅ ring widget and a status dot (centre: latency, ring: loss) |
 | Packet loss passive / active, window, thresholds | ✅ |
 | Sparkline with avg / min / max | ✅ plus jitter and grade |
 | Interface addresses, DNS resolvers | ✅ plus resolver latency |
@@ -266,7 +309,7 @@ Legend: ✅ done, 🟡 partly, ❌ not implemented.
 | Fan control | ❌ needs a root helper writing the SMC (unmaintained in Stats too) |
 | Bluetooth device batteries | 🟡 Apple HID peripherals |
 | Multiple time zone clock | ✅ |
-| Widgets: mini, line, bar, pie, text, speed, battery | ✅ bars, line, gauge, ring, text (monochrome) |
+| Widgets: mini, line, bar, pie, text, speed, battery | ✅ bars, line, gauge, ring, pie, text (monochrome) |
 | Notifications and thresholds | ✅ |
 | Update interval, Dock icon, launch at login | ✅ |
 | Remote dashboard, macOS desktop widgets | ❌ by design: no account, no server |

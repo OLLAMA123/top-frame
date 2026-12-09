@@ -164,6 +164,12 @@ pub struct Snapshot {
     pub bluetooth: Vec<iokit::Device>,
     /// Fans, power, voltage, current, clocks.
     pub sensors: Option<Sensors>,
+    /// `NSProcessInfo.thermalState`: 0 nominal .. 3 critical (2+ means macOS slows the Mac).
+    pub thermal: u8,
+    /// macOS Low Power Mode is on.
+    pub low_power: bool,
+    /// A VPN tunnel with an IPv4 address: (interface, address).
+    pub vpn: Option<(String, String)>,
 }
 
 /// What the caller needs this tick. Anything not asked for is not read.
@@ -183,6 +189,8 @@ pub struct Want {
     /// Disk space for the Disk module or the free-space alert. Reading it asks macOS's
     /// purgeable-space service (CacheDelete), so it is skipped when nothing shows it.
     pub disk: bool,
+    /// Network interfaces (and so the VPN state) for the VPN alert.
+    pub ifaces: bool,
 }
 
 pub struct Sampler {
@@ -271,7 +279,7 @@ fn is_link_local(a: &std::net::IpAddr) -> bool {
 
 /// Interfaces with an address worth showing, read with `getifaddrs`.
 #[cfg(target_os = "macos")]
-fn ifaces() -> Vec<Iface> {
+pub fn ifaces() -> Vec<Iface> {
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
     let mut out: Vec<Iface> = vec![];
     let mut head = std::ptr::null_mut();
@@ -312,7 +320,7 @@ fn ifaces() -> Vec<Iface> {
     out
 }
 #[cfg(not(target_os = "macos"))]
-fn ifaces() -> Vec<Iface> {
+pub fn ifaces() -> Vec<Iface> {
     vec![]
 }
 
@@ -593,15 +601,26 @@ impl Sampler {
         } else {
             self.wifi = None;
         }
+        // One `getloadavg` and two property reads: cheap enough for every tick (load module, alerts).
+        if let Ok(l) = System::load_average() {
+            s.load = [l.one, l.five, l.fifteen];
+        }
+        #[cfg(target_os = "macos")]
+        {
+            (s.thermal, s.low_power) = crate::system::thermal();
+        }
+        if want.detail || want.ifaces {
+            s.ifaces = ifaces();
+            #[cfg(target_os = "macos")]
+            {
+                s.vpn = crate::system::vpn(&s.ifaces);
+            }
+        }
         if want.detail {
             s.uptime = System::uptime().unwrap_or(0);
-            if let Ok(l) = System::load_average() {
-                s.load = [l.one, l.five, l.fifteen];
-            }
             s.cores =
                 if self.load.cores.is_empty() { self.sys.cpus().iter().map(|c| c.usage()).collect() } else { self.load.cores.clone() };
             s.disks = self.vols.clone();
-            s.ifaces = ifaces();
             if self.n % 5 == 1 {
                 self.bt = iokit::bluetooth();
             }

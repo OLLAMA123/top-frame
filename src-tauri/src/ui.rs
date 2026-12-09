@@ -188,6 +188,18 @@ fn close_window(w: tauri::WebviewWindow) {
     dismiss(&w);
 }
 
+/// Settings › Appearance: draw this window light or dark whatever macOS uses ("" follows macOS).
+/// WebKit's `prefers-color-scheme` follows the window, so every style sheet switches with it.
+#[tauri::command]
+fn set_theme(w: tauri::WebviewWindow, mode: String) {
+    let theme = match mode.as_str() {
+        "light" => Some(tauri::Theme::Light),
+        "dark" => Some(tauri::Theme::Dark),
+        _ => None,
+    };
+    let _ = w.set_theme(theme);
+}
+
 /// Seconds a closed dashboard stays ready (`--keep`); 0 closes it for real.
 static KEEP_S: AtomicU64 = AtomicU64::new(0);
 /// Bumped on every show, so an older "free it now" timer can tell it was overtaken.
@@ -402,7 +414,7 @@ pub fn run_child(kind: &str, anchor: Option<[f64; 4]>, welcome: bool, focus: Opt
     tauri::async_runtime::set(rt.handle().clone());
     let popover = kind == "popover";
     let tauri_app = tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![rpc, close_window, popover_ready, set_pinned])
+        .invoke_handler(tauri::generate_handler![rpc, close_window, popover_ready, set_pinned, set_theme])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);

@@ -4,11 +4,26 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io, path::Path};
 
 /// Modules that can appear in the menu bar, in the order the settings list them.
-pub const MODULES: [&str; 14] =
-    ["cpu", "mem", "gpu", "disk", "net", "batt", "ping", "temp", "wifi", "clock", "timer", "awake", "power", "fan"];
-/// Widget styles a module can be drawn with. `auto` picks the module's default.
-pub const STYLES: [&str; 6] = ["auto", "bars", "line", "gauge", "ring", "text"];
-pub const CHEVRON_STYLES: [&str; 6] = ["chevron", "arrow", "dots", "eye", "line", "circle"];
+pub const MODULES: [&str; 18] = [
+    "cpu", "mem", "gpu", "disk", "net", "batt", "ping", "temp", "wifi", "clock", "timer", "awake", "power", "fan", "date", "today", "load",
+    "privacy",
+];
+/// Widget styles a module can be drawn with. `auto` picks the module's default. `pie` is a filled
+/// wedge (Stats' pie chart); `status` is PingBar's coloured dot and loss ring (ping only).
+pub const STYLES: [&str; 8] = ["auto", "bars", "line", "gauge", "ring", "pie", "text", "status"];
+pub const CHEVRON_STYLES: [&str; 9] = ["chevron", "arrow", "dots", "eye", "line", "circle", "grid", "panel", "twodots"];
+/// Global shortcuts that can be changed: (id, default accelerator, what it does).
+pub const HOTKEYS: [(&str, &str, &str); 7] = [
+    ("toggle", "Alt+Cmd+Comma", "Reveal or hide menu bar icons"),
+    ("reveal_all", "Ctrl+Alt+Cmd+Comma", "Reveal every icon"),
+    ("dashboard", "Alt+Cmd+Period", "Open the dashboard"),
+    ("find", "Alt+Cmd+KeyK", "Find a menu bar app"),
+    ("awake", "Alt+Cmd+KeyA", "Keep awake on or off"),
+    ("pause", "Alt+Cmd+KeyP", "Pause or resume monitoring"),
+    ("timer", "", "Start or stop a 25 minute focus timer"),
+];
+/// Tray menu entries that can be left out (Dimble's right-click menu card).
+pub const MENU_ITEMS: [&str; 10] = ["stats", "copy", "numbers", "hide", "awake", "powerbank", "lid", "timer", "pause", "sparkline"];
 /// Dashboard backdrop: opaque (small), classic blur or real Liquid Glass (macOS 26+); the two translucent ones need a transparent page, which costs GPU memory.
 pub const MATERIALS: [&str; 1] = ["solid"];
 /// What closing the lid does while the lid action is armed (Lidkill's modes). `nuke` halts
@@ -71,6 +86,16 @@ pub struct AwakeSettings {
     pub agent_end_action: String,
     /// Keep working with the lid closed while an agent works (uses the power helper).
     pub agent_lid: bool,
+    /// Trigger: during calls, while any app uses the camera or the microphone.
+    pub calls: bool,
+    /// Trigger: while sound plays through the default output.
+    pub audio: bool,
+    /// Trigger: on `schedule_days` between `schedule_from` and `schedule_to` (minutes after midnight).
+    pub schedule: bool,
+    /// Weekdays the schedule runs on, 0 = Monday.
+    pub schedule_days: Vec<u8>,
+    pub schedule_from: u32,
+    pub schedule_to: u32,
 }
 
 /// Agents recognised out of the box: the command each one runs as.
@@ -101,6 +126,12 @@ impl Default for AwakeSettings {
             agent_idle_min: 2,
             agent_end_action: "none".into(),
             agent_lid: false,
+            calls: false,
+            audio: false,
+            schedule: false,
+            schedule_days: vec![0, 1, 2, 3, 4],
+            schedule_from: 9 * 60,
+            schedule_to: 17 * 60,
         }
     }
 }
@@ -116,6 +147,11 @@ impl AwakeSettings {
         self.net_kbps = self.net_kbps.min(1_000_000);
         self.agent_idle_min = self.agent_idle_min.clamp(1, 30);
         one_of(&mut self.agent_end_action, &END_ACTIONS, "none");
+        self.schedule_days.retain(|d| *d < 7);
+        self.schedule_days.sort_unstable();
+        self.schedule_days.dedup();
+        self.schedule_from = self.schedule_from.min(1439);
+        self.schedule_to = self.schedule_to.min(1440);
         for list in [&mut self.apps, &mut self.wifi, &mut self.agent_names] {
             list.iter_mut().for_each(|s| clip(s, 60));
             list.retain(|s| !s.is_empty());
@@ -249,6 +285,8 @@ pub struct HideSettings {
     pub click_away: bool,
     /// Middle click anywhere in the menu bar reveals or hides.
     pub middle_click: bool,
+    /// The middle click also brings the Always Hidden section (Dimble lets it show either).
+    pub middle_click_all: bool,
     /// A click on empty menu bar space reveals or hides.
     pub empty_click: bool,
     /// Show a chevron status item that reveals and hides.
@@ -268,6 +306,7 @@ impl Default for HideSettings {
             hover_delay_ms: 300,
             click_away: true,
             middle_click: true,
+            middle_click_all: false,
             empty_click: false,
             chevron: true,
             chevron_style: "chevron".into(),
@@ -294,6 +333,23 @@ pub struct AlertSettings {
     pub cooldown_min: u32,
     /// Remind to restart after this many days of uptime; 0 is off.
     pub restart_days: u32,
+    /// No notifications from this hour to `quiet_to` (local time); equal hours = never quiet.
+    pub quiet_from: u32,
+    pub quiet_to: u32,
+    /// Data moved today (down + up) above this many GB; 0 is off.
+    pub data_gb: u32,
+    /// Swap in use above this many GB; 0 is off.
+    pub swap_gb: u32,
+    /// Battery charged to this level on the adapter; 0 is off (`battery_full` covers 100%).
+    pub battery_charged: u32,
+    /// The Wi-Fi network changed.
+    pub wifi_change: bool,
+    /// A VPN connected or disconnected.
+    pub vpn: bool,
+    /// macOS slows the Mac down because it is hot (thermal state serious or critical).
+    pub thermal: bool,
+    /// A break reminder after this many minutes at the Mac; 0 is off.
+    pub break_min: u32,
 }
 
 impl Default for AlertSettings {
@@ -313,6 +369,15 @@ impl Default for AlertSettings {
             captive: true,
             cooldown_min: 10,
             restart_days: 0,
+            quiet_from: 0,
+            quiet_to: 0,
+            data_gb: 0,
+            swap_gb: 0,
+            battery_charged: 0,
+            wifi_change: false,
+            vpn: false,
+            thermal: true,
+            break_min: 0,
         }
     }
 }
@@ -365,6 +430,22 @@ pub struct Settings {
     pub clocks: Vec<String>,
     pub alerts: AlertSettings,
     pub hide: HideSettings,
+    /// Global shortcuts by `HOTKEYS` id: an accelerator such as `Alt+Cmd+KeyA`, or "" for none.
+    /// Missing ids keep their default.
+    pub hotkeys: BTreeMap<String, String>,
+    /// `MENU_ITEMS` left out of the tray menu.
+    pub menu_hide: Vec<String>,
+    /// Updates include beta releases (GitHub pre-releases).
+    pub update_beta: bool,
+    /// Packet loss at or above this percent turns the PingBar ring amber, `loss_bad_pct` red.
+    pub loss_warn_pct: u32,
+    pub loss_bad_pct: u32,
+    /// Opacity of separators in the menu bar, 10-100 %.
+    pub sep_opacity: u32,
+    /// 12-hour clock (`2:41` instead of `14:41`) in the menu bar.
+    pub clock_12h: bool,
+    /// The timer plays a sound when it ends.
+    pub timer_sound: bool,
 }
 
 impl Default for Settings {
@@ -400,8 +481,46 @@ impl Default for Settings {
             clocks: vec![],
             alerts: AlertSettings::default(),
             hide: HideSettings::default(),
+            hotkeys: BTreeMap::new(),
+            menu_hide: vec![],
+            update_beta: false,
+            loss_warn_pct: 3,
+            loss_bad_pct: 10,
+            sep_opacity: 30,
+            clock_12h: false,
+            timer_sound: true,
         }
     }
+}
+
+/// `Alt+Cmd+KeyA`-style accelerator: modifiers then one key, all from the global shortcut
+/// plugin's vocabulary. "" (no shortcut) is valid too.
+pub fn valid_hotkey(s: &str) -> bool {
+    if s.is_empty() {
+        return true;
+    }
+    let parts: Vec<&str> = s.split('+').collect();
+    let (key, mods) = parts.split_last().unwrap_or((&"", &[]));
+    let key_ok = key.strip_prefix("Key").is_some_and(|k| k.len() == 1 && k.chars().all(|c| c.is_ascii_uppercase()))
+        || key.strip_prefix("Digit").is_some_and(|k| k.len() == 1 && k.chars().all(|c| c.is_ascii_digit()))
+        || key.strip_prefix('F').is_some_and(|k| k.parse::<u8>().is_ok_and(|n| (1..=20).contains(&n)))
+        || matches!(
+            *key,
+            "Comma"
+                | "Period"
+                | "Slash"
+                | "Semicolon"
+                | "Quote"
+                | "BracketLeft"
+                | "BracketRight"
+                | "Backslash"
+                | "Minus"
+                | "Equal"
+                | "Backquote"
+                | "Space"
+        );
+    let mut seen = std::collections::HashSet::new();
+    key_ok && !mods.is_empty() && mods.iter().all(|m| matches!(*m, "Alt" | "Cmd" | "Ctrl" | "Shift") && seen.insert(*m))
 }
 
 /// Accepts `host`, `host:port`, `scheme://host/path`, IPv4 and bare IPv6; returns the bare host.
@@ -531,6 +650,13 @@ impl Settings {
         dedupe(&mut self.clocks);
         self.clocks.truncate(6);
 
+        self.hotkeys.retain(|k, v| HOTKEYS.iter().any(|h| h.0 == k) && valid_hotkey(v));
+        self.menu_hide.retain(|m| MENU_ITEMS.contains(&m.as_str()));
+        dedupe(&mut self.menu_hide);
+        self.loss_warn_pct = self.loss_warn_pct.clamp(1, 100);
+        self.loss_bad_pct = self.loss_bad_pct.clamp(self.loss_warn_pct, 100);
+        self.sep_opacity = self.sep_opacity.clamp(10, 100);
+
         let a = &mut self.alerts;
         a.cpu_pct = a.cpu_pct.min(100);
         a.cpu_secs = a.cpu_secs.clamp(5, 3600);
@@ -541,6 +667,12 @@ impl Settings {
         a.loss_pct = a.loss_pct.min(100);
         a.cooldown_min = a.cooldown_min.clamp(1, 1440);
         a.restart_days = a.restart_days.min(365);
+        a.quiet_from = a.quiet_from.min(23);
+        a.quiet_to = a.quiet_to.min(23);
+        a.data_gb = a.data_gb.min(10_000);
+        a.swap_gb = a.swap_gb.min(512);
+        a.battery_charged = a.battery_charged.min(100);
+        a.break_min = if a.break_min == 0 { 0 } else { a.break_min.clamp(10, 240) };
 
         let h = &mut self.hide;
         h.auto_rehide_s = h.auto_rehide_s.min(3600);
@@ -703,6 +835,33 @@ mod tests {
         assert_eq!(s.alerts.cpu_pct, 100);
         assert_eq!(s.powerbank.min_battery, 90);
         assert_eq!(s.powerbank.max_temp_c, 110);
+    }
+
+    #[test]
+    fn new_settings_are_cleaned() {
+        assert!(valid_hotkey("") && valid_hotkey("Alt+Cmd+KeyA") && valid_hotkey("Ctrl+Shift+F5") && valid_hotkey("Cmd+Alt+Digit1"));
+        assert!(!valid_hotkey("KeyA") && !valid_hotkey("Alt+Alt+KeyA") && !valid_hotkey("Alt+Cmd+Keyaa") && !valid_hotkey("Hyper+KeyA"));
+        let mut s = Settings {
+            loss_warn_pct: 50,
+            loss_bad_pct: 5,
+            sep_opacity: 0,
+            menu_hide: vec!["timer".into(), "bogus".into()],
+            ..Default::default()
+        };
+        s.hotkeys.insert("awake".into(), "Alt+Cmd+KeyW".into());
+        s.hotkeys.insert("awake2".into(), "Alt+Cmd+KeyW".into());
+        s.hotkeys.insert("pause".into(), "nonsense".into());
+        s.awake.schedule_days = vec![9, 2, 2, 0];
+        s.awake.schedule_to = 5000;
+        s.alerts.break_min = 3;
+        s.alerts.quiet_from = 30;
+        s.sanitize();
+        assert_eq!((s.loss_warn_pct, s.loss_bad_pct, s.sep_opacity), (50, 50, 10));
+        assert_eq!(s.menu_hide, vec!["timer"]);
+        assert_eq!(s.hotkeys.len(), 1);
+        assert_eq!((s.awake.schedule_days.clone(), s.awake.schedule_to), (vec![0, 2], 1440));
+        assert_eq!((s.alerts.break_min, s.alerts.quiet_from), (10, 23));
+        assert!(valid_module("date") && valid_module("privacy") && STYLES.contains(&"status") && CHEVRON_STYLES.len() == 9);
     }
 
     #[test]

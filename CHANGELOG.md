@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.16.0
+
+- **Themes and appearance**
+  - **18 themes** in Settings › Appearance: System, Graphite, High Contrast, Midnight, Nord, Dracula, Solarized Light, Solarized Dark, Catppuccin Latte, Catppuccin Mocha, Tokyo Night, Gruvbox, Rosé Pine, Monokai, Ocean, Forest, Sunset and Paper. Each one recolours the dashboard and settings (cards, rings, graphs and chips).
+  - Appearance: follow the Mac, or force Light or Dark for Top Frame's windows.
+  - Accent colour: the theme's default, nine swatches, or any colour.
+  - Text size (90–125%) and a compact density.
+  - Custom themes: export the current colours as JSON, edit them, and apply them on top of any theme.
+  - Command palette: "Theme: …" commands.
+- **Menu bar**
+  - New styles: **Pie**, and a PingBar-style **Status dot** for Ping. The centre colour shows latency against your warn threshold, and the ring shows packet loss. The ring stays grey until enough probes are in; the centre turns purple behind a captive portal and grey when offline.
+  - New modules: **Date** (weekday and date, week number in the tooltip), **Today** (data moved today), **Load average**, and **Privacy indicator** (shows ● CAM or MIC only while the camera or microphone is in use, and takes no space otherwise).
+  - Separator opacity and a 12-hour clock.
+  - Three more chevron styles: grid, panel and two dots.
+  - The right-click menu lets you choose which items it shows. New rows: a **Ping graph** (sparkline with avg, min and max) and **Loss**.
+  - Packet-loss thresholds (amber and red) for the status dot.
+- **Hiding icons**
+  - Middle click can reveal everything, Always hidden included.
+  - Hide again after 1 s or 2 s.
+  - Every global shortcut can be changed or switched off in Settings › Shortcuts, with a recorder: reveal or hide, reveal all, dashboard, find a menu bar app, keep awake, pause and timer.
+- **Keep awake**
+  - New triggers: during calls (camera or microphone in use), while audio plays, and on a weekly schedule (days and hours; overnight windows work).
+- **Alerts**
+  - Quiet hours: no notifications between two hours.
+  - New alerts: daily data cap, swap usage above N GB, battery charged to N%, Wi-Fi network changed, VPN connected or disconnected, thermal throttling (macOS thermal state serious or worse), and a break reminder after N minutes at the Mac (5 minutes idle resets it).
+- **Tools**
+  - **Pomodoro**: work and break rounds with notifications, from the dashboard, the command palette or `topframe pomodoro 25 5 4`.
+  - The timer sound can be switched off.
+  - **Mac toolbox** card: toggle Dark Mode, desktop icons and hidden files in Finder; restart Finder or the Dock; start the screen saver; mute the microphone; eject all external disks; Time Machine status.
+  - **Now Playing** card: track and artist from Music or Spotify, with play/pause, next and previous. It never launches either app.
+  - **Network tools**: port check (TCP connect time), DNS lookup (addresses and time), and Wake-on-LAN magic packet.
+  - The Network tab shows the router (default gateway) and an active VPN.
+  - The Sensors card shows the macOS thermal state and Low Power Mode.
+  - The Processes tab can filter by name.
+  - **Command palette**: aliases (bt, wifi, dns, vpn…), most-used commands first, and more commands.
+  - **Keyboard shortcut cheat sheet**: press ? in the dashboard.
+  - **Export** data usage as CSV, and a full snapshot as JSON, saved to Downloads.
+  - **Beta update channel** (pre-releases).
+- **Command line and Homebrew**
+  - `topframe pomodoro [work [break [rounds]]] | off`
+  - `topframe search <text>` opens the menu bar app finder with the text filled in.
+  - `topframe separator add | remove`
+  - Homebrew cask in `Casks/top-frame.rb`; install steps are in the README.
+- **Not planned** (each needs something Top Frame will not do)
+  - Writing fan speeds (root SMC writes), cloud or remote dashboards, WidgetKit desktop widgets and Live Activities, App Intents (need a Swift app target), translations, Dimble's hidden-icon panel with live icon images, its animations and ⌘-drag rearranging (need Screen Recording or Accessibility), and Focus mode and fast user switching (private APIs).
+
 ## 0.15.1
 
 - **Power bank mode now watches the CPU temperature.** The temperature cutoff was skipped while the

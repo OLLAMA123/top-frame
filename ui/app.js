@@ -31,6 +31,73 @@
   // View preferences live in web storage, shared by the dashboard and the settings window.
   const pref = (k, d) => { try { return localStorage.getItem("bw-" + k) || d; } catch (_) { return d; } };
   const setPref = (k, v) => { try { localStorage.setItem("bw-" + k, v); } catch (_) { /* private mode */ } };
+
+  // ------------------------------------------------------------ themes (Settings › Appearance)
+  // id, name, scheme (auto: follows the Mac or the Appearance choice) and six preview colours. The colours
+  // themselves live in themes.css; the preview colours here are the panel, bar, accent and three modules.
+  const THEMES = [
+    {"id": "system", "name": "System", "scheme": "auto", "c": ["#f2f2f7", "#1c1c1e", "#0a84ff", "#34c759", "#af52de", "#ff9500"]}, 
+    {"id": "graphite", "name": "Graphite", "scheme": "auto", "c": ["#e5e5ea", "#2c2c2e", "#8e8e93", "#34c759", "#a1a1a6", "#636366"]}, 
+    {"id": "contrast", "name": "High Contrast", "scheme": "auto", "c": ["#ffffff", "#000000", "#0040dd", "#007d1b", "#d70015", "#000000"]}, 
+    {"id": "midnight", "name": "Midnight", "scheme": "dark", "c": ["#0f162b", "#18213d", "#5b8cff", "#4ade80", "#a78bfa", "#fb923c"]}, 
+    {"id": "nord", "name": "Nord", "scheme": "dark", "c": ["#323946", "#3b4252", "#88c0d0", "#a3be8c", "#b48ead", "#d08770"]}, 
+    {"id": "dracula", "name": "Dracula", "scheme": "dark", "c": ["#282a36", "#343746", "#bd93f9", "#50fa7b", "#bd93f9", "#ffb86c"]}, 
+    {"id": "solarized-light", "name": "Solarized Light", "scheme": "light", "c": ["#fdf6e3", "#fffbee", "#268bd2", "#859900", "#6c71c4", "#cb4b16"]}, 
+    {"id": "solarized-dark", "name": "Solarized Dark", "scheme": "dark", "c": ["#032f3b", "#073642", "#268bd2", "#859900", "#6c71c4", "#cb4b16"]}, 
+    {"id": "latte", "name": "Catppuccin Latte", "scheme": "light", "c": ["#eff1f5", "#ffffff", "#8839ef", "#40a02b", "#8839ef", "#fe640b"]}, 
+    {"id": "mocha", "name": "Catppuccin Mocha", "scheme": "dark", "c": ["#1e1e2e", "#313244", "#cba6f7", "#a6e3a1", "#cba6f7", "#fab387"]}, 
+    {"id": "tokyo-night", "name": "Tokyo Night", "scheme": "dark", "c": ["#1a1b26", "#24283b", "#7aa2f7", "#9ece6a", "#bb9af7", "#ff9e64"]}, 
+    {"id": "gruvbox", "name": "Gruvbox", "scheme": "dark", "c": ["#282828", "#3c3836", "#fe8019", "#b8bb26", "#d3869b", "#fe8019"]}, 
+    {"id": "rose-pine", "name": "Rosé Pine", "scheme": "dark", "c": ["#1f1d2e", "#26233a", "#ebbcba", "#56949f", "#c4a7e7", "#ea9a97"]}, 
+    {"id": "monokai", "name": "Monokai", "scheme": "dark", "c": ["#272822", "#3e3d32", "#a6e22e", "#a6e22e", "#ae81ff", "#fd971f"]}, 
+    {"id": "ocean", "name": "Ocean", "scheme": "dark", "c": ["#08222f", "#0d3040", "#22d3ee", "#34d399", "#a78bfa", "#fb923c"]}, 
+    {"id": "forest", "name": "Forest", "scheme": "dark", "c": ["#13211a", "#1b2e24", "#4ade80", "#4ade80", "#c4b5fd", "#fb923c"]}, 
+    {"id": "sunset", "name": "Sunset", "scheme": "light", "c": ["#fff4ee", "#ffffff", "#f2643d", "#22a55a", "#a855f7", "#f2643d"]}, 
+    {"id": "paper", "name": "Paper", "scheme": "light", "c": ["#fbfbf8", "#ffffff", "#0969da", "#1a7f37", "#8250df", "#bc4c00"]}];
+  /** Colour variables a custom theme may set (export writes these, import accepts any --name). */
+  const THEME_VARS = ["--bg", "--panel", "--bar", "--fg", "--fg2", "--fg3", "--accent", "--ok", "--warn", "--bad", "--blue", "--cyan", "--teal", "--mint", "--green", "--yellow", "--orange", "--red", "--pink", "--purple", "--indigo", "--gray"];
+  const cleanVars = (o) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([k, v]) => /^--[a-z0-9-]{1,40}$/.test(k) && typeof v === "string" && v.length < 200 && !/[;{}<>]/.test(v)));
+  let themeKey = "";
+  /** Applies the theme prefs; cheap when nothing changed, so every tick can call it (the settings window may change them). */
+  function applyTheme() {
+    const id = pref("theme", "system"), mode = pref("appearance", "auto"), acc = pref("accent", ""), zoom = pref("textsize", "100"), dense = pref("density", "") === "compact", custom = pref("customtheme", "");
+    const key = [id, mode, acc, zoom, dense, custom].join("|");
+    if (key === themeKey) return;
+    themeKey = key;
+    const h = document.documentElement, st = h.style, th = THEMES.find((t) => t.id === id) || THEMES[0];
+    h.dataset.theme = th.id;
+    h.classList.toggle("dense", dense);
+    [...st].filter((p) => p.startsWith("--")).forEach((p) => st.removeProperty(p));
+    let vars = {}; try { vars = cleanVars(JSON.parse(custom || "{}")); } catch (_) { /* a broken custom theme is ignored */ }
+    Object.entries(vars).forEach(([k, v]) => st.setProperty(k, v));
+    if (/^#[0-9a-f]{6}$/i.test(acc)) st.setProperty("--accent", acc);
+    if (zoom !== "100") st.setProperty("--zoom", Number(zoom) / 100);
+    // A light or dark theme sets the window's appearance, so the stylesheet's dark-mode rules follow it.
+    const scheme = th.scheme !== "auto" ? th.scheme : mode === "auto" ? "" : mode;
+    st.colorScheme = scheme;
+    try { window.__TAURI__.core.invoke("set_theme", { mode: scheme || "auto" }).catch(() => {}); } catch (_) { /* mock */ }
+  }
+  addEventListener("storage", (e) => { if (!e.key || /^bw-(theme|appearance|accent|textsize|density|customtheme)$/.test(e.key)) applyTheme(); });
+  /** "Alt+Cmd+Comma" → "⌥⌘,". */
+  const KEYSYM = { Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Minus: "-", Equal: "=", Backquote: "`", Space: "Space" };
+  const accelText = (a) => (!a ? "Off" : a.split("+").map((p) => ({ Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Cmd: "⌘" })[p] || KEYSYM[p] || p.replace(/^(Key|Digit)/, "")).join(""));
+  /** A KeyboardEvent.code Top Frame can bind (the tray checks the same list). */
+  const bindable = (c) => /^(Key[A-Z]|Digit[0-9]|F([1-9]|1[0-9]|20))$/.test(c) || c in KEYSYM;
+  const isoDay = () => new Date().toISOString().slice(0, 10);
+  async function exportUsage() {
+    const h = await call("usage_history"); if (!ok(h)) return h;
+    const rows = (Array.isArray(h) ? h : h.days || []).map(([d, a, b]) => `${d},${Math.round(a)},${Math.round(b)}`);
+    return call("export_file", { name: `topframe-usage-${isoDay()}.csv`, text: ["date,download_bytes,upload_bytes", ...rows].join("\n") + "\n" });
+  }
+  async function exportSnapshot() {
+    const d = await call("dash"); if (!ok(d)) return d;
+    return call("export_file", { name: `topframe-snapshot-${isoDay()}.json`, text: JSON.stringify(d, null, 2) });
+  }
+  // The Mac toolbox: [id, palette label, palette keywords, button label]. The first three are switches.
+  const MAC_ACTIONS = [["dark_mode", "Toggle Dark Mode", "appearance night light", "Dark Mode"], ["desktop_icons", "Show or hide desktop icons", "clean desk presentation", "Desktop icons"], ["hidden_files", "Show or hide hidden files", "finder dotfiles", "Hidden files"],
+    ["restart_finder", "Restart Finder", "relaunch", "Restart Finder"], ["restart_dock", "Restart the Dock", "relaunch", "Restart Dock"], ["screen_saver", "Start the screen saver", "lock away", "Screen saver"],
+    ["mic_mute", "Mute or unmute the microphone", "mic input silence", "Mute mic"], ["eject", "Eject all external disks", "unmount usb drive", "Eject disks"]];
+  const THERMAL = ["Nominal", "Fair", "Serious", "Critical"];
   const bits = pref("units", "bytes") === "bits", fahrenheit = pref("temp", "c") === "f";
   const tmp = (c, d = 0) => (fahrenheit ? (c * 9) / 5 + 32 : c).toFixed(d) + " °" + (fahrenheit ? "F" : "C");
   const rate = (b) => {
@@ -118,6 +185,10 @@
     activity: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
     pin: '<path d="M9 3.5h6l-1 5.5 3.5 3.5v1.5h-11V12.5L10 9z"/><path d="M12 14v6.5"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+    palette: '<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.4-1.2-1.6-1.2-2.8 0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4C21 6.4 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.2" r="1"/>',
+    keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.4"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7.5 14h9"/>',
+    music: '<path d="M9 17.5V5.5l11-2v12"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="15.5" r="2.5"/>',
+    wrench: '<path d="M15 4a5 5 0 0 0-4.6 6.9L3.5 17.8a1.8 1.8 0 0 0 2.6 2.6l6.9-6.9A5 5 0 0 0 20 9l-3 1.2L14.8 8 16 5z"/>',
   };
   const icon = (name) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICON[name] || ""}</svg>`;
   const badge = (name, a, b) => `<div class="ib" style="--a:var(${a});--b:var(${b})">${icon(name)}</div>`;
@@ -276,6 +347,7 @@
       if (e.metaKey && e.key === ",") { e.preventDefault(); call("open_settings"); }
       if (e.metaKey && e.key.toLowerCase() === "p") { e.preventDefault(); $("#b-pin").click(); }
       if (e.metaKey && e.key.toLowerCase() === "k") { e.preventDefault(); palette(); }
+      if (e.key === "?" && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "")) { e.preventDefault(); cheats(); }
       if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && document.activeElement && document.activeElement.closest("#tabs")) {
         const i = (TABS.indexOf(tab) + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length;
         selectTab(TABS[i]); $(`#tabs button[data-t=${TABS[i]}]`).focus();
@@ -291,7 +363,7 @@
     const d = lastDash || {}, did = (t) => (r) => toast(r && r.__error ? r.__error : t); // unit commands answer null on success
     const sec = (id, label, ico, c) => [ico, c, "Settings › " + label, "", () => call("open_settings", { section: id })];
     return [
-      ["gauge", "--cpu-a", "Overview", "⌘1", () => selectTab("ov")],
+      ["gauge", "--cpu-a", "Overview", "⌘1", () => selectTab("ov"), "cpu memory battery bluetooth sensors fans gpu disk"],
       ["globe", "--net-a", "Network", "⌘2", () => selectTab("net")],
       ["list", "--mem-a", "Processes", "⌘3", () => selectTab("proc")],
       ["sliders", "--disk-a", "Tools", "⌘4", () => selectTab("tools")],
@@ -309,6 +381,16 @@
       ["list", "--mem-a", "Open Activity Monitor", "", () => call("open_activity_monitor")],
       ["pin", "--wifi-a", "Pin the dashboard open", "⌘P", () => $("#b-pin").click()],
       ["gauge", "--cpu-b", pref("view", "detailed") === "simple" ? "Show detailed cards" : "Show simple numbers", "", () => { setPref("view", pref("view", "detailed") === "simple" ? "detailed" : "simple"); selectTab("ov"); }],
+      ["clock", "--temp-a", d.pomodoro ? "Stop the pomodoro" : "Pomodoro: 25 min focus, 5 min break", "", async () => did(d.pomodoro ? "Pomodoro stopped" : "Pomodoro started")(await (d.pomodoro ? call("timer_stop") : call("pomodoro_start", { work: 25, rest: 5, rounds: 4 }))), "focus tomato work"],
+      ...MAC_ACTIONS.map(([id, label, kw]) => ["wrench", "--misc-b", label, "", async () => { const r = await call("sys_action", { id }); toast(ok(r) ? r : errText(r)); }, kw]),
+      ["music", "--gpu-a", "Play or pause music", "", () => mediaCmd("playpause"), "spotify song track"],
+      ["music", "--gpu-a", "Next track", "", () => mediaCmd("next"), "spotify music song skip"],
+      ["music", "--gpu-a", "Previous track", "", () => mediaCmd("previous"), "spotify music song back"],
+      ["archive", "--misc-a", "Export data usage (CSV)", "", async () => { const r = await exportUsage(); toast(ok(r) ? "Saved to Downloads" : errText(r)); }, "download history spreadsheet"],
+      ["archive", "--misc-a", "Export a snapshot (JSON)", "", async () => { const r = await exportSnapshot(); toast(ok(r) ? "Saved to Downloads" : errText(r)); }, "download"],
+      ["keyboard", "--misc-a", "Keyboard shortcuts", "?", () => cheats(), "help keys hotkeys cheat sheet"],
+      ...THEMES.map((t) => ["palette", "--gpu-b", "Theme: " + t.name, pref("theme", "system") === t.id ? "✓" : "", () => { setPref("theme", t.id); applyTheme(); toast("Theme: " + t.name); }, "appearance colour color look"]),
+      sec("appearance", "Appearance", "palette", "--gpu-b"), sec("keys", "Shortcuts", "keyboard", "--misc-a"),
       sec("general", "General", "sliders", "--misc-a"), sec("dashboard", "Dashboard", "gauge", "--net-a"), sec("menubar", "Menu bar", "menubar", "--cpu-a"),
       sec("awake", "Keep awake", "power", "--temp-b"), sec("hide", "Hide icons", "eyeoff", "--gpu-b"), sec("alerts", "Alerts", "bell", "--temp-a"),
       sec("ping", "Network", "activity", "--ping-a"), sec("lid", "Lid action", "laptop", "--gpu-a"), sec("about", "About", "info", "--misc-a"),
@@ -317,14 +399,31 @@
   };
   /** Letters of `q` in order inside `t`; earlier, tighter matches score higher. -1: no match. */
   const fuzzy = (q, t) => { t = t.toLowerCase(); let i = 0, score = 0, last = -1; for (const ch of q) { const j = t.indexOf(ch, last + 1); if (j < 0) return -1; score += j - last - 1 + (i++ ? 0 : j); last = j; } return score; };
+  /** Short words people type for a command's real name. */
+  const ALIAS = { bt: "bluetooth", wifi: "network", wlan: "network", vpn: "network", dns: "dns", ip: "network", caff: "keep awake", caffeinate: "keep awake", amphetamine: "keep awake", sleep: "keep awake", ss: "speed test", speed: "speed test", pomo: "pomodoro", tomato: "pomodoro", dark: "dark mode", eject: "eject", usb: "eject", mute: "microphone", mic: "microphone", csv: "export", json: "export", keys: "shortcuts", hotkey: "shortcuts", colour: "theme", color: "theme", top: "processes", ps: "processes", kill: "processes" };
+  const cmdFreq = () => { try { return JSON.parse(localStorage.getItem("bw-cmdfreq") || "{}"); } catch (_) { return {}; } };
+  const cmdUsed = (label) => { try { const f = cmdFreq(); f[label] = (f[label] || 0) + 1; localStorage.setItem("bw-cmdfreq", JSON.stringify(f)); } catch (_) { /* private mode */ } };
+  const mediaCmd = async (action) => {
+    const p = await call("now_playing");
+    if (!ok(p) || !p) { toast("Music and Spotify are not playing"); return; }
+    const r = await call("media", { app: p.app, action }); toast(ok(r) ? p.app : errText(r));
+  };
   function palette() {
     const app = $(".app"); if (!app || $(".cmdk", app)) return;
     const box = tpl(`<div class="cmdk" role="dialog" aria-label="Commands"><div class="cmdk-p"><div class="cmdk-q">${icon("search")}<input type="text" placeholder="Search commands" aria-label="Search commands" spellcheck="false"><kbd>esc</kbd></div><div class="cmdk-l" role="listbox"></div></div></div>`);
-    const q = $("input", box), list = $(".cmdk-l", box), all = COMMANDS();
+    // Most used first; a search also matches keywords and aliases, and use breaks ties.
+    const freq = cmdFreq(), all = COMMANDS().map((c, i) => [c, i]).sort((a, b) => (freq[b[0][2]] || 0) - (freq[a[0][2]] || 0) || a[1] - b[1]).map(([c]) => c);
+    const q = $("input", box), list = $(".cmdk-l", box);
     let shown = all, sel = 0;
+    const score = (t, c) => {
+      const hay = c[2] + " " + (c[5] || ""), alt = ALIAS[t];
+      // A known alias first, then the label, then keywords; null: no match.
+      const s = [[fuzzy(t, c[2]), 0], [fuzzy(t, hay), 30], [alt ? fuzzy(alt, hay) : -1, -100]].filter(([v]) => v >= 0).map(([v, n]) => v + n);
+      return s.length ? Math.min(...s) - Math.min(6, freq[c[2]] || 0) : null;
+    };
     const draw = () => {
       const t = q.value.trim().toLowerCase();
-      shown = t ? all.map((c) => [fuzzy(t, c[2]), c]).filter(([s]) => s >= 0).sort((a, b) => a[0] - b[0]).map(([, c]) => c) : all;
+      shown = t ? all.map((c) => [score(t, c), c]).filter(([s]) => s !== null).sort((a, b) => a[0] - b[0]).map(([, c]) => c) : all;
       sel = Math.min(sel, Math.max(0, shown.length - 1));
       list.replaceChildren(...(shown.length ? shown.map(([ico, c, label, hint], i) => {
         const b = tpl(`<button class="cmdk-i${i === sel ? " on" : ""}" role="option"><span class="ib" style="--a:var(${c})">${icon(ico)}</span><span class="grow"></span>${hint ? `<kbd>${hint}</kbd>` : ""}</button>`);
@@ -334,7 +433,7 @@
     };
     const mark = () => $$(".cmdk-i", list).forEach((b, i) => { b.classList.toggle("on", i === sel); if (i === sel) b.scrollIntoView({ block: "nearest" }); });
     const close = () => { box.classList.add("out"); setTimeout(() => box.remove(), 160); };
-    const run = (i) => { const c = shown[i]; if (!c) return; close(); c[4](); };
+    const run = (i) => { const c = shown[i]; if (!c) return; close(); cmdUsed(c[2]); c[4](); };
     q.addEventListener("input", () => { sel = 0; draw(); });
     q.addEventListener("keydown", (e) => {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); sel = (sel + (e.key === "ArrowDown" ? 1 : shown.length - 1)) % Math.max(1, shown.length); mark(); }
@@ -345,10 +444,29 @@
     draw(); app.append(box); q.focus();
   }
 
+  /** The keyboard shortcut cheat sheet (? in the dashboard). */
+  async function cheats() {
+    const app = $(".app"); if (!app || $(".cmdk", app)) return;
+    const box = tpl(`<div class="cmdk" role="dialog" aria-label="Keyboard shortcuts"><div class="cmdk-p"><div class="cmdk-q"><b class="grow">Keyboard shortcuts</b><kbd>esc</kbd></div><div class="cmdk-l"></div></div></div>`);
+    const grid = el("div", "keys"), add = (k, what) => grid.append(el("kbd", "", k), el("span", "", what));
+    [["⌘1 – ⌘4", "Overview, Network, Processes, Tools"], ["⌘K", "Commands"], ["⌘P", "Keep the dashboard open"], ["⌘,", "Settings"], ["?", "This list"], ["esc  ⌘W", "Close"]].forEach(([k, w]) => add(k, w));
+    $(".cmdk-l", box).append(grid);
+    const close = () => { box.classList.add("out"); setTimeout(() => box.remove(), 160); document.removeEventListener("keydown", onKey, true); };
+    const onKey = (e) => { if (e.key === "Escape" || e.key === "?") { e.preventDefault(); e.stopPropagation(); close(); } };
+    document.addEventListener("keydown", onKey, true);
+    box.addEventListener("pointerdown", (e) => { if (e.target === box) close(); });
+    app.append(box);
+    const [s, defs] = await Promise.all([call("settings_get"), call("hotkeys_default")]);
+    if (!ok(defs)) return;
+    const head = el("div", "sub", "Anywhere on the Mac (change them in Settings › Shortcuts)"); head.style.cssText = "grid-column:1/-1;margin-top:8px";
+    grid.append(head);
+    defs.forEach((h) => add(accelText(ok(s) && s.hotkeys && h.id in s.hotkeys ? s.hotkeys[h.id] : h.default), h.what));
+  }
+
   function selectTab(t, instant) {
     const from = TABS.indexOf(tab);
     tab = t;
-    if (t === "tools" && tools.loadApps) tools.loadApps();
+    if (t === "tools" && tools.loadApps) { tools.loadApps(); tools.macRefresh(); tools.npRefresh(); }
     const i = TABS.indexOf(t);
     $$("#tabs button").forEach((b) => { const on = b.dataset.t === t; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
     const thumb = $("#tabs .thumb");
@@ -467,6 +585,7 @@
     if (!/^[a-z]+$/.test(m)) return;
     if (m === "search") {
       selectTab("tools", true);
+      call("search_take").then((q) => { if (ok(q) && q && tools.hideFind) { tools.hideFind.value = q; tools.hideFind.dispatchEvent(new Event("input")); } });
       setTimeout(() => { if (tools.hideFind) { tools.hideFind.scrollIntoView({ block: "center" }); tools.hideFind.focus(); tools.hideFind.select(); } }, 60);
       return;
     }
@@ -616,7 +735,7 @@
     if (on(ov.sens)) {
       hide(ov.sens, !s.temps.length);
       if (s.temps.length) {
-        const rows = sensorsOpen ? s.temps.map((x) => [x.label, tmp(x.c)]) : sensorRows(s.temps);
+        const rows = [["Thermal state", THERMAL[s.thermal || 0] || "?"], ...(s.low_power ? [["Low Power Mode", "On"]] : []), ...(sensorsOpen ? s.temps.map((x) => [x.label, tmp(x.c)]) : sensorRows(s.temps))];
         swap(ov.sens.body, sensorsOpen + rows.join(), () => {
           const t = el("button", "link", sensorsOpen ? "Group sensors" : `Show all ${s.temps.length}`); t.addEventListener("click", () => { sensorsOpen = !sensorsOpen; updateOverview(lastDash); });
           return [listEl(rows), t];
@@ -738,6 +857,7 @@
     swap(c.kv, kv.filter(Boolean).map((x) => x[1]).join(), () => [kvEl(kv)]);
     return c;
   }
+  let netExtra = null, netExtraAt = 0;
   function renderNet(d) {
     drawUsage(d.snap);
     const p = d.ping, out = [], st = p.captive.state;
@@ -763,6 +883,15 @@
         c.append(kvEl([["Up, last 24 hours", up[0]], ["Up, last 7 days", up[1]]]));
         const o = d.outages || [];
         c.append(o.length ? wrapEl("", el("div", "sub", "Recent outages"), listEl(o.map((x) => [new Date(x.start * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }), x.end ? (x.end === x.start ? "unknown length" : dur(x.end - x.start)) : "ongoing"]))) : el("div", "sub", "No outages logged. Top Frame notes one when every host stops answering."));
+        return c;
+      }));
+    }
+    if (Date.now() - netExtraAt > 15000) { netExtraAt = Date.now(); call("net_extra").then((x) => { if (ok(x)) { netExtra = x; if (tab === "net" && lastDash) renderNet(lastDash); } }); }
+    const nx = netExtra;
+    if (nx && (nx.gateway || nx.vpn)) {
+      out.push(keyed("route", JSON.stringify([nx.gateway, nx.vpn]), () => {
+        const c = card("Router and VPN", "globe", "--ping-a", "--misc-b", nx.vpn ? "VPN on" : "");
+        c.append(kvEl([nx.gateway ? ["Router", nx.gateway] : null, ["VPN", nx.vpn ? `${nx.vpn[0]} · ${nx.vpn[1]}` : "Off"]]));
         return c;
       }));
     }
@@ -826,11 +955,17 @@
       c.append(l); return c;
     };
     const host = $("#p-proc"); let live = $("#proc-live");
-    if (!live) { live = el("div"); live.id = "proc-live"; live.style.display = "contents"; host.prepend(live); }
+    if (!live) {
+      live = el("div"); live.id = "proc-live"; live.style.display = "contents"; host.prepend(live);
+      const f = el("input"); f.type = "search"; f.className = "find proc-find"; f.placeholder = "Filter by name"; f.setAttribute("aria-label", "Filter processes by name");
+      f.addEventListener("input", () => { clearTimeout(f.t); f.t = setTimeout(pollProcs, 150); });
+      tools.procQ = f; host.prepend(f);
+    }
+    const q = tools.procQ.value.trim().toLowerCase(), only = (rows) => (q ? rows.filter((r) => clean(r.name).toLowerCase().includes(q)) : rows);
     const cards = [
-      mk("Top CPU", "cpu", "--cpu-a", "--cpu-b", p.cpu, (r) => r.cpu.toFixed(1) + "%"),
-      mk("Top memory", "mem", "--mem-a", "--mem-b", p.mem, (r) => size(r.mem)),
-      mk("Top disk activity", "disk", "--disk-a", "--disk-b", p.disk.filter((r) => r.io > 0), (r) => rate(r.io) + "/s"),
+      mk("Top CPU", "cpu", "--cpu-a", "--cpu-b", only(p.cpu), (r) => r.cpu.toFixed(1) + "%"),
+      mk("Top memory", "mem", "--mem-a", "--mem-b", only(p.mem), (r) => size(r.mem)),
+      mk("Top disk activity", "disk", "--disk-a", "--disk-b", only(p.disk.filter((r) => r.io > 0)), (r) => rate(r.io) + "/s"),
     ];
     if (cards.some((c, i) => live.children[i] !== c) || live.children.length !== cards.length) live.replaceChildren(...cards);
     if (!procsMoreBuilt) {
@@ -961,6 +1096,52 @@
     tIn.addEventListener("keydown", (e) => { if (e.key === "Enter") startTimer(); });
     tCustom.append(tIn, btn("Start", startTimer));
     timer.append(tRow, tCustom, el("div", "sub", "Notifies you when it ends. Add the Timer module to the menu bar to watch it count down."));
+    const pomo = (work, rest, rounds) => async () => { const r = await call("pomodoro_start", { work, rest, rounds }); toast(ok(r) ? `Pomodoro: ${work} min of focus` : errText(r)); };
+    const pmRow = el("div", "pill"); pmRow.style.marginTop = "10px"; tools.pomoInfo = el("div", "sub");
+    pmRow.append(btn("Pomodoro 25 / 5", pomo(25, 5, 4)), btn("50 / 10", pomo(50, 10, 3)));
+    timer.append(pmRow, tools.pomoInfo);
+
+    // The Mac toolbox: Finder and system switches that otherwise need Terminal.
+    const mac = card("Mac", "wrench", "--misc-a", "--misc-b"), togs = el("div", "togs"), macMsg = el("div", "msg"), tmLine = el("div", "sub");
+    const macBtn = ([id, , , label], t) => {
+      const b = btn(label, async (x) => { x.disabled = true; const r = await call("sys_action", { id }); x.disabled = false; say(macMsg, r, ok(r) ? r : ""); if (t) tools.macRefresh(); });
+      if (t) b.classList.toggle("on", !!t[id]);
+      return b;
+    };
+    tools.macRefresh = async () => {
+      const [t, b] = await Promise.all([call("sys_toggles"), call("time_machine")]);
+      togs.replaceChildren(...MAC_ACTIONS.map((a, i) => macBtn(a, i < 3 ? (ok(t) ? t : {}) : null)));
+      set(tmLine, !ok(b) || !b ? "Time Machine: not set up" : b.running ? `Time Machine: backing up${b.phase ? " (" + b.phase + ")" : ""}${b.percent != null ? " · " + Math.round(b.percent) + "%" : ""}` : "Time Machine: idle");
+    };
+    mac.append(togs, tmLine, macMsg);
+
+    // Now playing (Music or Spotify, whichever plays; neither is ever launched).
+    const np = card("Now playing", "music", "--gpu-a", "--gpu-b"), npInfo = el("div", "grow"), npRow = el("div", "np");
+    let npApp = "";
+    const media = (action) => async () => { if (!npApp) return; const r = await call("media", { app: npApp, action }); if (!ok(r)) toast(errText(r)); setTimeout(tools.npRefresh, 350); };
+    npRow.append(npInfo, btn("⏮", media("previous"), "mini"), btn("⏯", media("playpause"), "mini"), btn("⏭", media("next"), "mini"));
+    np.append(npRow); np.hidden = true;
+    tools.npRefresh = async () => {
+      tools.npAt = Date.now();
+      const r = await call("now_playing");
+      npApp = ok(r) && r ? r.app : ""; np.hidden = !npApp;
+      if (npApp) swap(npInfo, [r.track, r.artist, r.state].join("|"), () => [el("b", "", r.track || "Nothing playing"), el("small", "", [r.artist, r.app, r.state === "paused" ? "paused" : ""].filter(Boolean).join(" · "))]);
+    };
+
+    // Network tools: is a port open, what does a name resolve to, wake a Mac or PC on the LAN.
+    const nt = card("Network tools", "wrench", "--ping-a", "--net-b"), ntMsg = el("div", "msg"), ntOut = el("div", "list");
+    const ntHost = el("input"), ntPort = el("input"), wol = el("input");
+    ntHost.type = "text"; ntHost.placeholder = "example.com"; ntHost.style.flex = "1"; ntHost.setAttribute("aria-label", "Host");
+    ntPort.type = "number"; ntPort.min = 1; ntPort.max = 65535; ntPort.value = 443; ntPort.style.cssText = "flex:none;width:84px"; ntPort.setAttribute("aria-label", "Port");
+    wol.type = "text"; wol.placeholder = "MAC address  aa:bb:cc:dd:ee:ff"; wol.style.flex = "1"; wol.value = pref("wol", ""); wol.setAttribute("aria-label", "MAC address to wake");
+    const busy = async (b, text, f) => { b.disabled = true; ntMsg.className = "msg"; ntMsg.textContent = text; try { await f(); } finally { b.disabled = false; } };
+    const ntRow2 = el("div", "pill");
+    ntRow2.append(
+      btn("Check port", (b) => busy(b, "Connecting…", async () => { const r = await call("port_check", { host: ntHost.value.trim(), port: Number(ntPort.value) }); ntOut.replaceChildren(); say(ntMsg, r, ok(r) ? `Port ${ntPort.value} is open: connected in ${ms(r)}` : ""); })),
+      btn("Look up", (b) => busy(b, "Resolving…", async () => { const r = await call("dns_lookup", { host: ntHost.value.trim() }); say(ntMsg, r, ok(r) ? `${r.ips.length} address${r.ips.length === 1 ? "" : "es"} in ${ms(r.ms)}` : ""); ntOut.replaceChildren(...(ok(r) ? r.ips.map((ip) => liRow(ip, "")) : [])); })));
+    const ntRow3 = el("div", "pill");
+    ntRow3.append(wol, btn("Wake", (b) => busy(b, "Sending…", async () => { const r = await call("wake_on_lan", { mac: wol.value.trim() }); if (ok(r)) setPref("wol", wol.value.trim()); say(ntMsg, r, ok(r) ? r : ""); })));
+    nt.append(wrapEl("pill", ntHost, ntPort), ntRow2, ntOut, el("div", "sub", "Wake-on-LAN sends a magic packet to every device on this network."), ntRow3, ntMsg);
 
     tools.hide = card("Menu bar icons", "eyeoff", "--gpu-a", "--gpu-b"); tools.hideInfo = el("div", "sub");
     const hRow = el("div", "pill");
@@ -1000,8 +1181,8 @@
     );
     more.append(mRow, mMsg);
     // Everyday controls here; the network tools sit with the rest of the network on its tab.
-    p.append(awake, timer, tools.hide, chg, lidC, power, more);
-    $("#p-net").append(speed, tr);
+    p.append(awake, timer, np, tools.hide, mac, chg, lidC, power, more);
+    $("#p-net").append(speed, tr, nt);
   }
 
   // ------------------------------------------------------------ menu bar apps (shared by the dashboard and settings)
@@ -1070,29 +1251,35 @@
       swap(tools.lidRow, lidKey(v), () => lidButtons(v, async (cmd, args) => { const r = await call(cmd, args); tools.lidMsg.textContent = ok(r) ? "" : errText(r); }));
     }
     if (tools.timerVal) { set(tools.timerVal, d.timer ? mmss(d.timer[0]) : ""); hide(tools.timerMore, !d.timer); hide(tools.timerStop, !d.timer); }
+    if (tools.pomoInfo) { const m = d.pomodoro; set(tools.pomoInfo, m ? `Pomodoro: round ${m.round} of ${m.rounds}, ${m.on_break ? "break" : "focus"}. Stop ends it.` : "Pomodoro: focus and break rounds, with a notification at each switch."); }
+    if (tools.npRefresh && Date.now() - (tools.npAt || 0) > 5000) tools.npRefresh();
     if (tools.hideInfo) set(tools.hideInfo, d.hide === "hidden" ? "Icons are hidden." : d.hide === "revealed" ? "Hidden icons are revealed." : "All icons are shown.");
   }
 
   // ------------------------------------------------------------ settings
-  const MODS = [["cpu", "CPU"], ["mem", "Memory"], ["gpu", "GPU"], ["disk", "Disk"], ["net", "Network speed"], ["batt", "Battery"], ["ping", "Ping"], ["temp", "CPU temperature"], ["wifi", "Wi-Fi signal"], ["clock", "Clock"], ["timer", "Timer"], ["awake", "Keep awake (click toggles)"], ["power", "Power draw (W)"], ["fan", "Fan speed"]];
+  const MODS = [["cpu", "CPU"], ["mem", "Memory"], ["gpu", "GPU"], ["disk", "Disk"], ["net", "Network speed"], ["batt", "Battery"], ["ping", "Ping"], ["temp", "CPU temperature"], ["wifi", "Wi-Fi signal"], ["clock", "Clock"], ["timer", "Timer"], ["awake", "Keep awake (click toggles)"], ["power", "Power draw (W)"], ["fan", "Fan speed"], ["date", "Date"], ["today", "Data used today"], ["load", "Load average"], ["privacy", "Camera and mic in use"]];
   const appNames = {};
   const EXTRA_NAMES = { airdrop: "AirDrop", lock: "Lock screen" };
   const isExtra = (id) => id in EXTRA_NAMES || /^(app|sc|sep):/.test(id);
   const modName = (id) => (MODS.find((m) => m[0] === id) || [])[1] || EXTRA_NAMES[id]
     || (id.startsWith("app:") ? "Open " + (appNames[id.slice(4)] || id.slice(4)) : id.startsWith("sc:") ? "Shortcut: " + id.slice(3) : id.startsWith("sep:") ? "Separator" : id);
-  const STYLES = [["auto", "Default"], ["text", "Number only"], ["gauge", "Number + bar"], ["ring", "Number + ring"], ["bars", "History bars"], ["line", "History line"]];
+  const STYLES = [["auto", "Default"], ["text", "Number only"], ["gauge", "Number + bar"], ["ring", "Number + ring"], ["pie", "Number + pie"], ["bars", "History bars"], ["line", "History line"], ["status", "Status dot (latency and loss)"]];
   // What each module can draw; modules missing here have one fixed look.
-  const STYLE_OPTS = { cpu: "all", mem: "all", gpu: "all", ping: "all", net: ["auto", "text", "bars", "line"], batt: ["auto", "text", "ring"], disk: ["auto", "text", "gauge", "ring"], temp: ["auto", "text", "gauge", "ring"], power: ["auto", "text", "gauge", "ring"], fan: ["auto", "text", "gauge", "ring"], timer: ["auto", "text", "gauge", "ring"] };
+  const ONE = ["auto", "text", "gauge", "ring", "pie"], ALL = [...ONE, "bars", "line"];
+  const STYLE_OPTS = { cpu: ALL, mem: ALL, gpu: ALL, ping: [...ALL, "status"], net: ["auto", "text", "bars", "line"], batt: ["auto", "text", "ring", "pie"], disk: ONE, temp: ONE, power: ONE, fan: ONE, timer: ONE, load: ONE };
+  const MENU_NAMES = [["stats", "Stats rows"], ["sparkline", "Ping graph and loss"], ["copy", "Copy stats"], ["numbers", "Numbers only"], ["hide", "Hide icons"], ["awake", "Keep awake"], ["powerbank", "Power bank mode"], ["lid", "Lid action"], ["timer", "Timer"], ["pause", "Pause monitoring"]];
   const SYS = [[2, "Clock"], [8, "Control Center"], [6, "Wi-Fi"], [1, "Bluetooth"], [0, "Battery"], [5, "Sound"], [3, "Displays"], [4, "Keyboard"], [7, "Screen Mirroring"]];
   const SPEEDS = [[1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"]];
   // [id, title, icon, tile colour, lead]
   const SECTIONS = [
     ["general", "General", "sliders", "#8e8e93", "Start-up, updates and units."],
+    ["appearance", "Appearance", "palette", "#ff2d55", "Themes, accent colour, text size and density."],
     ["dashboard", "Dashboard", "gauge", "#30b0c7", "Simple numbers or detailed cards, and what each one shows."],
     ["menubar", "Menu bar", "menubar", "#0a84ff", "What shows in the menu bar and how it looks."],
     ["awake", "Keep awake", "power", "#ff9500", "Keep the Mac from sleeping, for a while or while something runs."],
     ["powerbank", "Power bank", "batt", "#ff9f0a", "Charge a phone from the Mac in a bag without heating it up."],
     ["hide", "Hide icons", "eyeoff", "#af52de", "Tuck other apps' menu bar icons away until you need them."],
+    ["keys", "Shortcuts", "keyboard", "#64748b", "Keyboard shortcuts that work in any app."],
     ["alerts", "Alerts", "bell", "#ff3b30", "Notifications when something needs your attention. Off by default."],
     ["ping", "Network", "activity", "#34c759", "Ping hosts, packet loss, DNS and data usage."],
     ["lid", "Lid action", "laptop", "#5856d6", "Power off or restart when you close the lid. Off until you arm it."],
@@ -1217,7 +1404,7 @@
         const on = S.bar.includes(id), name = modName(id), r = el("div", "modrow" + (on ? "" : " off")), extra = isExtra(id);
         const cb = checkbox("", on);
         cb.addEventListener("change", () => { S.bar = cb.checked ? [...S.bar, id] : S.bar.filter((m) => m !== id); save(); redraw(); });
-        const opts = STYLE_OPTS[id], styles = STYLES.filter(([v]) => opts === "all" || (opts && opts.includes(v)));
+        const opts = STYLE_OPTS[id], styles = STYLES.filter(([v]) => opts && opts.includes(v));
         const sel = extra || !opts ? el("span") : select(styles, () => (styles.some(([v]) => v === S.widgets[id]) ? S.widgets[id] : "auto"), (v) => { if (v === "auto") delete S.widgets[id]; else S.widgets[id] = v; });
         if (S.bar_text_only && opts) sel.disabled = true;
         const up = btn("↑", () => { const i = S.bar.indexOf(id); if (i > 0) { [S.bar[i - 1], S.bar[i]] = [S.bar[i], S.bar[i - 1]]; save(); redraw(); } }, "mini");
@@ -1243,28 +1430,42 @@
       group("Look",
         row("Numbers only", "Just the percentages and values: no graphs, bars or rings", toggle(() => S.bar_text_only, (v) => { S.bar_text_only = v; redraw(); })),
         row("Show labels", "A small CPU / MEM label above each value", onoff(S, "bar_labels")),
+        row("12-hour clock", "For the Clock module", onoff(S, "clock_12h")),
+        adv(row("Separator strength", "How dark the separators are", amount(S, "sep_opacity", 10, 100, "%"))),
         row("Layout", "One item per module, or everything in one item", sel),
         spacingRow(),
         row("Update every", "Longer intervals use less energy", choose(SPEEDS, S, "bar_interval_s")),
         adv(row("On battery, update every", "Saves battery while unplugged", choose([[0, "Same as above"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], S, "battery_interval_s", 0)))),
       group("Modules", modsRow),
+      group("Right-click menu", (() => {
+        const box = el("div", "mods"), w = el("div", "set col");
+        MENU_NAMES.forEach(([id, label]) => box.append(checkLabel(label, !(S.menu_hide || []).includes(id), (on) => { S.menu_hide = (S.menu_hide || []).filter((x) => x !== id); if (!on) S.menu_hide.push(id); save(); })));
+        w.append(el("div", "t", "Items the menu shows"), box); return w;
+      })()),
       adv(group("Extras", ...extrasRows, note("App launchers, Shortcut buttons, separators, AirDrop and Lock. Each gets its own item; untick one above to remove it."))),
       group("Troubleshooting", row("Items not showing?", "macOS 26 and later ask you to allow each app under System Settings › Menu Bar. A full menu bar also hides items: show fewer modules.", btn("Open Menu Bar settings", () => call("open_menubar_settings")))),
     ];
   }
 
+  const hourSel = (o, k) => choose(Array.from({ length: 24 }, (_, h) => [h, String(h).padStart(2, "0") + ":00"]), o, k);
   function alertsGroups() {
     const A = S.alerts, rule = (title, sub, key, suffix, min, max) => row(title, sub, amount(A, key, min, max, suffix));
     return [
-      group("Notifications", row("Enable alerts", "Delivered through macOS notifications", onoff(A, "enabled")), rule("Quiet time between repeats", null, "cooldown_min", "min", 1, 1440)),
+      group("Notifications", row("Enable alerts", "Delivered through macOS notifications", onoff(A, "enabled")), rule("Quiet time between repeats", null, "cooldown_min", "min", 1, 1440),
+        row("Quiet hours", "No notifications from the first hour to the second. The same hour twice = off", wrapEl("pill", hourSel(A, "quiet_from"), el("span", "mut small", "to"), hourSel(A, "quiet_to")))),
       group("System",
         rule("CPU above", "Sustained, not a spike. 0 = off", "cpu_pct", "%", 0, 100), rule("…for at least", null, "cpu_secs", "s", 5, 3600),
         row("Memory pressure critical", null, onoff(A, "mem_critical")),
         rule("Disk free below", "0 = off", "disk_free_pct", "%", 0, 90), rule("CPU temperature above", "0 = off", "temp_c", "°C", 0, 120),
-        rule("Remind me to restart after", "Days of uptime, once a day. 0 = off", "restart_days", "days", 0, 365)),
-      group("Battery", rule("Battery below", "Only while on battery. 0 = off", "battery_low", "%", 0, 90), row("Battery full", "When it reaches 100% on the charger", onoff(A, "battery_full"))),
+        rule("Remind me to restart after", "Days of uptime, once a day. 0 = off", "restart_days", "days", 0, 365),
+        rule("Swap used above", "0 = off", "swap_gb", "GB", 0, 512),
+        row("Thermal throttling", "macOS slows the Mac down to cool it", onoff(A, "thermal")),
+        row("Take a break", "After this long at the Mac; five minutes away resets it", choose([[0, "Off"], [20, "20 min"], [30, "30 min"], [45, "45 min"], [60, "1 h"], [90, "90 min"], [120, "2 h"]], A, "break_min"))),
+      group("Battery", rule("Battery below", "Only while on battery. 0 = off", "battery_low", "%", 0, 90), row("Battery full", "When it reaches 100% on the charger", onoff(A, "battery_full")), rule("Charged to", "On the charger, e.g. 80 with a charge limit. 0 = off", "battery_charged", "%", 0, 100)),
       group("Network", rule("Average ping above", "0 = off", "ping_ms", "ms", 0, 5000), rule("Packet loss above", "0 = off", "loss_pct", "%", 0, 100),
-        row("Network outage", "Every host stopped answering, and when it is back", onoff(A, "outage")), row("Captive portal", null, onoff(A, "captive"))),
+        row("Network outage", "Every host stopped answering, and when it is back", onoff(A, "outage")), row("Captive portal", null, onoff(A, "captive")),
+        rule("Data used today above", "Download and upload together, once a day. 0 = off", "data_gb", "GB", 0, 10000),
+        row("Wi-Fi network changed", null, onoff(A, "wifi_change")), row("VPN connected or disconnected", null, onoff(A, "vpn"))),
     ];
   }
 
@@ -1274,6 +1475,8 @@
         row("Hosts", "Up to four, comma separated: a host (ping), tcp:host:443 for hosts that drop ping, or an https:// address (HTTP HEAD, time to first byte, every 5 s at most).", text(() => S.ping_hosts.join(", "), (v) => (S.ping_hosts = v.split(",")), "1.1.1.1, 8.8.8.8")),
         row("Ping every", null, choose(SPEEDS, S, "ping_interval_s")),
         row("Warn above", "Marks the menu bar item as slow", amount(S, "ping_warn_ms", 10, 5000, "ms")),
+        row("Status dot: loss warning", "The ring of the Status style turns amber above this", amount(S, "loss_warn_pct", 1, 100, "%")),
+        row("Status dot: loss alarm", "…and red above this", amount(S, "loss_bad_pct", 1, 100, "%")),
         adv(row("Loss window", "Probes used for loss, average and jitter", amount(S, "loss_window", 10, 500)))),
       adv(group("Packet loss",
         row("Measurement", "Passive uses the regular probes. Active sends short bursts.", choose([["passive", "Passive"], ["active", "Active bursts"]], S, "loss_mode")),
@@ -1295,16 +1498,17 @@
     const out = [group("Hiding",
       note(hide.note),
       row("Hide menu bar icons", "Hidden apps come back on reveal. Visible apps never hide.", onoff(H, "enabled")),
-      row("Hide again after", "After a reveal", choose([[0, "Never"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], H, "auto_rehide_s")),
+      row("Hide again after", "After a reveal", choose([[0, "Never"], [1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], H, "auto_rehide_s")),
       row("Hide again when I click elsewhere", "Clicks inside menus and other apps' menu bar windows don't count", onoff(H, "click_away")))];
     out.push(group("Reveal",
       row("Reveal on hover", "Rest the pointer in the right part of the menu bar", onoff(H, "hover")),
-      adv(row("Hover delay", null, amount(H, "hover_delay_ms", 100, 2000, "ms"))),
+      adv(row("Hover delay", null, choose([...new Set([100, 200, 300, 500, 800, 1200, 2000, H.hover_delay_ms])].sort((a, b) => a - b).map((v) => [v, v < 1000 ? v + " ms" : v / 1000 + " s"]), H, "hover_delay_ms"))),
       row("Middle click in the menu bar", "Reveals or hides, wherever you click in the bar", onoff(H, "middle_click")),
+      row("Middle click reveals everything", "Always hidden apps too", onoff(H, "middle_click_all")),
       row("Click empty menu bar space", "Reveals or hides. Clicks that open a menu or hit an icon are ignored", onoff(H, "empty_click")),
       row("Chevron in the menu bar", "Click reveals or hides, double-click reveals everything", onoff(H, "chevron")),
-      adv(row("Chevron style", null, choose([["chevron", "Chevrons"], ["arrow", "Arrow"], ["dots", "Dots"], ["eye", "Eye"], ["line", "Line"], ["circle", "Circle"]], H, "chevron_style"))),
-      note("Shortcuts: ⌥⌘, reveal or hide · ⌃⌥⌘, reveal everything · ⌥⌘K find a menu bar app · ⌥⌘. open the dashboard · ⌥⌘A keep awake on or off")));
+      adv(row("Chevron style", null, choose([["chevron", "Chevrons"], ["arrow", "Arrow"], ["dots", "Dots"], ["eye", "Eye"], ["line", "Line"], ["circle", "Circle"], ["grid", "Grid"], ["panel", "Panel"], ["twodots", "Two dots"]], H, "chevron_style"))),
+      note("Keyboard shortcuts for revealing, hiding and finding an app are under Shortcuts.")));
     if (apps) {
       // Layout editor: drag app chips between the three sections (or use the arrow on a chip, or ← → on a focused chip).
       const LANES = [["visible", "Visible", "Always shown"], ["hidden", "Hidden", "Back on reveal"], ["always", "Always hidden", "Only on reveal all"]];
@@ -1339,6 +1543,19 @@
     return out;
   }
 
+  const hhmm = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  function scheduleRow(A) {
+    const days = el("div", "daychips"), w = el("div", "set col");
+    A.schedule_days = A.schedule_days || [];
+    ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].forEach((n, i) => {
+      const l = el("label", A.schedule_days.includes(i) ? "on" : ""), cb = checkbox("", A.schedule_days.includes(i));
+      cb.addEventListener("change", () => { A.schedule_days = A.schedule_days.filter((x) => x !== i); if (cb.checked) A.schedule_days.push(i); A.schedule_days.sort(); l.classList.toggle("on", cb.checked); save(); });
+      l.append(cb, document.createTextNode(n)); days.append(l);
+    });
+    const time = (k) => { const i = el("input"); i.type = "time"; i.value = hhmm(A[k] ?? 0); i.addEventListener("change", () => { const [h, m] = i.value.split(":").map(Number); if (Number.isFinite(h)) { A[k] = h * 60 + (m || 0); save(); } }); return i; };
+    w.append(el("div", "t", "Schedule"), days, wrapEl("pill", el("span", "mut small", "From"), time("schedule_from"), el("span", "mut small", "to"), time("schedule_to")));
+    return w;
+  }
   function awakeGroups() {
     const A = S.awake, list = (get, setv, ph) => text(() => (get() || []).join(", "), (v) => setv(v.split(",")), ph);
     const num = (title, sub, key, max, suffix) => row(title, sub, amount(A, key, 0, max, suffix));
@@ -1371,6 +1588,10 @@
         row("While these apps run", "Process names, comma separated", list(() => A.apps, (v) => (A.apps = v), "Xcode, Zoom")),
         row("On these Wi-Fi networks", "Network names, comma separated. macOS asks once to let Top Frame read the name (Location Services); your location is never read", list(() => A.wifi, (v) => (A.wifi = v), "Home, Office")),
         row("While an external display is connected", null, onoff(A, "external_display")),
+        row("During calls", "While the camera or the microphone is in use", onoff(A, "calls")),
+        row("While audio plays", "Music, videos, calls: anything playing sound", onoff(A, "audio")),
+        row("On a schedule", "On the days and between the hours below; a window past midnight works", onoff(A, "schedule")),
+        scheduleRow(A),
         adv(num("While the network moves faster than", "A download or upload; held a minute after it slows, and the screen may sleep. 0 = off", "net_kbps", 1000000, "KB/s"))),
       group("AI agents",
         note("Keeps the Mac awake while a coding agent in a terminal works (Claude Code, OpenCode, Kilo Code, Codex, Gemini CLI, Aider…) and lets it sleep once it is done. Working means terminal output (the spinner) or 2% CPU or more from the agent and what it started; the screen may sleep meanwhile."),
@@ -1475,9 +1696,12 @@
       diagBtn(msg),
       btn("GitHub", () => call("open_url", { url: "https://github.com/OLLAMA123/top-frame" })),
     );
-    const cli = el("pre", "cli", "topframe toggle · reveal-all · hide · open · awake · timer 25 · status\nopen topframe://toggle    open topframe://timer?minutes=25");
+    const cli = el("pre", "cli", "topframe toggle · reveal-all · hide · open · awake · timer 25 · pomodoro 25 5 4 · search slack · separator add · status\nopen topframe://toggle    open topframe://timer?minutes=25");
     const about = group("Top Frame " + (ctxData.version || ""), row("One tiny menu bar app", "Hide icons, watch your network, monitor your Mac. GPL-3.0-or-later.", null), (() => { const w = el("div", "set col"); w.append(bar2, msg); return w; })());
-    return [about, ...backupGroups(), adv(group("Scripting", row("Command line and URLs", "Bind them to Shortcuts, Raycast or BetterTouchTool.", null), (() => { const w = el("div", "set col"); w.append(cli); return w; })()))];
+    const ex = el("div", "pill"), exMsg = el("div", "msg"), exW = el("div", "set col");
+    ex.append(btn("Data usage (CSV)", async () => say(exMsg, await exportUsage(), "Saved to Downloads")), btn("Snapshot (JSON)", async () => say(exMsg, await exportSnapshot(), "Saved to Downloads")));
+    exW.append(ex, exMsg);
+    return [about, group("Export", row("Your data", "Daily download and upload as a spreadsheet, or everything the dashboard shows right now", null), exW), ...backupGroups(), adv(group("Scripting", row("Command line and URLs", "Bind them to Shortcuts, Raycast or BetterTouchTool.", null), (() => { const w = el("div", "set col"); w.append(cli); return w; })()))];
   }
 
   function generalGroups() {
@@ -1494,12 +1718,94 @@
       group("Start-up",
         row("Launch at login", null, login),
         adv(row("Show in the Dock", "Top Frame is a menu bar app and hides its Dock icon by default", onoff(S, "dock_icon"))),
-        row("Install updates automatically", "Checks every 6 hours and installs a new version while Top Frame is idle, then restarts it. Downloads are checked against the release's SHA-256 and signature", onoff(S, "update_check"))),
+        row("Install updates automatically", "Checks every 6 hours and installs a new version while Top Frame is idle, then restarts it. Downloads are checked against the release's SHA-256 and signature", onoff(S, "update_check")),
+        adv(row("Beta updates", "Also offer pre-releases", onoff(S, "update_beta")))),
+      group("Timer", row("Play a sound when the timer ends", "Also at each pomodoro switch", onoff(S, "timer_sound"))),
       group("Monitoring",
         row("Pause monitoring", "Stops sampling entirely", onoff(S, "paused")),
         adv(row("Clocks", "Extra time zones, e.g. Europe/Berlin, Asia/Tokyo. The first one feeds the Clock module.", text(() => S.clocks.join(", "), (v) => (S.clocks = v.split(",")), "America/New_York, Asia/Tokyo")))),
     );
     return out;
+  }
+
+  const ACCENTS = ["#0a84ff", "#5e5ce6", "#bf5af2", "#ff375f", "#ff453a", "#ff9f0a", "#ffd60a", "#30d158", "#64d2ff"];
+  function appearanceGroups() {
+    // Like prefSelect, but applies at once (and skips the settings save: these live in web storage).
+    const look = (opts, k, d) => { const s = el("select"); opts.forEach(([v, l]) => { const o = el("option", "", l); o.value = v; s.append(o); }); s.value = pref(k, d); s.addEventListener("change", () => { setPref(k, s.value); applyTheme(); flash("Saved"); }); return s; };
+    const gal = el("div", "themes");
+    const drawGal = () => gal.replaceChildren(...THEMES.map((t) => {
+      const b = tpl(`<button class="theme-card"><div class="sw4"><i></i><i></i><i></i></div><div class="dots"><b></b><b></b><b></b></div><span></span><small></small></button>`);
+      const [pa, ba, ac, c1, c2, c3] = t.c, sw = $(".sw4", b), i = $$("i", b), d = $$("b", b);
+      sw.style.background = pa; i[0].style.background = ba; i[1].style.background = ac; i[2].style.background = c1;
+      [c1, c2, c3].forEach((c, k) => (d[k].style.background = c));
+      $("span", b).textContent = t.name; $("small", b).textContent = t.scheme === "auto" ? "Light and dark" : t.scheme === "dark" ? "Dark" : "Light";
+      b.classList.toggle("on", t.id === pref("theme", "system")); b.setAttribute("aria-pressed", t.id === pref("theme", "system"));
+      b.addEventListener("click", () => { setPref("theme", t.id); applyTheme(); drawGal(); flash("Theme: " + t.name); });
+      return b;
+    }));
+    drawGal();
+    const galRow = el("div", "set col"); galRow.append(el("div", "t", "Theme"), gal);
+    const pick = el("input"), sw = el("div", "swatches");
+    pick.type = "color"; pick.title = "Any colour"; pick.setAttribute("aria-label", "Pick any accent colour");
+    const drawSw = () => {
+      const a = pref("accent", ""); if (a) pick.value = a;
+      sw.replaceChildren(...["", ...ACCENTS].map((c) => {
+        const b = el("button", c ? "" : "auto"); b.style.setProperty("--c", c || "transparent"); b.title = c ? c : "The theme's own accent"; b.setAttribute("aria-label", c ? "Accent " + c : "Theme accent");
+        b.classList.toggle("on", a === c); b.addEventListener("click", () => { setPref("accent", c); applyTheme(); drawSw(); flash("Saved"); }); return b;
+      }), pick);
+    };
+    pick.addEventListener("input", () => { setPref("accent", pick.value); applyTheme(); });
+    pick.addEventListener("change", () => { drawSw(); flash("Saved"); });
+    drawSw();
+    const ta = el("textarea"), msg = el("div", "msg"), bar2 = el("div", "pill"), cw = el("div", "set col");
+    ta.rows = 6; ta.placeholder = '{ "--accent": "#ff6b6b", "--panel": "#1b1b1f" }'; ta.value = pref("customtheme", "");
+    bar2.append(
+      btn("Export colours", async () => { const cs = getComputedStyle(document.documentElement); ta.value = JSON.stringify(Object.fromEntries(THEME_VARS.map((v) => [v, cs.getPropertyValue(v).trim()])), null, 2); msg.className = "msg"; msg.textContent = (await copyText(ta.value)) ? "Copied. Edit the colours, then Apply." : "Edit the colours, then Apply."; }),
+      btn("Apply", () => {
+        let o; try { o = JSON.parse(ta.value || "{}"); } catch (_) { msg.className = "msg err"; msg.textContent = "Not valid JSON"; return; }
+        const v = cleanVars(o); setPref("customtheme", Object.keys(v).length ? JSON.stringify(v) : ""); applyTheme();
+        msg.className = "msg"; msg.textContent = `${Object.keys(v).length} colour${Object.keys(v).length === 1 ? "" : "s"} applied on top of the theme`;
+      }, "primary"),
+      btn("Clear", () => { setPref("customtheme", ""); ta.value = ""; applyTheme(); msg.className = "msg"; msg.textContent = "Back to the theme's colours"; }));
+    cw.append(ta, bar2, msg);
+    return [
+      group("Theme", galRow, note("Themes colour the dashboard and this window. The menu bar keeps macOS's own look; its colours come from the Status style and the system.")),
+      group("Look",
+        row("Appearance", "For System, Graphite and High Contrast; the other themes are light or dark by design", look([["auto", "Follow the Mac"], ["light", "Light"], ["dark", "Dark"]], "appearance", "auto")),
+        (() => { const w = el("div", "set col"); w.append(el("div", "t", "Accent colour"), sw); return w; })(),
+        row("Text size", null, look([["90", "Smaller"], ["100", "Default"], ["110", "Larger"], ["125", "Largest"]], "textsize", "100")),
+        row("Density", "Compact fits more cards on screen", look([["", "Comfortable"], ["compact", "Compact"]], "density", ""))),
+      adv(group("Custom theme", note("Any of the theme's colour variables, as JSON. They apply on top of the theme you picked."), cw)),
+    ];
+  }
+
+  function keyGroups() {
+    S.hotkeys = S.hotkeys || {};
+    const rows = ctxData.hotkeys.map((h) => {
+      const b = el("button", "keyrec"), cur = () => (h.id in S.hotkeys ? S.hotkeys[h.id] : h.default);
+      const draw = () => { b.textContent = accelText(cur()); b.classList.remove("rec"); };
+      const stop = () => { document.removeEventListener("keydown", onKey, true); draw(); };
+      const onKey = (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (e.key === "Escape") { stop(); return; }
+        if (e.key === "Backspace" || e.key === "Delete") { S.hotkeys[h.id] = ""; save(); stop(); return; }
+        if (!bindable(e.code)) return; // a modifier on its own: keep listening
+        const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Cmd"].filter(Boolean);
+        if (!mods.length) { b.textContent = "Add ⌘, ⌥ or ⌃"; return; }
+        S.hotkeys[h.id] = [...mods, e.code].join("+"); save(); stop();
+      };
+      b.addEventListener("click", () => { if (b.classList.contains("rec")) { stop(); return; } b.classList.add("rec"); b.textContent = "Type the keys…"; document.addEventListener("keydown", onKey, true); });
+      b.addEventListener("blur", () => { if (b.classList.contains("rec")) stop(); });
+      draw();
+      return row(h.what, null, wrapEl("pill", b, btn("Default", () => { delete S.hotkeys[h.id]; save(); draw(); }, "mini")));
+    });
+    const keys = el("div", "keys"), w = el("div", "set col");
+    [["⌘1 – ⌘4", "Dashboard tabs"], ["⌘K", "Command palette"], ["?", "Shortcut list"], ["⌘P", "Keep the dashboard open"], ["⌘,", "Settings"], ["⌘F", "Search settings"]].forEach(([k, t]) => keys.append(el("kbd", "", k), el("span", "", t)));
+    w.append(keys);
+    return [
+      group("Anywhere on the Mac", note("Click a shortcut, then press the new keys. Delete switches it off, Esc cancels. One another app already uses is skipped."), ...rows),
+      group("In the dashboard", w),
+    ];
   }
 
   function powerbankGroups() {
@@ -1527,16 +1833,16 @@
     ];
   }
 
-  const BUILDERS = { general: generalGroups, dashboard: dashboardGroups, menubar: menuBarGroups, ping: pingGroups, alerts: alertsGroups, awake: awakeGroups, powerbank: powerbankGroups, lid: lidGroups, hide: hideGroups, about: aboutGroups };
+  const BUILDERS = { general: generalGroups, appearance: appearanceGroups, keys: keyGroups, dashboard: dashboardGroups, menubar: menuBarGroups, ping: pingGroups, alerts: alertsGroups, awake: awakeGroups, powerbank: powerbankGroups, lid: lidGroups, hide: hideGroups, about: aboutGroups };
 
   async function buildSettings() {
     document.body.classList.add("solid", "settings-body");
     S = await call("settings_get");
     if (!ok(S)) { root.textContent = "Could not load settings: " + errText(S); return; }
     S.clocks = S.clocks || []; S.widgets = S.widgets || {}; base = snapLive(S);
-    const [auto, hide, dash] = await Promise.all([call("autostart_get"), call("hide_status"), call("dash")]);
+    const [auto, hide, dash, hotkeys] = await Promise.all([call("autostart_get"), call("hide_status"), call("dash"), call("hotkeys_default")]);
     const appsR = ok(hide) && hide.supported ? await call("running_apps") : null, apps = ok(appsR) ? appsR : null;
-    ctxData = { auto, hide, apps, version: ok(dash) ? dash.version : "" };
+    ctxData = { auto, hide, apps, hotkeys: ok(hotkeys) ? hotkeys : [], version: ok(dash) ? dash.version : "" };
 
     const shell = tpl(`<div class="shell"><aside class="side"><div class="brand">${brandLogo}<div><b>Top Frame</b><span data-r="ver"></span></div></div><div data-r="nav" style="display:contents"></div></aside><div class="content" data-r="content"></div></div>`);
     const r = refs(shell); set(r.ver, ctxData.version ? "Version " + ctxData.version : "");
@@ -1603,6 +1909,7 @@
     try { await tickOnce(); } finally { tick.busy = false; }
   }
   async function tickOnce() {
+    applyTheme();
     clocksCache ??= call("settings_get"); // in parallel with the first dash
     const d = await call("dash");
     if (!ok(d)) { if (!lastDash) { set($("#sub"), "Can't reach the menu bar app"); shown(); } return; }
@@ -1620,6 +1927,7 @@
     await tickOnce(); // straight away, even if an older tick is still waiting for its answer
     const a = $(".app"); if (a) { a.style.animation = "none"; void a.offsetWidth; a.style.animation = ""; } // materialise again
   };
+  applyTheme();
   if (VIEW === "settings") buildSettings();
   else { buildPopover(); tick(); setInterval(tick, 1000); }
 })();

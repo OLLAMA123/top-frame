@@ -21,6 +21,24 @@ pub struct Engine {
     last_eval: u64,
     captive_was_portal: bool,
     full_sent: bool,
+    charged_sent: bool,
+    last_ssid: Option<String>,
+    /// VPN up at the last look; `None` before the first.
+    vpn_was: Option<bool>,
+    thermal_was: u8,
+    /// Seconds since the last keyboard or mouse input, set by the caller before `evaluate`.
+    pub idle_s: f64,
+    /// When the current stretch at the Mac began (break reminder).
+    work_since: Option<u64>,
+}
+
+/// Quiet hours from `from` to `to` (local hours, wrapping past midnight); equal = never quiet.
+pub fn quiet(hour: u32, from: u32, to: u32) -> bool {
+    match from.cmp(&to) {
+        std::cmp::Ordering::Equal => false,
+        std::cmp::Ordering::Less => (from..to).contains(&hour),
+        std::cmp::Ordering::Greater => hour >= from || hour < to,
+    }
 }
 
 impl Engine {
@@ -46,6 +64,8 @@ impl Engine {
             return out;
         }
         let cd = cfg.cooldown_min as u64 * 60;
+        // Rules with a timing of their own; added after the others.
+        let mut own: Vec<Alert> = vec![];
         let mut push = |e: &mut Engine, key: &'static str, title: &str, body: String| {
             if e.cooled(key, now, cd) {
                 out.push(Alert { key, title: title.into(), body });
@@ -129,6 +149,80 @@ impl Engine {
             }
             self.captive_was_portal = portal;
         }
+        const GB: f64 = 1_073_741_824.0;
+        if cfg.data_gb > 0 && (s.today_down + s.today_up) as f64 >= f64::from(cfg.data_gb) * GB && self.cooled("data", now, 86_400) {
+            own.push(Alert {
+                key: "data",
+                title: "Daily data limit reached".into(),
+                body: format!("{:.1} GB moved today (limit {} GB).", (s.today_down + s.today_up) as f64 / GB, cfg.data_gb),
+            });
+        }
+        if cfg.swap_gb > 0 && s.swap_used as f64 >= f64::from(cfg.swap_gb) * GB {
+            push(
+                self,
+                "swap",
+                "Heavy swapping",
+                format!("{:.1} GB of memory is swapped to disk. Quit something big.", s.swap_used as f64 / GB),
+            );
+        }
+        if let Some(b) = &s.battery {
+            if cfg.battery_charged > 0 && cfg.battery_charged < 100 {
+                if b.plugged && b.percent >= cfg.battery_charged as f32 {
+                    if !self.charged_sent {
+                        self.charged_sent = true;
+                        push(self, "charged", "Battery charged", format!("Reached {:.0}%. You can unplug.", b.percent));
+                    }
+                } else if !b.plugged || b.percent + 5.0 < cfg.battery_charged as f32 {
+                    self.charged_sent = false;
+                }
+            }
+        }
+        if let Some(ssid) = s.wifi.as_ref().and_then(|w| w.ssid.clone()) {
+            if cfg.wifi_change && self.last_ssid.as_ref().is_some_and(|l| *l != ssid) {
+                self.fired.remove("wifi");
+                push(self, "wifi", "Wi-Fi network changed", format!("Now on {ssid}."));
+            }
+            self.last_ssid = Some(ssid);
+        }
+        if cfg.vpn {
+            let up = s.vpn.is_some();
+            if self.vpn_was.is_some_and(|was| was != up) {
+                self.fired.remove("vpn");
+                let body =
+                    s.vpn.as_ref().map_or("Traffic no longer goes through the tunnel.".to_string(), |(i, ip)| format!("{ip} on {i}."));
+                push(self, "vpn", if up { "VPN connected" } else { "VPN disconnected" }, body);
+            }
+            self.vpn_was = Some(up);
+        } else {
+            self.vpn_was = None;
+        }
+        if cfg.thermal && s.thermal >= 2 && self.thermal_was < 2 {
+            push(
+                self,
+                "thermal",
+                "Your Mac is slowing down to cool off",
+                "macOS reports a serious thermal state: performance is throttled.".into(),
+            );
+        }
+        self.thermal_was = s.thermal;
+        if cfg.break_min > 0 {
+            if self.idle_s >= 300.0 {
+                self.work_since = None; // away for five minutes: that was a break
+            } else {
+                let since = *self.work_since.get_or_insert(now);
+                if now.saturating_sub(since) >= u64::from(cfg.break_min) * 60 {
+                    self.work_since = Some(now);
+                    own.push(Alert {
+                        key: "break",
+                        title: "Time for a break".into(),
+                        body: format!("{} minutes at the Mac. Look 20 feet away for 20 seconds, stretch, drink some water.", cfg.break_min),
+                    });
+                }
+            }
+        } else {
+            self.work_since = None;
+        }
+        out.extend(own);
         // Long uptimes: a gentle reminder, once a day at most.
         let days = u64::from(cfg.restart_days);
         if days > 0 && s.uptime >= days * 86_400 && self.cooled("restart", now, 86_400) {
@@ -236,6 +330,56 @@ mod tests {
         let a = e.evaluate(1, &cfg, &mk(false), &ping::View::default(), None);
         assert_eq!(a.len(), 1);
         assert_eq!(a[0].key, "batt_low");
+    }
+
+    #[test]
+    fn quiet_hours_wrap_midnight() {
+        assert!(!quiet(3, 5, 5));
+        assert!(quiet(23, 22, 7) && quiet(3, 22, 7) && !quiet(12, 22, 7) && !quiet(7, 22, 7));
+        assert!(quiet(13, 12, 14) && !quiet(14, 12, 14));
+    }
+
+    #[test]
+    fn new_rules_fire_on_their_edges() {
+        let mut cfg = on();
+        cfg.wifi_change = true;
+        cfg.vpn = true;
+        cfg.swap_gb = 2;
+        cfg.battery_charged = 80;
+        cfg.data_gb = 1;
+        let v = ping::View::default();
+        let mut e = Engine::default();
+        let wifi = |n: &str| Some(crate::wifi::Wifi { ssid: Some(n.into()), ..Default::default() });
+        let mut s = Snapshot { wifi: wifi("Home"), ..Default::default() };
+        assert!(e_keys(&mut e, 1, &cfg, &s, &v).is_empty(), "first network and first VPN look are not changes");
+        s.wifi = wifi("Office");
+        s.vpn = Some(("utun4".into(), "100.64.0.2".into()));
+        assert_eq!(e_keys(&mut e, 2, &cfg, &s, &v), ["wifi", "vpn"]);
+        s.vpn = None;
+        assert_eq!(e_keys(&mut e, 3, &cfg, &s, &v), ["vpn"]);
+        s.swap_used = 3 << 30;
+        s.today_down = 2 << 30;
+        s.battery = Some(Battery { percent: 81.0, plugged: true, ..Default::default() });
+        assert_eq!(e_keys(&mut e, 4, &cfg, &s, &v), ["swap", "charged", "data"]);
+        assert!(e_keys(&mut e, 5, &cfg, &s, &v).is_empty(), "each once");
+        s.thermal = 2;
+        assert_eq!(e_keys(&mut e, 6, &cfg, &s, &v), ["thermal"]);
+        assert!(e_keys(&mut e, 7, &cfg, &s, &v).is_empty());
+    }
+
+    #[test]
+    fn break_reminder_counts_time_at_the_mac() {
+        let mut cfg = on();
+        cfg.break_min = 20;
+        let (v, s, mut e) = (ping::View::default(), Snapshot::default(), Engine::default());
+        assert!(e_keys(&mut e, 0, &cfg, &s, &v).is_empty());
+        assert!(e_keys(&mut e, 600, &cfg, &s, &v).is_empty());
+        assert_eq!(e_keys(&mut e, 1200, &cfg, &s, &v), ["break"]);
+        e.idle_s = 400.0; // walked away
+        assert!(e_keys(&mut e, 1300, &cfg, &s, &v).is_empty());
+        e.idle_s = 0.0;
+        assert!(e_keys(&mut e, 1400, &cfg, &s, &v).is_empty(), "the clock restarted after the break");
+        assert_eq!(e_keys(&mut e, 2600, &cfg, &s, &v), ["break"]);
     }
 
     #[test]

@@ -306,6 +306,37 @@ fn trusted_download(url: &str) -> bool {
 /// Updates include beta releases (GitHub pre-releases); set from the settings.
 pub static BETA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Message for a failed update check that is truthful about *why* (the API can 403 after 60
+/// requests an hour per IP, which shared IPs hit).
+const CHECK_FAILED: &str = "could not reach GitHub: you may be offline, or GitHub is temporarily refusing update checks; try again later";
+
+/// The tag in a `…/releases/tag/<tag>` URL (the target of the `releases/latest` redirect).
+fn tag_from_tag_url(url: &str) -> Option<String> {
+    let tag = url.trim().rsplit("/releases/tag/").next()?;
+    (!tag.is_empty() && !tag.contains('/') && !tag.contains('?') && !tag.contains('#')).then(|| tag.to_string())
+}
+
+/// A release asset's download URL from the known naming, without going through the GitHub API.
+fn release_asset_url(tag: &str, name: &str) -> String {
+    format!("https://github.com/{REPO}/releases/download/{tag}/{name}")
+}
+
+/// The newest release tag through `releases/latest`, which redirects to `…/releases/tag/<tag>`.
+/// The API allows 60 requests an hour per IP and returns 403 when that is spent (shared IPs hit
+/// it), so the redirect is the reliable way to answer "is there a newer release?".
+fn latest_tag_via_redirect() -> Option<String> {
+    for repo in [REPO, LEGACY_REPO] {
+        let url = format!("https://github.com/{repo}/releases/latest");
+        let args = ["-q", "-s", "-o", "/dev/null", "-w", "%{url_effective}", "-L", "-m", "8", &url];
+        if let Some(fin) = run_timeout("/usr/bin/curl", &args, 12) {
+            if let Some(tag) = tag_from_tag_url(&fin) {
+                return Some(tag);
+            }
+        }
+    }
+    None
+}
+
 /// Latest release's tag and JSON from GitHub. `args` are the curl options before the URL. On the
 /// beta channel that is the newest release of any kind (pre-releases included, drafts never).
 fn latest_release(args: &[&str], secs: u64, unreachable: &str) -> Result<(String, Value), String> {
@@ -333,7 +364,15 @@ fn newest_published(list: &Value) -> Option<Value> {
 }
 
 pub fn check_update(current: &str) -> Result<Update, String> {
-    let (tag, v) = latest_release(&["-fsSL", "-m", "8"], 12, "no public release found (or offline)")?;
+    // Prefer the redirect: it is not subject to the API's 60/hour rate limit. The beta channel
+    // needs the API list (pre-releases), so it keeps using the API.
+    if !BETA.load(std::sync::atomic::Ordering::Relaxed) {
+        if let Some(tag) = latest_tag_via_redirect() {
+            let url = format!("https://github.com/{REPO}/releases/tag/{tag}");
+            return Ok(Update { newer: is_newer(&tag, current), url, latest: tag });
+        }
+    }
+    let (tag, v) = latest_release(&["-fsSL", "-m", "8"], 12, CHECK_FAILED)?;
     Ok(Update { newer: is_newer(&tag, current), url: v["html_url"].as_str().unwrap_or("").to_string(), latest: tag })
 }
 
@@ -387,16 +426,32 @@ fn keep_rollback(bundle: &std::path::Path, version: &str) {
 /// swap fails half way.
 pub fn update_bundle(bundle: &std::path::Path, current: &str) -> Result<Option<String>, String> {
     use std::fs;
-    let (tag, v) = latest_release(&["-q", "-fsSL", "-m", "15"], 20, "could not reach GitHub")?;
+    // If the API is rate-limited (403), the redirect still gives the tag and the known release
+    // naming gives the download URLs, so updating never depends on the rate-limited API.
+    let api = latest_release(&["-q", "-fsSL", "-m", "15"], 20, "").ok();
+    let tag = api.as_ref().map(|(t, _)| t.clone()).or_else(latest_tag_via_redirect).ok_or(CHECK_FAILED)?;
     if !is_newer(&tag, current) {
         return Ok(None);
     }
-    let asset = |suffix: &str| {
-        v["assets"].as_array()?.iter().find_map(|a| {
-            let name = a["name"].as_str()?;
-            let url = a["browser_download_url"].as_str()?;
-            (name.ends_with(suffix) && trusted_download(url)).then(|| (name.to_string(), url.to_string()))
-        })
+    let version = tag.trim_start_matches('v');
+    let asset = |suffix: &str| -> Option<(String, String)> {
+        if let Some((_, v)) = &api {
+            if let Some(list) = v["assets"].as_array() {
+                if let Some(found) = list.iter().find_map(|a| {
+                    let name = a["name"].as_str()?;
+                    let url = a["browser_download_url"].as_str()?;
+                    (name.ends_with(suffix) && trusted_download(url)).then(|| (name.to_string(), url.to_string()))
+                }) {
+                    return Some(found);
+                }
+            }
+        }
+        let name = match suffix {
+            "-macOS.zip" => format!("Top-Frame-{version}-macOS.zip"),
+            "SHA256SUMS.txt" => "SHA256SUMS.txt".to_string(),
+            _ => return None,
+        };
+        Some((name.clone(), release_asset_url(&tag, &name)))
     };
     let (zip_name, zip_url) = asset("-macOS.zip").ok_or("the release has no app download")?;
     let (_, sums_url) = asset("SHA256SUMS.txt").ok_or("the release has no checksums")?;
@@ -965,4 +1020,15 @@ mod tests {
         assert!(t0.elapsed() < Duration::from_secs(3));
         assert_eq!(run_timeout("/bin/echo", &["hi"], 2).as_deref().map(str::trim), Some("hi"));
     }
+    #[test]
+    fn update_urls_do_not_need_the_rate_limited_api() {
+        assert_eq!(tag_from_tag_url("https://github.com/OLLAMA123/top-frame/releases/tag/v0.19.1").as_deref(), Some("v0.19.1"));
+        assert_eq!(tag_from_tag_url("https://github.com/OLLAMA123/top-frame/releases/latest"), None);
+        assert_eq!(tag_from_tag_url("https://github.com/x/releases/tag/"), None);
+        assert_eq!(
+            release_asset_url("v0.19.1", "Top-Frame-0.19.1-macOS.zip"),
+            "https://github.com/OLLAMA123/top-frame/releases/download/v0.19.1/Top-Frame-0.19.1-macOS.zip"
+        );
+    }
+
 }

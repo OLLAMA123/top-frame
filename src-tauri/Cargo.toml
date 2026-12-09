@@ -1,13 +1,12 @@
 [package]
 name = "topframe"
-version = "0.19.0"
+version = "0.19.1"
 description = "One tiny menu bar app: hide icons, watch your network, monitor your Mac."
 authors = ["Top Frame contributors"]
 license = "GPL-3.0-or-later"
 edition = "2021"
 rust-version = "1.92"
 repository = "https://github.com/OLLAMA123/top-frame"
-homepage = "https://github.com/OLLAMA123/top-frame"
 keywords = ["macos", "menu-bar", "system-monitor", "ping", "tauri"]
 categories = ["command-line-utilities", "gui"]
 

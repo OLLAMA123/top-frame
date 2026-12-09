@@ -374,6 +374,17 @@ The optional root helper is installed only when you explicitly enable Lid Action
 - Apple Silicon first. Release builds are universal but only tested on arm64. Not notarized yet.
 - Menu bar space is finite: macOS silently drops items that do not fit. Show fewer modules or use the Hide feature.
 
+## Roadmap
+
+| Release | Theme | What lands |
+| --- | --- | --- |
+| **0.17** | Modes | Gaming, Work, Meeting and Battery profiles that restore everything on exit, plus power-bank polish. |
+| **0.18** | Memory | A local system DVR: 24-hour history, sparklines, battery trend and one-click incident reports. |
+| **0.19** | Automate | Shortcuts, `topframe://`, `topframe status --json` and a read-only MCP server for AI agents. |
+| **1.0** | Platform | Menu bar folders, an xbar/SwiftBar-compatible plugin runtime and an agent bridge. |
+
+The big one is **1.0**: folders for the menu bar, plugins that already exist, and a local MCP bridge so agents can ask your Mac how it is doing. Principles, scope and the parking lot: **[ROADMAP.md](ROADMAP.md)**.
+
 ## Development
 
 ```bash

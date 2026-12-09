@@ -53,14 +53,22 @@
     {"id": "ocean", "name": "Ocean", "scheme": "dark", "c": ["#08222f", "#0d3040", "#22d3ee", "#34d399", "#a78bfa", "#fb923c"]}, 
     {"id": "forest", "name": "Forest", "scheme": "dark", "c": ["#13211a", "#1b2e24", "#4ade80", "#4ade80", "#c4b5fd", "#fb923c"]}, 
     {"id": "sunset", "name": "Sunset", "scheme": "light", "c": ["#fff4ee", "#ffffff", "#f2643d", "#22a55a", "#a855f7", "#f2643d"]}, 
-    {"id": "paper", "name": "Paper", "scheme": "light", "c": ["#fbfbf8", "#ffffff", "#0969da", "#1a7f37", "#8250df", "#bc4c00"]}];
+    {"id": "paper", "name": "Paper", "scheme": "light", "c": ["#fbfbf8", "#ffffff", "#0969da", "#1a7f37", "#8250df", "#bc4c00"]},
+    {"id": "candy-cane", "name": "Candy Cane", "scheme": "light", "c": ["#fff1f2", "#ffe4e6", "#d81e3f", "#15803d", "#db2777", "#ea580c"]},
+    {"id": "snowfall", "name": "Snowfall", "scheme": "light", "c": ["#f3f7fd", "#e6effc", "#2f6fed", "#15803d", "#7c3aed", "#0891b2"]},
+    {"id": "evergreen", "name": "Evergreen", "scheme": "dark", "c": ["#07130d", "#122c1e", "#d4af37", "#34d399", "#f9a8d4", "#fb923c"]},
+    {"id": "midnight-gold", "name": "Midnight Gold", "scheme": "dark", "c": ["#08080f", "#1a1a28", "#e6b450", "#22c55e", "#fb7185", "#f59e0b"]}];
   /** Colour variables a custom theme may set (export writes these, import accepts any --name). */
   const THEME_VARS = ["--bg", "--panel", "--bar", "--fg", "--fg2", "--fg3", "--accent", "--ok", "--warn", "--bad", "--blue", "--cyan", "--teal", "--mint", "--green", "--yellow", "--orange", "--red", "--pink", "--purple", "--indigo", "--gray"];
   const cleanVars = (o) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([k, v]) => /^--[a-z0-9-]{1,40}$/.test(k) && typeof v === "string" && v.length < 200 && !/[;{}<>]/.test(v)));
   let themeKey = "";
   /** Applies the theme prefs; cheap when nothing changed, so every tick can call it (the settings window may change them). */
   function applyTheme() {
-    const id = pref("theme", "system"), mode = pref("appearance", "auto"), acc = pref("accent", ""), zoom = pref("textsize", "100"), dense = pref("density", "") === "compact", custom = pref("customtheme", "");
+    // A theme can disappear between versions (or a custom id can be mistyped). Fall back to System
+    // instead of leaving the gallery with no selection and the palette with no checkmark.
+    let id = pref("theme", "system");
+    if (!THEMES.some((t) => t.id === id)) { id = "system"; setPref("theme", id); }
+    const mode = pref("appearance", "auto"), acc = pref("accent", ""), zoom = pref("textsize", "100"), dense = pref("density", "") === "compact", custom = pref("customtheme", "");
     const key = [id, mode, acc, zoom, dense, custom].join("|");
     if (key === themeKey) return;
     themeKey = key;
@@ -340,7 +348,7 @@
     $("#b-pin").addEventListener("click", () => pin(!$("#b-pin").classList.contains("on")));
     $("#b-quit").addEventListener("click", () => call("quit"));
     $("#b-cmd").addEventListener("click", () => palette());
-    $("#b-pause").addEventListener("click", async () => { const s = await call("settings_get"); if (ok(s)) await call("settings_set", { settings: { ...s, paused: !s.paused } }); });
+    $("#b-pause").addEventListener("click", async () => { const s = await call("settings_get"); if (!ok(s)) return toast(errText(s)); const r = await call("settings_set", { settings: { ...s, paused: !s.paused } }); if (!ok(r)) toast(errText(r)); });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" || (e.metaKey && e.key.toLowerCase() === "w")) closeWindow();
       if (e.metaKey && e.key >= "1" && e.key <= "4") { e.preventDefault(); selectTab(TABS[+e.key - 1]); }
@@ -1711,7 +1719,7 @@
     if (window.__WELCOME) {
       const w = tpl(`<div class="hero-card"><div><h2>Welcome to Top Frame</h2><p>Your Mac, at a glance, in about 21 MB.</p><ol><li>CPU, memory and ping now live in your menu bar, top right.</li><li>Click any of them for the dashboard, right-click for the menu.</li><li>Nothing there? Allow Top Frame under <b>System Settings › Menu Bar</b>.</li></ol><div class="pill" data-r="act"></div></div></div>`);
       const act = $("[data-r=act]", w);
-      act.append(btn("Open Menu Bar settings", () => call("open_menubar_settings")), btn("Got it", async () => { await call("settings_set", { settings: S }); closeWindow(); }, "primary"));
+      act.append(btn("Open Menu Bar settings", () => call("open_menubar_settings")), btn("Got it", async () => { const r = await call("settings_set", { settings: S }); if (ok(r)) closeWindow(); else flash(errText(r)); }, "primary"));
       out.push(w);
     }
     out.push(

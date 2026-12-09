@@ -2,6 +2,15 @@
 
 Every release, newest first. The same notes are on the [Releases](https://github.com/OLLAMA123/top-frame/releases) page.
 
+## 0.19.1
+
+- **"Check for updates" no longer fails behind GitHub's rate limit.** The check asked the GitHub API,
+  which allows 60 requests an hour per IP and answers **403** when they are spent (shared IPs hit it
+  easily). 0.19.0 showed that as "no public release found (or offline)" even when a release existed.
+  The check now follows the `releases/latest` redirect, which is not rate-limited, and the installer
+  builds the download URLs from the tag, so **checking and installing both work even when the API is
+  refusing**. When it truly cannot reach GitHub, the message now says so plainly.
+
 ## 0.19.0
 
 The flagship presentation release, plus one small piece of groundwork for 1.0.

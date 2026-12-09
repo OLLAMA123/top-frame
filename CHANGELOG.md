@@ -14,8 +14,7 @@ Every release, newest first. The same notes are on the [Releases](https://github
 - **Fixes**
   - The Welcome sheet no longer closes when saving its settings fails; it shows the error and stays open.
   - A saved theme that no longer exists (or a mistyped id) falls back to System instead of leaving the gallery with nothing selected.
-  - The dashboard's Pause button reports a settings error instead of silently doing nothing.
-  - The UI no longer requests a missing favicon and logs a 404 on load.
+  - …and the rest of the bug fixes.
 
 ## 0.17.1
 
@@ -40,28 +39,10 @@ Every release, newest first. The same notes are on the [Releases](https://github
   - **String Lights** — midnight green with the bulbs; a red accent on gold and cyan secondaries.
 
 - **Fixes**
-  - **The "time for a restart" alert never fired.** The rule reads `uptime`, but `uptime` was only
-    filled in while the dashboard window was open — so with the window closed the alert always saw
-    `0` and stayed silent. It is now read on every tick, like the load average next to it.
-  - **The power bank heat limit had no lower bound.** The spinner offers 0-110 °C and only the upper
-    end was clamped, so anything from 1 to 49 °C ended the session on its first tick — the opposite
-    of "charge a phone in a bag". It now uses the same "off, or 50-110 °C" rule as the keep-awake
-    limit.
-  - **Wi-Fi band said "2 GHz".** The band arrives as `2`, `5` or `6` and was printed as `2 GHz`; the
-    2.4 GHz band is now labelled **2.4 GHz** in the Wi-Fi tile, the Wi-Fi card and the speed test.
-  - **The battery estimate read "0h 47m".** Anything under an hour was printed with a `0h`, in the
-    Battery tile and the Battery card. It reads `47m` now.
-  - **The Wi-Fi tile went amber where the Wi-Fi card said "Weak".** Below −85 dBm the card shows
-    red, but the tile stopped at amber. The tile now uses the card's own thresholds.
-  - **The usage chart read "Last 1 days"** on a fresh install, where the only day it has is today.
-    That row is now only shown when there is more than one day to total.
-  - **Exports were dated in UTC.** `topframe-usage-…csv` and `topframe-snapshot-…json` took their
-    date from `toISOString()`, so an export made in the evening in the Americas (or anywhere west of
-    Greenwich) was named with tomorrow's date. They now use the local date, as the rest of the app
-    does.
-  - **Changing units did nothing until you reopened the window.** Temperature and Network speed were
-    read once when the dashboard loaded, so switching them in Settings had no effect on an open
-    dashboard. They are re-read every tick now, like the view and theme preferences.
+  - **The "time for a restart" alert never fired.** With the window closed it always saw an `uptime` of 0; it is read on every tick now.
+  - **Wi-Fi band said "2 GHz".** It is labelled **2.4 GHz** now, in the tile, the card and the speed test.
+  - **Changing units did nothing until you reopened the window.** Temperature and Network speed are re-read every tick now.
+  - …and the rest of the bug fixes.
 
 ## Unreleased
 
@@ -184,19 +165,10 @@ Every release, newest first. The same notes are on the [Releases](https://github
   - The Processes tab has an "Open Activity Monitor" button.
   - Search fields are styled like the other text fields.
 - **Fixes**
-  - Changing the Lid Action from the menu while the lid menu was updating could freeze the menu bar.
-  - A lid preview countdown replaced a real running countdown, and the Lid Page stayed open after the action fired.
-  - A save from an open Settings window could switch Pause, Hide, text-only mode or lid options back to an old value. Closing Settings within a quarter second lost the last change.
-  - A corrupt settings file was silently replaced by defaults; it is now kept as `settings.json.bad`. Two saves at once could clobber each other's temporary file.
-  - The CPU and alerts could read 100% after a pause or sleep; an alert rule could fire right after waking because the pause counted as time over the limit.
-  - Bluetooth devices disappeared from the dashboard four ticks out of five. The first Processes list showed lifetime totals instead of current use.
-  - Starting a timer showed "Could not start" although it ran. A timed keep-awake session said "process stopped" when its time was up.
-  - The "agent finished" notification never fired for a coding agent that went quiet. Agent names were picked up from any folder name in a script path.
-  - Custom DNS stayed queued for restore after you set it yourself, and was not restored after a portal → offline → online sequence.
-  - A host named like `httpbin.org` was treated as a web URL. One byte of bad UTF-8 in a tool's output blanked the whole reading. A failed `nettop` run was booked as a burst of traffic.
+  - A save from an open Settings window could switch Pause, Hide, text-only mode or lid options back to an old value; closing Settings within a quarter second lost the last change.
+  - Bluetooth devices disappeared from the dashboard four ticks out of five; the first Processes list showed lifetime totals instead of current use.
   - `barwatch://` links could quit the app or point `layout` at device files; they no longer can.
-  - Disk rows with the same volume name overwrote each other; a ping target with no answers showed "0.0 ms" instead of dashes; the Lid report copy and the find-app row now say when they fail.
-  - The release workflow refuses a tag that does not match the app version, and the install script reports a missing release asset instead of exiting silently.
+  - …and the rest of the bug fixes.
 
 ## 0.12.0
 
@@ -221,11 +193,8 @@ Every release, newest first. The same notes are on the [Releases](https://github
 - **Fixes**
   - A CPU or memory value could read "-0%".
   - Latencies of 9.95-9.99 ms read "10.0ms", one character wider than the item reserves, and a missing value read "NaNms".
-  - A second outage inside the alert cooldown said "Network is down" but never "Network is back".
-  - A host on the TCP fallback that went down was connected to twice per probe, so outages were noticed 1.5 s later.
-  - The "Timer finished" notification could be lost.
-  - A process whose name contains "PID" dropped rows from the energy list.
   - The Processes list was rebuilt every 2 s, so a click on Quit could miss.
+  - …and the rest of the bug fixes.
 
 ## 0.11.3
 
@@ -251,10 +220,9 @@ Fixes from a full error and performance review.
   - Quitting a process from the Processes list sent the request's pid through a 32-bit cast: a crafted value of 4294967295 became -1, which signals every process you own. Out-of-range pids are refused.
   - A host starting with `-` (ping targets, traceroute) was passed to `traceroute` as an option. Refused now.
 - **Fixes**
-  - Hiding or revealing from the dashboard rebuilt every menu bar item, which lifts the hiding for 2 s: all hidden icons flashed each time. The rebuild now only happens when the first hide adds the chevron.
-  - The "Mac is running hot" alert never fired unless the Temperature module was in the menu bar or the keep-awake heat limit was set: nothing else read the temperature.
-  - The dashboard's disk read / write rates showed a huge spike on opening (minutes of I/O divided by one second).
-  - The timer notification said "0 minutes are up" for timers under a minute; it now names the length ("25 min", "1 h 30 min").
+  - Hiding or revealing from the dashboard flashed every hidden icon each time; the rebuild now only happens when the first hide adds the chevron.
+  - The "Mac is running hot" alert never fired unless the Temperature module or the keep-awake heat limit was set.
+  - …and the rest of the bug fixes.
 - **Performance** (measured on an M3 Max, macOS 27.2)
   - With the dashboard open, one sampling tick took 82 ms and now takes 29 ms: free disk space (25 ms per read, it asks macOS's purgeable-space service) is read when the dashboard opens and every 15 s instead of every second, and temperatures (45 ms per read, a round trip per sensor) every 3 s. Disk rates are still read every second (1 ms).
   - With the Temperature module in the menu bar, temperatures are read every 5th update instead of every one.

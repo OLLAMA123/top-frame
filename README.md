@@ -64,12 +64,12 @@ It also replaces PingBar: hide icons, stats, ping, keep awake and charge limitin
 ### New in 0.17.1
 
 - **A new theme: String Lights**, plus **Christmas lights** — a switchable string of twinkling bulbs across the top of the window, on top of any theme (Settings › Appearance, or the *Christmas lights* command in ⌘K). That makes **23 themes**. Every Christmas theme is written out palette by palette in [docs/THEMES.md](docs/THEMES.md).
-- **Fixes:** the *time for a restart* alert now fires with the dashboard closed (it read an `uptime` that was only filled in while a window was open); the power-bank heat limit can no longer be set below 50 °C, where it ended the session on the first tick; the Wi-Fi band no longer reads "2 GHz" (it is *2.4 GHz*); the battery estimate no longer reads "0h 47m"; the Wi-Fi tile matches the Wi-Fi card below −85 dBm; the usage chart no longer says "Last 1 days"; exported CSV/JSON files use the local date instead of UTC; and changing Temperature or Network speed units applies to an open dashboard at once.
+- **Fixes** — a few of note, plus the rest: the *time for a restart* alert now fires with the dashboard closed; the Wi-Fi band reads *2.4 GHz* instead of "2 GHz"; and changing Temperature or Network speed units now applies to an open dashboard at once. The rest of the bug fixes are in the [changelog](CHANGELOG.md).
 
 ### New in 0.17
 
 - **Four Christmas themes:** Candy Cane (red and white), Snowfall (icy blue), Evergreen (pine and gold) and Midnight Gold (near-black and gold) in Settings › Appearance — 22 themes in all.
-- **Fixes:** the Welcome sheet stays open and explains a failed save, a removed theme falls back to System, the dashboard's Pause button reports an error instead of failing silently, and the UI no longer logs a missing-favicon 404.
+- **Fixes:** the Welcome sheet stays open and explains a failed save, the dashboard's Pause button reports an error instead of failing silently — and the rest of the bug fixes are in the [changelog](CHANGELOG.md).
 
 ### New in 0.16
 

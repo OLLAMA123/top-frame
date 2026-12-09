@@ -10,7 +10,7 @@ use crate::{
     ping::lock,
     rpc,
     settings::{AwakeSettings, HideSettings, LidSettings, Settings},
-    stats, tools, ui, wifi,
+    stats, system, tools, ui, wifi,
 };
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -27,7 +27,7 @@ use std::{
 };
 use tauri::{
     async_runtime::JoinHandle,
-    menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
+    menu::{CheckMenuItem, Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu},
     AppHandle, Manager, RunEvent, Wry,
 };
 use tauri_plugin_autostart::ManagerExt;
@@ -65,6 +65,9 @@ struct MenuParts {
     lid_cancel: MenuItem<Wry>,
     /// Last (title, armed, skip, pending) shown, so ticks only touch the menu on a change.
     lid_shown: Mutex<(String, bool, bool, bool)>,
+    /// Every entry in menu order with its `MENU_ITEMS` group ("" = always shown), so leaving
+    /// groups out (Settings › Menu bar) rebuilds the menu from the same items.
+    all: Vec<(&'static str, MenuItemKind<Wry>)>,
 }
 
 /// What power bank mode changed, so it can be put back when the mode stops.
@@ -115,6 +118,20 @@ pub struct AppState {
     dns_applied: Mutex<Option<String>>,
     dns_restore: Mutex<Option<String>>,
     started: Instant,
+    /// Pomodoro rounds riding on the timer.
+    pomo: Mutex<Option<Pomo>>,
+    /// Text for the dashboard's menu bar app finder (`topframe search`), taken once.
+    search_q: Mutex<String>,
+}
+
+/// Focus rounds and breaks, one after the other on the timer.
+#[derive(Clone, Copy, Serialize)]
+struct Pomo {
+    work: u64,
+    rest: u64,
+    round: u32,
+    rounds: u32,
+    on_break: bool,
 }
 
 impl AppState {
@@ -155,6 +172,27 @@ fn menu_rows(cfg: &Settings, s: &stats::Snapshot, v: &ping::View) -> Vec<String>
         Some(t) => format!("Ping    {} · {} · loss {:.0}%", fmt::ms(t.last.unwrap_or(0.0)), t.host, t.loss),
         None => format!("Ping    {}", bar::ping_text(cfg, v).unwrap_or_else(|| "off".into())),
     };
+    // PingBar's menu: a Unicode sparkline of the recent pings, and how far loss sampling got.
+    let first = v.targets.first();
+    let spark = first.map_or_else(
+        || "Ping graph    —".to_string(),
+        |t| {
+            let hist: Vec<Option<f32>> = t.hist.iter().rev().take(24).rev().copied().collect();
+            format!("{}    avg {} · min {} · max {}", sparkline(&hist), fmt::ms(t.avg), fmt::ms(t.min), fmt::ms(t.max))
+        },
+    );
+    let collecting = first.map_or_else(
+        || "Loss    —".to_string(),
+        |t| {
+            format!(
+                "Loss    {:.1}% · {} of {} samples · {}",
+                t.loss,
+                t.samples.min(cfg.loss_window as usize),
+                cfg.loss_window,
+                cfg.loss_mode
+            )
+        },
+    );
     vec![
         format!("CPU    {}", fmt::pct(s.cpu)),
         format!("Memory    {} of {}", fmt::gb(s.mem_used), fmt::gb(s.mem_total)),
@@ -163,14 +201,30 @@ fn menu_rows(cfg: &Settings, s: &stats::Snapshot, v: &ping::View) -> Vec<String>
         batt,
         saved,
         ping,
+        spark,
+        collecting,
     ]
+}
+
+/// `▁▃▅█` blocks for latencies, `·` for a lost probe.
+fn sparkline(hist: &[Option<f32>]) -> String {
+    const BLOCKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    let ok: Vec<f32> = hist.iter().flatten().copied().collect();
+    let (lo, hi) = (ok.iter().copied().fold(f32::MAX, f32::min), ok.iter().copied().fold(0.0, f32::max));
+    hist.iter()
+        .map(|v| match v {
+            None => '·',
+            Some(_) if hi - lo < 0.5 => BLOCKS[1],
+            Some(v) => BLOCKS[(((v - lo) / (hi - lo)) * 7.0).round().clamp(0.0, 7.0) as usize],
+        })
+        .collect()
 }
 
 /// The menu rows as plain text (`topframe stats`, "Copy Stats").
 fn stats_text(st: &AppState) -> String {
     let (cfg, snap) = (lock(&st.cfg).clone(), lock(&st.snap).clone());
     let view = lock(&st.ping).view();
-    menu_rows(&cfg, &snap, &view).iter().map(|r| r.split_whitespace().collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n")
+    menu_rows(&cfg, &snap, &view).iter().take(7).map(|r| r.split_whitespace().collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n")
 }
 
 /// Menu rows are updated here; the status item widgets are drawn and pushed on the main thread.
@@ -207,6 +261,31 @@ fn timer_left_of(timer: &Mutex<Option<(Instant, u64)>>) -> Option<(u64, u64)> {
 }
 
 fn timer_start(app: &AppHandle, secs: u64) {
+    *lock(&app.state::<AppState>().pomo) = None;
+    timer_run(app, secs);
+}
+
+/// Pomodoro: `rounds` focus rounds of `work` seconds with `rest` second breaks in between.
+fn pomodoro_start(app: &AppHandle, work: u64, rest: u64, rounds: u32) {
+    *lock(&app.state::<AppState>().pomo) = Some(Pomo { work, rest, round: 1, rounds: rounds.max(1), on_break: false });
+    timer_run(app, work);
+}
+
+/// The next phase when a pomodoro timer ends: (seconds, title, body), or `None` when done.
+fn pomo_next(p: &mut Pomo) -> Option<(u64, String, String)> {
+    if p.on_break {
+        p.on_break = false;
+        p.round += 1;
+        Some((p.work, "Break over".into(), format!("Focus round {} of {}.", p.round, p.rounds)))
+    } else if p.round >= p.rounds {
+        None
+    } else {
+        p.on_break = true;
+        Some((p.rest, format!("Focus round {} of {} done", p.round, p.rounds), format!("Take a {} break.", span(p.rest))))
+    }
+}
+
+fn timer_run(app: &AppHandle, secs: u64) {
     let st = app.state::<AppState>();
     let end = Instant::now() + Duration::from_secs(secs);
     *lock(&st.timer) = Some((end, secs));
@@ -218,7 +297,20 @@ fn timer_start(app: &AppHandle, secs: u64) {
         let still_ours = lock(&st.timer).is_some_and(|(e, _)| e == end);
         if still_ours {
             *lock(&st.timer) = None;
-            alerts::notify("Timer finished", &format!("Your {} timer is up.", span(secs)));
+            let sound = lock(&st.cfg).timer_sound;
+            let pomo = lock(&st.pomo).is_some();
+            let next = lock(&st.pomo).as_mut().and_then(pomo_next);
+            match next {
+                Some((secs, title, body)) => {
+                    alerts::notify_sound(&title, &body, sound);
+                    timer_run(&a, secs);
+                }
+                None if pomo => {
+                    *lock(&st.pomo) = None;
+                    alerts::notify_sound("Pomodoro complete", "Every focus round is done. Nice work.", sound);
+                }
+                None => alerts::notify_sound("Timer finished", &format!("Your {} timer is up.", span(secs)), sound),
+            }
             st.wake();
         }
     });
@@ -226,6 +318,7 @@ fn timer_start(app: &AppHandle, secs: u64) {
 
 fn timer_stop(st: &AppState) {
     *lock(&st.timer) = None;
+    *lock(&st.pomo) = None;
     st.wake();
 }
 
@@ -1142,8 +1235,23 @@ fn temp_limit(powerbank: bool, awake: u32, powerbank_limit: u32) -> u32 {
     }
 }
 
+/// The keep-awake schedule is on at `weekday` (0 = Monday) and `minute` after midnight. A window
+/// that ends before it starts runs past midnight.
+fn in_schedule(a: &AwakeSettings, weekday: u8, minute: u32) -> bool {
+    if !a.schedule {
+        return false;
+    }
+    let (from, to) = (a.schedule_from, a.schedule_to);
+    if from <= to {
+        a.schedule_days.contains(&weekday) && (from..to).contains(&minute)
+    } else {
+        // Overnight: the evening belongs to today, the early morning to yesterday's schedule.
+        (minute >= from && a.schedule_days.contains(&weekday)) || (minute < to && a.schedule_days.contains(&((weekday + 6) % 7)))
+    }
+}
+
 /// Once per sampler tick: sessions that ran out, the battery and heat limits and the triggers.
-fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snapshot, timer_on: bool) {
+fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snapshot, timer_on: bool, privacy: (bool, bool)) {
     // The mode's session ended on its own (the battery floor was reached, or the app was told to
     // stop): leave the mode too, putting the changed settings back.
     if powerbank_on(st) && !awake_on(st) {
@@ -1199,6 +1307,16 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
         (ssid.is_some_and(|s| a.wifi.iter().any(|n| n == s)), format!("On Wi-Fi {}", ssid.unwrap_or(""))),
         (apps_on, "An app from your list runs".to_string()),
         (a.external_display && lid::external_displays() > 0, "An external display is connected".to_string()),
+        (a.calls && (privacy.0 || privacy.1), "A call is on (camera or microphone in use)".to_string()),
+        (a.audio && system::audio_playing(), "Audio is playing".to_string()),
+        (
+            {
+                use chrono::{Datelike, Timelike};
+                let now = chrono::Local::now();
+                in_schedule(a, now.weekday().num_days_from_monday() as u8, now.hour() * 60 + now.minute())
+            },
+            "Scheduled hours".to_string(),
+        ),
     ];
     // Background work: the Mac must stay up, the screen may sleep.
     let bg = [(agents_on, format!("{working} working")), (net_on, "A download or upload is running".to_string())];
@@ -1288,7 +1406,7 @@ fn spawn_sampler(app: AppHandle) {
                     // Keep-awake keeps its own books while monitoring pauses: a timed session must
                     // still end (and run its end action) on time.
                     let snap = lock(&st.snap).clone();
-                    awake_tick(&a, &st, &cfg, &snap, timer.is_some());
+                    awake_tick(&a, &st, &cfg, &snap, timer.is_some(), (false, false));
                     sync_awake_text(&st);
                     let a2 = a.clone();
                     let _ = a.run_on_main_thread(move || bar::mark_paused(&mut lock(&a2.state::<AppState>().bar)));
@@ -1310,8 +1428,9 @@ fn spawn_sampler(app: AppHandle) {
                         // Power bank mode reads it even when quiet: its safety stop needs it.
                         temps: (!quiet && (has("temp") || aw.max_temp_c > 0 || cfg.alerts.enabled && cfg.alerts.temp_c > 0))
                             || (quiet && (aw.max_temp_c > 0 || cfg.powerbank.max_temp_c > 0)),
-                        // The Wi-Fi module itself, or the network trigger (which needs the name).
-                        wifi: !quiet && (has("wifi") || !aw.wifi.is_empty()),
+                        // The Wi-Fi module itself, the network trigger (which needs the name) or its alert.
+                        wifi: !quiet && (has("wifi") || !aw.wifi.is_empty() || cfg.alerts.enabled && cfg.alerts.wifi_change),
+                        ifaces: !quiet && cfg.alerts.enabled && cfg.alerts.vpn,
                         detail: ui && !quiet,
                         net_apps: cfg.net_apps && !quiet,
                         sensors: !quiet && (has("power") || has("fan")),
@@ -1322,7 +1441,13 @@ fn spawn_sampler(app: AppHandle) {
                     *lock(&st.snap) = snap.clone();
                     on_battery = snap.battery.as_ref().is_some_and(|b| !b.plugged);
                     let view = lock(&st.ping).view();
-                    awake_tick(&a, &st, &cfg, &snap, timer.is_some());
+                    // Camera and microphone: two property reads, only while something shows or uses them.
+                    let privacy = if !quiet && (has("privacy") || aw.calls) {
+                        (system::camera_in_use(), system::mic_in_use())
+                    } else {
+                        (false, false)
+                    };
+                    awake_tick(&a, &st, &cfg, &snap, timer.is_some(), privacy);
                     sync_awake_text(&st);
                     sync_nosleep(&a);
 
@@ -1338,8 +1463,19 @@ fn spawn_sampler(app: AppHandle) {
                             e
                         };
                         if cfg.alerts.enabled {
-                            for al in lock(&st.alerts).evaluate(now, &cfg.alerts, &snap, &view, event.as_ref()) {
-                                alerts::notify(&al.title, &al.body);
+                            let mut engine = lock(&st.alerts);
+                            engine.idle_s = if cfg.alerts.break_min > 0 { system::idle_secs() } else { 0.0 };
+                            let fired = engine.evaluate(now, &cfg.alerts, &snap, &view, event.as_ref());
+                            drop(engine);
+                            let hour = {
+                                use chrono::Timelike;
+                                chrono::Local::now().hour()
+                            };
+                            // Quiet hours: the rules still keep their books, nothing is shown.
+                            if !alerts::quiet(hour, cfg.alerts.quiet_from, cfg.alerts.quiet_to) {
+                                for al in fired {
+                                    alerts::notify(&al.title, &al.body);
+                                }
                             }
                         }
                         if cfg.dns_auto_revert {
@@ -1348,7 +1484,7 @@ fn spawn_sampler(app: AppHandle) {
                         prev_captive.clone_from(&view.captive.state);
                     }
                     let awake = awake_on(&st).then(|| awake_left(&st));
-                    let ctx = bar::Ctx { timer, hide_open: hide::mode() != hide::Mode::Hidden, clock: bar::clock(&cfg), awake };
+                    let ctx = bar::Ctx { timer, hide_open: hide::mode() != hide::Mode::Hidden, clock: bar::clock(&cfg), awake, privacy };
                     refresh(&a, &st, &cfg, snap, view, ctx);
                 }
                 if !powerbank_on(&st) && watched.elapsed() >= Duration::from_secs(20) {
@@ -1435,7 +1571,7 @@ fn spawn_updater(app: &AppHandle) {
 fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
     let row = |text: &str| MenuItem::with_id(app, "open", text, true, None::<&str>);
     let head = MenuItem::with_id(app, "head", concat!("Top Frame ", env!("CARGO_PKG_VERSION")), false, None::<&str>)?;
-    let rows = ["CPU", "Memory", "Disk", "Network", "Battery", "Avoided", "Ping"]
+    let rows = ["CPU", "Memory", "Disk", "Network", "Battery", "Avoided", "Ping", "Ping graph", "Loss"]
         .into_iter()
         .map(|t| row(t).map(|r| (r, String::new())))
         .collect::<tauri::Result<Vec<_>>>()?;
@@ -1504,14 +1640,35 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
     let quit = MenuItem::with_id(app, "quit", "Quit Top Frame", true, Some("CmdOrCtrl+Q"))?;
     let (s1, s2, s3) = (PredefinedMenuItem::separator(app)?, PredefinedMenuItem::separator(app)?, PredefinedMenuItem::separator(app)?);
 
-    let mut items: Vec<&dyn IsMenuItem<Wry>> = vec![&head, &s1];
-    items.extend(rows.iter().map(|(r, _)| r as &dyn IsMenuItem<Wry>));
-    items.extend([&s2 as &dyn IsMenuItem<Wry>, &open, &settings, &copy, &numbers]);
-    if let Some((h, r)) = &hide_items {
-        items.extend([h as &dyn IsMenuItem<Wry>, r]);
+    let (mi, ck, sub) = (MenuItemKind::MenuItem, MenuItemKind::Check, MenuItemKind::Submenu);
+    let sep = |s: &PredefinedMenuItem<Wry>| MenuItemKind::Predefined(s.clone());
+    let mut all: Vec<(&'static str, MenuItemKind<Wry>)> = vec![("", mi(head.clone())), ("", sep(&s1))];
+    for (i, (r, _)) in rows.iter().enumerate() {
+        all.push((if i < 7 { "stats" } else { "sparkline" }, mi(r.clone())));
     }
-    items.extend([&awake as &dyn IsMenuItem<Wry>, &awake_for, &awake_lid, &powerbank, &lid_menu, &timer, &pause, &s3, &quit]);
-    let menu = Menu::with_items(app, &items)?;
+    all.extend([
+        ("", sep(&s2)),
+        ("", mi(open.clone())),
+        ("", mi(settings.clone())),
+        ("copy", mi(copy.clone())),
+        ("numbers", ck(numbers.clone())),
+    ]);
+    if let Some((h, r)) = &hide_items {
+        all.extend([("hide", ck(h.clone())), ("hide", mi(r.clone()))]);
+    }
+    all.extend([
+        ("awake", ck(awake.clone())),
+        ("awake", sub(awake_for.clone())),
+        ("awake", ck(awake_lid.clone())),
+        ("powerbank", ck(powerbank.clone())),
+        ("lid", sub(lid_menu.clone())),
+        ("timer", sub(timer.clone())),
+        ("pause", ck(pause.clone())),
+        ("", sep(&s3)),
+        ("", mi(quit.clone())),
+    ]);
+    let menu = Menu::new(app)?;
+    fill_menu(&menu, &all, &cfg.menu_hide);
     Ok(MenuParts {
         menu,
         rows: Mutex::new(rows),
@@ -1527,7 +1684,24 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         lid_skip,
         lid_cancel,
         lid_shown: Mutex::default(),
+        all,
     })
+}
+
+/// (Re)fills `menu` with every entry whose group is not in `hide`, never two separators in a row.
+fn fill_menu(menu: &Menu<Wry>, all: &[(&'static str, MenuItemKind<Wry>)], hide: &[String]) {
+    for it in menu.items().unwrap_or_default() {
+        let _ = menu.remove(&it);
+    }
+    let mut last_sep = true;
+    let shown: Vec<&MenuItemKind<Wry>> = all.iter().filter(|(g, _)| g.is_empty() || !hide.iter().any(|h| h == g)).map(|(_, i)| i).collect();
+    for it in shown {
+        let is_sep = matches!(it, MenuItemKind::Predefined(_));
+        if !(is_sep && last_sep) {
+            let _ = menu.append(it);
+        }
+        last_sep = is_sep;
+    }
 }
 
 fn set_paused(app: &AppHandle, paused: bool) {
@@ -1623,6 +1797,60 @@ fn on_menu(app: &AppHandle, id: &str) {
             }
         }
         "quit" => app.exit(0),
+        _ => {}
+    }
+}
+
+/// Shortcuts registered now, with the `HOTKEYS` id each one runs.
+static HOTKEYS_ON: Mutex<Vec<(tauri_plugin_global_shortcut::Shortcut, &'static str)>> = Mutex::new(Vec::new());
+
+/// The accelerator for a `HOTKEYS` id: the user's choice, else the default ("" = none).
+fn hotkey_of<'a>(cfg: &'a Settings, id: &str) -> &'a str {
+    cfg.hotkeys.get(id).map_or_else(|| crate::settings::HOTKEYS.iter().find(|h| h.0 == id).map_or("", |h| h.1), String::as_str)
+}
+
+/// Global shortcuts work on every Mac; the hide ones only where hiding does. A shortcut another
+/// app holds is skipped: not an error worth failing start-up for.
+fn register_hotkeys(app: &AppHandle, cfg: &Settings) {
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+    let mut on = lock(&HOTKEYS_ON);
+    on.clear();
+    for (id, _, _) in crate::settings::HOTKEYS {
+        let needs_hide = matches!(id, "toggle" | "reveal_all" | "find");
+        if needs_hide && !hide::supported() {
+            continue;
+        }
+        let Ok(sc) = hotkey_of(cfg, id).parse::<Shortcut>() else { continue };
+        if on.iter().any(|(k, _)| k.id() == sc.id()) {
+            continue; // the same keys twice: the first action keeps them
+        }
+        if gs.register(sc).is_ok() {
+            on.push((sc, id));
+        }
+    }
+}
+
+fn hotkey_action(app: &AppHandle, id: &str) {
+    match id {
+        "toggle" => hide_toggle(app),
+        "reveal_all" => hide_reveal_all(app),
+        "dashboard" => ui::open(app, "popover", None),
+        "find" => ui::open_section_popover(app, "search"),
+        "awake" => awake_toggle(app),
+        "pause" => {
+            let on = !lock(&app.state::<AppState>().cfg).paused;
+            set_paused(app, on);
+        }
+        "timer" => {
+            let st = app.state::<AppState>();
+            if timer_left(&st).is_some() {
+                timer_stop(&st);
+            } else {
+                timer_start(app, 25 * 60);
+            }
+        }
         _ => {}
     }
 }
@@ -1836,6 +2064,13 @@ fn on_mouse(app: &AppHandle, ev: mouse::Event) {
                 hide_to(app, hide::Mode::Hidden);
             }
         }
+        mouse::Event::MiddleClick if cfg.middle_click && cfg.middle_click_all => {
+            if hide::mode() == hide::Mode::All {
+                hide_to(app, hide::Mode::Hidden);
+            } else {
+                hide_reveal_all(app);
+            }
+        }
         mouse::Event::MiddleClick if cfg.middle_click => hide_toggle(app),
         mouse::Event::BarClick(x, y) if cfg.empty_click => {
             let a = app.clone();
@@ -1899,6 +2134,8 @@ struct Dash {
     net_up: (f64, f64),
     hide: hide::Mode,
     lid: LidView,
+    /// Pomodoro rounds while they run.
+    pomodoro: Option<Pomo>,
 }
 
 /// `TOPFRAME_DEBUG=1` logs UI calls, which is how a headless run proves the web view loaded.
@@ -1981,6 +2218,21 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
         if new.dock_icon {
             let _ = app.run_on_main_thread(crate::dock::watch);
         }
+    }
+    if old.menu_hide != new.menu_hide {
+        let (a, hide) = (app.clone(), new.menu_hide.clone());
+        let _ = app.run_on_main_thread(move || {
+            if let Some(m) = a.state::<AppState>().menu.get() {
+                fill_menu(&m.menu, &m.all, &hide);
+            }
+        });
+    }
+    if old.hotkeys != new.hotkeys {
+        register_hotkeys(app, &new);
+    }
+    tools::BETA.store(new.update_beta, Relaxed);
+    if old.sep_opacity != new.sep_opacity || old.clock_12h != new.clock_12h || old.widgets != new.widgets {
+        st.wake();
     }
     if let Some(m) = st.menu.get() {
         let _ = m.pause.set_checked(new.paused);
@@ -2119,6 +2371,36 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
             Ok(min) if (1..=1440).contains(&min) => timer_start(app, min * 60),
             _ => timer_stop(&st),
         },
+        // `pomodoro [work [break [rounds]]]` in minutes; 25 / 5 / 4 by default.
+        "pomodoro" => {
+            let n: Vec<u64> = arg.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+            let (work, rest, rounds) = (n.first().copied().unwrap_or(25), n.get(1).copied().unwrap_or(5), n.get(2).copied().unwrap_or(4));
+            if arg == "off" || arg == "stop" {
+                timer_stop(&st);
+            } else if (1..=240).contains(&work) && (1..=60).contains(&rest) && (1..=12).contains(&rounds) {
+                pomodoro_start(app, work * 60, rest * 60, rounds as u32);
+            } else {
+                return Err("use: topframe pomodoro [work 1-240] [break 1-60] [rounds 1-12] | off".into());
+            }
+        }
+        // Dimble's `search?q=`: the dashboard's menu bar app finder with the text typed in.
+        "search" => {
+            *lock(&st.search_q) = arg.chars().filter(|c| !c.is_control()).take(64).collect();
+            ui::open_section_popover(app, "search");
+        }
+        // Top Frame's own separators: `separator add` | `separator remove`.
+        "separator" | "add-separator" | "remove-separator" => {
+            let remove = action == "remove-separator" || arg == "remove";
+            let mut new = (**lock(&st.cfg)).clone();
+            if remove {
+                let last = new.bar.iter().rposition(|m| m.starts_with("sep:")).ok_or("there is no separator to remove")?;
+                new.bar.remove(last);
+            } else {
+                let n = (1..1000).find(|n| !new.bar.contains(&format!("sep:{n}"))).unwrap_or(999);
+                new.bar.push(format!("sep:{n}"));
+            }
+            apply_settings(app, &st, new)?;
+        }
         "quit" => app.exit(0),
         "lid" => match arg {
             "off" => lid_disarm(app, "from the command line"),
@@ -2279,8 +2561,71 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 net_up,
                 hide: hide::mode(),
                 lid: lid_view(&st),
+                pomodoro: *lock(&st.pomo),
             })
         }
+        // ---- 0.16: the Mac toolbox, network tools, media, exports
+        "search_take" => to_json(std::mem::take(&mut *lock(&st.search_q))),
+        "sys_action" => {
+            let id = str_arg(&args, "id")?.to_string();
+            to_json(blocking(move || system::action(&id)).await??)
+        }
+        "sys_toggles" => to_json(blocking(system::toggles).await?),
+        "net_extra" => {
+            let gw = blocking(system::gateway).await?;
+            let snap = lock(&st.snap).clone();
+            to_json(json!({ "gateway": gw, "vpn": snap.vpn, "thermal": system::thermal_name(snap.thermal), "low_power": snap.low_power }))
+        }
+        "port_check" => {
+            let host = crate::settings::normalize_host(str_arg(&args, "host")?).ok_or("not a host name or address")?;
+            let port = args["port"].as_u64().and_then(|p| u16::try_from(p).ok()).filter(|p| *p > 0).ok_or("the port is 1-65535")?;
+            to_json(blocking(move || system::port_check(&host, port)).await??)
+        }
+        "dns_lookup" => {
+            let host = crate::settings::normalize_host(str_arg(&args, "host")?).ok_or("not a host name")?;
+            to_json(blocking(move || system::dns_lookup(&host)).await??)
+        }
+        "wake_on_lan" => {
+            let mac = str_arg(&args, "mac")?.to_string();
+            blocking(move || system::wake_on_lan(&mac)).await??;
+            to_json("Magic packet sent")
+        }
+        "time_machine" => to_json(blocking(system::time_machine).await?),
+        "now_playing" => to_json(blocking(system::now_playing).await?),
+        "media" => {
+            let (a, act) = (str_arg(&args, "app")?.to_string(), str_arg(&args, "action")?.to_string());
+            blocking(move || system::media(&a, &act)).await??;
+            to_json(Value::Null)
+        }
+        "pomodoro_start" => {
+            let m = |k: &str, d: u64, max: u64| args[k].as_u64().unwrap_or(d).clamp(1, max);
+            pomodoro_start(app, m("work", 25, 240) * 60, m("rest", 5, 60) * 60, m("rounds", 4, 12) as u32);
+            to_json(Value::Null)
+        }
+        // A CSV or JSON the page made (history, a snapshot) saved to Downloads and shown in Finder.
+        "export_file" => {
+            let name = str_arg(&args, "name")?;
+            let ok_name = (1..=80).contains(&name.len())
+                && !name.starts_with('.')
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+                && [".csv", ".json", ".txt"].iter().any(|e| name.ends_with(e));
+            if !ok_name {
+                return Err("not a file name Top Frame writes".into());
+            }
+            let text = str_arg(&args, "text")?;
+            if text.len() > 8 << 20 {
+                return Err("too large".into());
+            }
+            let dir = std::env::var_os("HOME").map(PathBuf::from).ok_or("no home folder")?.join("Downloads");
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let path = dir.join(name);
+            std::fs::write(&path, text).map_err(|e| e.to_string())?;
+            let _ = std::process::Command::new("/usr/bin/open").arg("-R").arg(&path).spawn();
+            to_json(path.display().to_string())
+        }
+        "hotkeys_default" => to_json(
+            crate::settings::HOTKEYS.iter().map(|(id, d, what)| json!({ "id": id, "default": d, "what": what })).collect::<Vec<_>>(),
+        ),
         "settings_get" => {
             debug("settings_get");
             to_json(lock(&st.cfg).clone())
@@ -2620,6 +2965,7 @@ pub fn run() {
             let cfg_path = data_dir.join("settings.json");
             let first_run = !cfg_path.exists();
             let mut cfg = Settings::load(&cfg_path);
+            tools::BETA.store(cfg.update_beta, Relaxed);
             // Switched on before the helper existed (or its password dialog was cancelled): it
             // never worked, so show it as off; switching it on again installs the helper.
             if (cfg.awake.lid || cfg.awake.agent_lid) && !tools::helper_installed() {
@@ -2662,6 +3008,8 @@ pub fn run() {
                 dns_restore: Mutex::new(None),
                 data_dir,
                 started: Instant::now(),
+                pomo: Mutex::new(None),
+                search_q: Mutex::default(),
             });
 
             let parts = build_menu(&handle, &cfg)?;
@@ -2686,37 +3034,20 @@ pub fn run() {
             }
 
             {
-                // Global shortcuts work on every Mac; the hide ones only where hiding does.
-                use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
-                let (opt, all) = (Modifiers::ALT | Modifiers::SUPER, Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER);
-                // (modifiers, key, needs hiding to work, action)
-                type Key = (Modifiers, Code, bool, fn(&AppHandle));
-                let keys: [Key; 6] = [
-                    (opt, Code::Comma, true, hide_toggle),
-                    (all, Code::Comma, true, hide_reveal_all),
-                    (opt, Code::Period, false, |a| ui::open(a, "popover", None)),
-                    (opt, Code::KeyK, true, |a| ui::open_section_popover(a, "search")),
-                    (opt, Code::KeyA, false, awake_toggle),
-                    (opt, Code::KeyP, false, |a| {
-                        let on = !lock(&a.state::<AppState>().cfg).paused;
-                        set_paused(a, on);
-                    }),
-                ];
+                use tauri_plugin_global_shortcut::ShortcutState;
                 handle.plugin(
                     tauri_plugin_global_shortcut::Builder::new()
                         .with_handler(move |app, sc, ev| {
                             if ev.state() == ShortcutState::Pressed {
-                                if let Some(k) = keys.iter().find(|k| sc.matches(k.0, k.1)) {
-                                    k.3(app);
+                                let id = lock(&HOTKEYS_ON).iter().find(|(k, _)| k.id() == sc.id()).map(|(_, id)| *id);
+                                if let Some(id) = id {
+                                    hotkey_action(app, id);
                                 }
                             }
                         })
                         .build(),
                 )?;
-                // A taken shortcut is not an error worth failing start-up for.
-                for k in keys.iter().filter(|k| !k.2 || hide::supported()) {
-                    let _ = handle.global_shortcut().register(Shortcut::new(Some(k.0), k.1));
-                }
+                register_hotkeys(&handle, &cfg);
                 if cfg.hide.enabled && hide::supported() {
                     hide_after_placed(&handle, hide::Mode::Hidden);
                     sync_mouse(&handle, &cfg.hide);

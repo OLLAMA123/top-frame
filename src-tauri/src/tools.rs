@@ -303,18 +303,33 @@ fn trusted_download(url: &str) -> bool {
     [REPO, LEGACY_REPO].iter().any(|r| url.starts_with(&format!("https://github.com/{r}/releases/download/")))
 }
 
-/// Latest release's tag and JSON from GitHub. `args` are the curl options before the URL.
+/// Updates include beta releases (GitHub pre-releases); set from the settings.
+pub static BETA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Latest release's tag and JSON from GitHub. `args` are the curl options before the URL. On the
+/// beta channel that is the newest release of any kind (pre-releases included, drafts never).
 fn latest_release(args: &[&str], secs: u64, unreachable: &str) -> Result<(String, Value), String> {
+    let beta = BETA.load(std::sync::atomic::Ordering::Relaxed);
     let ask = |repo: &str| {
-        let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+        let url = if beta {
+            format!("https://api.github.com/repos/{repo}/releases?per_page=5")
+        } else {
+            format!("https://api.github.com/repos/{repo}/releases/latest")
+        };
         let mut a = args.to_vec();
         a.extend(["-H", "Accept: application/vnd.github+json", &url]);
         run_timeout("/usr/bin/curl", &a, secs).filter(|b| !b.is_empty())
     };
     let body = ask(REPO).or_else(|| ask(LEGACY_REPO)).ok_or(unreachable)?;
     let v: Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+    let v = if beta { newest_published(&v).ok_or(unreachable)? } else { v };
     let tag = v["tag_name"].as_str().ok_or("unexpected reply from GitHub")?.to_string();
     Ok((tag, v))
+}
+
+/// The first non-draft release in a GitHub release list (newest first).
+fn newest_published(list: &Value) -> Option<Value> {
+    list.as_array()?.iter().find(|r| !r["draft"].as_bool().unwrap_or(false) && r["tag_name"].is_string()).cloned()
 }
 
 pub fn check_update(current: &str) -> Result<Update, String> {
@@ -745,6 +760,16 @@ pub fn power_now(action: &str) -> Result<&'static str, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn beta_channel_skips_drafts() {
+        let list: serde_json::Value = serde_json::from_str(
+            r#"[{"tag_name":"v0.17.0","draft":true},{"tag_name":"v0.16.1-beta.1","prerelease":true},{"tag_name":"v0.16.0"}]"#,
+        )
+        .unwrap();
+        assert_eq!(super::newest_published(&list).unwrap()["tag_name"], "v0.16.1-beta.1");
+        assert!(super::newest_published(&serde_json::Value::Null).is_none());
+    }
+
     #[test]
     fn helper_script_runs_every_lid_action() {
         for a in crate::settings::LID_ACTIONS {

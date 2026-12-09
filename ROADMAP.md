@@ -4,7 +4,7 @@ Top Frame is deliberately small: one menu bar process, about 20 MB of memory whi
 view until the dashboard opens, and no account or telemetry. The roadmap keeps that shape.
 
 These are candidates, not commitments. Priorities can change when a release uncovers a better use
-of the time. Last updated: 2026-12-08 (0.15.1).
+of the time. Last updated: 2026-12-08 (0.16.0).
 
 ## Guiding rules
 
@@ -13,6 +13,12 @@ of the time. Last updated: 2026-12-08 (0.15.1).
 - No new background daemons. The single root power helper stays the only exception, and only for
   `pmset`.
 - Prefer one clear switch over a page of knobs.
+
+## Shipped in 0.16.0
+
+- ~~**Custom global hotkeys**~~ Done: every global shortcut can be changed or switched off in
+  Settings › Shortcuts.
+- ~~**Homebrew cask**~~ Done: `Casks/top-frame.rb`, installed with the tap command in the README.
 
 ## Now — 0.16
 
@@ -39,8 +45,6 @@ of the time. Last updated: 2026-12-08 (0.15.1).
 
 ## Next — 0.17–0.18
 
-- **Custom global hotkeys** (medium). Let people change the reveal, awake, power bank and timer
-  shortcuts; keep the current defaults. Today the shortcuts are fixed and can collide with others.
 - **Per-display hide/reveal** (medium/large). On multi-monitor Macs, choose which displays hide
   icons and which reveal on hover. Depends on what the macOS 27 menu bar API allows.
 - **Battery health trend** (medium). A small cycles/health history chart and the current
@@ -62,7 +66,6 @@ of the time. Last updated: 2026-12-08 (0.15.1).
   focus, Reduce Motion, Increase Contrast, 200% text.
 - **Local metrics export** (small/medium). CSV/JSON of ping, battery, CPU and power-bank sessions for
   debugging; local file only.
-- **Homebrew cask** (small). `brew install --cask top-frame` and clean upgrades.
 - **Menu bar spacing refinement** (medium). Keep the experimental “Restart menu bar” button; make
   the spacing survive sleep and display changes if macOS allows.
 

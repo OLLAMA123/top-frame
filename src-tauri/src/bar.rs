@@ -31,7 +31,7 @@ const MAIN: &str = "main";
 /// The hide/reveal chevron.
 pub const CHEVRON: &str = "chevron";
 
-const LABELS: [(&str, &str); 14] = [
+const LABELS: [(&str, &str); 18] = [
     ("cpu", "CPU"),
     ("mem", "RAM"),
     ("gpu", "GPU"),
@@ -46,6 +46,10 @@ const LABELS: [(&str, &str); 14] = [
     ("awake", "AWAKE"),
     ("power", "PWR"),
     ("fan", "FAN"),
+    ("date", ""),
+    ("today", "TODAY"),
+    ("load", "LOAD"),
+    ("privacy", ""),
 ];
 
 /// Everything besides the samples that a face can depend on.
@@ -59,6 +63,8 @@ pub struct Ctx {
     pub clock: (String, String),
     /// Keep awake: `None` off, `Some(None)` on until stopped, `Some(Some(s))` seconds left.
     pub awake: Option<Option<u64>>,
+    /// (camera, microphone) in use by some app, for the privacy indicator.
+    pub privacy: (bool, bool),
 }
 
 /// Dimble-style extras: launchers, buttons and separators with their own item even in the
@@ -160,8 +166,44 @@ fn styled(style: &str, block: Part, hist: &[f32], max: f32, frac: f32) -> Vec<Pa
         "line" => vec![block, Part::Line { vals: hist.to_vec(), max }],
         "gauge" => vec![block, Part::Capsule(frac)],
         "ring" => vec![Part::Ring(frac), block],
+        "pie" => vec![Part::Pie(frac), block],
         _ => vec![block, Part::Bars { vals: hist.to_vec(), max }],
     }
+}
+
+/// PingBar's colour levels: latency for the centre, packet loss for the ring.
+pub fn ping_levels(cfg: &Settings, v: &ping::View) -> (u8, u8) {
+    let lat = if v.captive.state == "portal" {
+        4
+    } else {
+        match v.targets.iter().filter_map(|t| t.last).reduce(f32::min) {
+            None => 5,
+            Some(ms) => {
+                let warn = cfg.ping_warn_ms as f32;
+                if ms >= warn * 2.0 {
+                    3
+                } else if ms >= warn {
+                    2
+                } else if ms >= warn / 2.0 {
+                    1
+                } else {
+                    0
+                }
+            }
+        }
+    };
+    let samples = v.targets.iter().map(|t| t.samples).max().unwrap_or(0);
+    let loss = v.targets.iter().map(|t| t.loss).fold(0.0, f32::max);
+    let ring = if (samples as u32) < cfg.loss_window.min(10) {
+        3
+    } else if loss >= cfg.loss_bad_pct as f32 {
+        2
+    } else if loss >= cfg.loss_warn_pct as f32 {
+        1
+    } else {
+        0
+    };
+    (lat, ring)
 }
 
 /// Local time in the first configured zone as (label, `HH:MM`); local time when none or unknown.
@@ -169,9 +211,21 @@ pub fn clock(cfg: &Settings) -> (String, String) {
     use chrono::{Local, Utc};
     if let Some(tz) = cfg.clocks.first().and_then(|z| z.parse::<chrono_tz::Tz>().ok()) {
         let city = cfg.clocks[0].rsplit('/').next().unwrap_or("").replace('_', " ").to_uppercase();
-        return (city, Utc::now().with_timezone(&tz).format("%H:%M").to_string());
+        return (city, Utc::now().with_timezone(&tz).format(if cfg.clock_12h { "%-I:%M" } else { "%H:%M" }).to_string());
     }
-    ("TIME".into(), Local::now().format("%H:%M").to_string())
+    ("TIME".into(), Local::now().format(if cfg.clock_12h { "%-I:%M" } else { "%H:%M" }).to_string())
+}
+
+/// Bytes moved today, short enough for the menu bar: `850M`, `12.4G`.
+fn short_size(b: u64) -> String {
+    let g = b as f64 / 1_073_741_824.0;
+    if g >= 100.0 {
+        format!("{g:.0}G")
+    } else if g >= 1.0 {
+        format!("{g:.1}G")
+    } else {
+        format!("{:.0}M", b as f64 / 1_048_576.0)
+    }
 }
 
 fn mmss(secs: u64) -> String {
@@ -236,6 +290,12 @@ pub fn face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ct
             }
             None => dash("No battery"),
         },
+        "ping" if style == "status" => {
+            let (lat, loss) = ping_levels(cfg, v);
+            let tip = ping_text(cfg, v).map_or_else(|| "Ping off".into(), |t| format!("Ping {t}"));
+            let loss_pct = v.targets.iter().map(|t| t.loss).fold(0.0, f32::max);
+            Face { parts: vec![Part::Status { lat, loss }], tip: format!("{tip} · loss {loss_pct:.0}%") }
+        }
         "ping" => match ping_text(cfg, v) {
             Some(text) => {
                 let hist: Vec<f32> = v.targets.first().map(|t| t.hist.iter().map(|h| h.unwrap_or(0.0)).collect()).unwrap_or_default();
@@ -315,9 +375,48 @@ pub fn face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ct
             };
             Face { parts, tip }
         }
+        "date" => {
+            use chrono::{Datelike, Local};
+            let now = Local::now();
+            let day = now.format("%a").to_string().to_uppercase();
+            Face {
+                parts: vec![block(cfg, &day, now.format("%b %-d").to_string(), "Sep 30")],
+                tip: format!("{} · week {}", now.format("%A, %-d %B %Y"), now.iso_week().week()),
+            }
+        }
+        "today" => {
+            let total = s.today_down + s.today_up;
+            Face {
+                parts: vec![block(cfg, label, short_size(total), "99.9G")],
+                tip: format!("Today: ↓ {} ↑ {}", fmt::gb(s.today_down), fmt::gb(s.today_up)),
+            }
+        }
+        "load" => {
+            let l = s.load[0] as f32;
+            let cores = (s.pcores + s.ecores).max(1) as f32;
+            Face {
+                parts: styled(style, block(cfg, label, format!("{l:.2}"), "99.99"), &[], 1.0, l / cores),
+                tip: format!("Load average {:.2} · {:.2} · {:.2} (1, 5, 15 min)", s.load[0], s.load[1], s.load[2]),
+            }
+        }
+        // Shown only while an app uses the camera or the microphone (Dimble's camera/mic pill).
+        "privacy" => match ctx.privacy {
+            (false, false) => Face { parts: vec![], tip: String::new() },
+            (cam, mic) => {
+                let what = match (cam, mic) {
+                    (true, true) => "CAM · MIC",
+                    (true, false) => "CAM",
+                    _ => "MIC",
+                };
+                Face {
+                    parts: vec![Part::Value { text: format!("● {what}"), reserve: "" }],
+                    tip: format!("In use: {}", what.replace("CAM", "camera").replace("MIC", "microphone")),
+                }
+            }
+        },
         "airdrop" => Face { parts: vec![Part::Value { text: "AirDrop".into(), reserve: "" }], tip: "Open AirDrop".into() },
         "lock" => Face { parts: vec![Part::Value { text: "Lock".into(), reserve: "" }], tip: "Lock the screen".into() },
-        m if m.starts_with("sep:") => Face { parts: vec![Part::Separator], tip: String::new() },
+        m if m.starts_with("sep:") => Face { parts: vec![Part::Rule(cfg.sep_opacity.clamp(10, 100) as u8)], tip: String::new() },
         m if m.starts_with("sc:") => {
             let name: String = m[3..].chars().take(16).collect();
             Face { parts: vec![Part::Value { text: name, reserve: "" }], tip: format!("Run the Shortcut \u{201c}{}\u{201d}", &m[3..]) }
@@ -470,8 +569,10 @@ pub fn rebuild(app: &AppHandle, bar: &mut Bar, cfg: &Settings, menu: &Menu<Wry>)
                     f.parts = vec![Part::Value { text: b.rsplit('.').next().unwrap_or(b).to_string(), reserve: "" }];
                     let img = widget::compose(&f.parts);
                     builder.icon_templated(Image::new_owned(img.rgba, img.w, img.h))
-                } else {
+                } else if img.template {
                     builder.icon_templated(Image::new_owned(img.rgba, img.w, img.h))
+                } else {
+                    builder.icon(Image::new_owned(img.rgba, img.w, img.h))
                 }
             }
         };
@@ -541,7 +642,11 @@ fn set_picture(tray: &TrayIcon, img: widget::Img) {
             }
         });
         if let Ok(Err(img)) = done {
-            let _ = tray.set_icon_templated(Some(Image::new_owned(img.rgba, img.w, img.h)));
+            let _ = if img.template {
+                tray.set_icon_templated(Some(Image::new_owned(img.rgba, img.w, img.h)))
+            } else {
+                tray.set_icon(Some(Image::new_owned(img.rgba, img.w, img.h)))
+            };
         }
     }
     #[cfg(not(target_os = "macos"))]
@@ -739,6 +844,26 @@ mod tests {
         assert_eq!(style_of(&cfg, "batt"), "gauge");
         cfg.bar_text_only = true;
         assert_eq!(face("mem", &cfg, &snap(), &view(None), &ctx).parts.len(), 1);
+    }
+
+    #[test]
+    fn new_modules_and_styles() {
+        let mut cfg = Settings::default();
+        let ctx = Ctx::default();
+        cfg.widgets.insert("ping".into(), "status".into());
+        let f = face("ping", &cfg, &snap(), &view(Some(14.0)), &ctx);
+        assert!(matches!(f.parts[..], [Part::Status { lat: 0, .. }]), "{:?}", f.parts);
+        assert!(matches!(face("ping", &cfg, &snap(), &view(Some(450.0)), &ctx).parts[0], Part::Status { lat: 3, .. }));
+        assert!(matches!(face("ping", &cfg, &snap(), &view(None), &ctx).parts[0], Part::Status { lat: 5, .. }));
+        cfg.widgets.insert("cpu".into(), "pie".into());
+        assert!(matches!(face("cpu", &cfg, &snap(), &view(None), &ctx).parts[0], Part::Pie(_)));
+        assert!(face("privacy", &cfg, &snap(), &view(None), &ctx).parts.is_empty(), "hidden while nothing records");
+        let busy = Ctx { privacy: (true, true), ..Ctx::default() };
+        assert!(matches!(&face("privacy", &cfg, &snap(), &view(None), &busy).parts[0], Part::Value { text, .. } if text == "● CAM · MIC"));
+        assert!(matches!(face("sep:1", &cfg, &snap(), &view(None), &ctx).parts[0], Part::Rule(30)));
+        for m in ["date", "today", "load"] {
+            assert!(!face(m, &cfg, &snap(), &view(None), &ctx).parts.is_empty(), "{m}");
+        }
     }
 
     #[test]

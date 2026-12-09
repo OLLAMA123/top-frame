@@ -25,6 +25,8 @@ pub struct Img {
     pub w: u32,
     pub h: u32,
     pub rgba: Vec<u8>,
+    /// Black ink macOS tints for the menu bar. False for the coloured PingBar status dot.
+    pub template: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -56,6 +58,17 @@ pub enum Part {
     },
     /// Filled clockwise from 12 o'clock.
     Ring(f32),
+    /// A filled wedge, clockwise from 12 o'clock (Stats' pie chart).
+    Pie(f32),
+    /// PingBar's status icon, in colour: the centre is the latency (0 good, 1 fair, 2 slow, 3 bad,
+    /// 4 captive portal, 5 offline), the ring the packet loss (0 good, 1 warning, 2 bad, 3 still
+    /// collecting samples).
+    Status {
+        lat: u8,
+        loss: u8,
+    },
+    /// A separator at an opacity (percent) of its own.
+    Rule(u8),
     /// Slim progress capsule.
     Capsule(f32),
     Battery {
@@ -202,7 +215,9 @@ fn part_width(p: &Part, f: &Fonts) -> f64 {
             (arrow + 2.0 * S + f.row.width(up).max(f.row.width(down)).max(f.row.width("999M"))).ceil()
         }
         Part::Bars { .. } | Part::Line { .. } | Part::Capsule(_) => CHART_W,
-        Part::Ring(_) => 15.0 * S,
+        Part::Ring(_) | Part::Pie(_) => 15.0 * S,
+        Part::Status { .. } => 16.0 * S,
+        Part::Rule(_) => 1.0 * S,
         Part::Battery { .. } => 21.0 * S,
         Part::Signal(_) => 15.0 * S,
         Part::Glyph { .. } => 18.0 * S,
@@ -276,6 +291,45 @@ fn draw_part(p: &Part, x: f64, f: &Fonts) {
                 stroke(&arc, lw, 1.0);
             }
         }
+        Part::Pie(frac) => {
+            let (cx, r) = (x + 7.5 * S, 6.6 * S);
+            let frac = level(*frac, 1.0);
+            let rim = NSBezierPath::bezierPathWithOvalInRect(NSRect::new(NSPoint::new(cx - r, mid - r), NSSize::new(2.0 * r, 2.0 * r)));
+            stroke(&rim, 1.6, 0.9);
+            if frac >= 0.995 {
+                disc(cx, mid, r, 1.0);
+            } else if frac > 0.0 {
+                let wedge = NSBezierPath::bezierPath();
+                wedge.moveToPoint(NSPoint::new(cx, mid));
+                wedge.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_clockwise(
+                    NSPoint::new(cx, mid),
+                    r,
+                    90.0,
+                    90.0 - 360.0 * frac,
+                    true,
+                );
+                wedge.closePath();
+                ink(1.0).setFill();
+                wedge.fill();
+            }
+        }
+        Part::Status { lat, loss } => {
+            // PingBar's palette: green, yellow, orange, red; purple for a portal, grey offline.
+            let rgb = |c: (f64, f64, f64)| NSColor::colorWithSRGBRed_green_blue_alpha(c.0, c.1, c.2, 1.0);
+            let (green, yellow, orange, red, purple, grey) =
+                ((0.20, 0.78, 0.35), (1.0, 0.80, 0.0), (1.0, 0.58, 0.0), (1.0, 0.23, 0.19), (0.69, 0.32, 0.87), (0.56, 0.56, 0.58));
+            let centre = [green, yellow, orange, red, purple, grey][usize::from((*lat).min(5))];
+            let ring = [green, yellow, red, grey][usize::from((*loss).min(3))];
+            let (cx, r) = (x + 8.0 * S, 7.0 * S);
+            let o = NSBezierPath::bezierPathWithOvalInRect(NSRect::new(NSPoint::new(cx - r, mid - r), NSSize::new(2.0 * r, 2.0 * r)));
+            o.setLineWidth(2.0 * S);
+            rgb(ring).setStroke();
+            o.stroke();
+            let ri = 4.0 * S;
+            rgb(centre).setFill();
+            NSBezierPath::bezierPathWithOvalInRect(NSRect::new(NSPoint::new(cx - ri, mid - ri), NSSize::new(2.0 * ri, 2.0 * ri))).fill();
+        }
+        Part::Rule(pct) => fill_rrect(x, mid - 5.0 * S, 1.0, 10.0 * S, 0.5, f64::from((*pct).clamp(10, 100)) / 100.0),
         Part::Capsule(frac) => {
             let (h, y) = (4.6 * S, mid - 2.3 * S);
             let frac = level(*frac, 1.0);
@@ -376,6 +430,35 @@ fn draw_part(p: &Part, x: f64, f: &Fonts) {
                         disc(x + 9.0 * S, mid, 6.0 * S, 1.0);
                     }
                 }
+                "grid" => {
+                    // Four squares; revealed, the top-right one lifts away.
+                    for (gx, gy) in [(4.0, 4.5), (10.0, 4.5), (4.0, 10.5), (10.0, 10.5)] {
+                        let lift = *open && gx > 5.0 && gy > 5.0;
+                        fill_rrect(
+                            x + flip(gx * S) - if *open { 4.0 * S } else { 0.0 },
+                            gy * S,
+                            4.0 * S,
+                            4.0 * S,
+                            1.0 * S,
+                            if lift { 0.4 } else { 1.0 },
+                        );
+                    }
+                }
+                "panel" => {
+                    // A window with a sidebar that fills in when revealed.
+                    stroke(&rrect(x + 2.5 * S, mid - 6.0 * S, 13.0 * S, 12.0 * S, 2.5 * S), 2.0, 1.0);
+                    if *open {
+                        fill_rrect(x + 2.5 * S, mid - 6.0 * S, 5.0 * S, 12.0 * S, 2.5 * S, 1.0);
+                    } else {
+                        stroke(&polyline(&[(x + 7.5 * S, mid - 6.0 * S), (x + 7.5 * S, mid + 6.0 * S)]), 1.6, 1.0);
+                    }
+                }
+                "twodots" => {
+                    for (i, cx) in [6.0, 12.0].into_iter().enumerate() {
+                        let big = if *open { i == 1 } else { i == 0 };
+                        disc(x + cx * S, mid, if big { 2.6 * S } else { 1.9 * S }, if big { 1.0 } else { 0.5 });
+                    }
+                }
                 "eye" => {
                     let eye = NSBezierPath::bezierPathWithOvalInRect(NSRect::new(
                         NSPoint::new(x + 2.0 * S, mid - 4.4 * S),
@@ -466,7 +549,8 @@ fn compose_with(parts: &[Part], f: &Fonts) -> Img {
     };
     let total: f64 = widths.iter().sum::<f64>() + (0..parts.len()).map(gaps).sum::<f64>();
     let w = total.ceil().max(2.0) as usize;
-    render(w, |_| {
+    let colour = parts.iter().any(|p| matches!(p, Part::Status { .. }));
+    render(w, colour, |_| {
         let mut x = 0.0;
         for (i, p) in parts.iter().enumerate() {
             x += gaps(i);
@@ -499,14 +583,14 @@ pub fn to_nsimage(img: &Img) -> Option<Retained<NSImage>> {
     let k = (22.0 / h as f64).min(1.0);
     let image = NSImage::initWithSize(NSImage::alloc(), NSSize::new(w as f64 * k, h as f64 * k));
     image.addRepresentation(&rep);
-    image.setTemplate(true);
+    image.setTemplate(img.template);
     Some(image)
 }
 
-fn render(w: usize, draw: impl FnOnce(&NSGraphicsContext)) -> Img {
+fn render(w: usize, colour: bool, draw: impl FnOnce(&NSGraphicsContext)) -> Img {
     let h = H as usize;
     let rep = rgba_rep(w, h);
-    let Some(rep) = rep else { return Img { w: w as u32, h: H, rgba: vec![0; w * h * 4] } };
+    let Some(rep) = rep else { return Img { w: w as u32, h: H, rgba: vec![0; w * h * 4], template: !colour } };
     let stride = rep.bytesPerRow() as usize;
     // SAFETY: `bitmapData` points at `stride * h` bytes owned by `rep`.
     unsafe { std::ptr::write_bytes(rep.bitmapData(), 0, stride * h) };
@@ -517,16 +601,21 @@ fn render(w: usize, draw: impl FnOnce(&NSGraphicsContext)) -> Img {
         ctx.flushGraphics();
         NSGraphicsContext::restoreGraphicsState_class();
     }
-    // AppKit's rows are top-down; copy the alpha channel and keep the ink black.
+    // AppKit's rows are top-down; copy the alpha channel and keep the ink black (a template), or
+    // every channel for a coloured picture.
     let mut rgba = vec![0u8; w * h * 4];
     // SAFETY: reading the bytes written above, row by row within `stride`.
     let src = unsafe { std::slice::from_raw_parts(rep.bitmapData(), stride * h) };
     for y in 0..h {
+        if colour {
+            rgba[y * w * 4..(y + 1) * w * 4].copy_from_slice(&src[y * stride..y * stride + w * 4]);
+            continue;
+        }
         for x in 0..w {
             rgba[(y * w + x) * 4 + 3] = src[y * stride + x * 4 + 3];
         }
     }
-    Img { w: w as u32, h: H, rgba }
+    Img { w: w as u32, h: H, rgba, template: !colour }
 }
 
 #[cfg(test)]
@@ -573,12 +662,28 @@ mod tests {
             Part::Glyph { style: "chevron".into(), open: false },
             Part::Glyph { style: "eye".into(), open: true },
             Part::Separator,
+            Part::Pie(0.3),
+            Part::Rule(60),
+            Part::Status { lat: 0, loss: 1 },
         ];
         for p in &parts {
             let img = compose(std::slice::from_ref(p));
             assert!(alpha_sum(&img) > 0, "{p:?} drew nothing");
             assert!(img.w >= 2 && img.rgba.len() == (img.w * img.h * 4) as usize);
         }
+    }
+
+    #[test]
+    fn status_dot_is_in_colour_and_the_rest_is_a_template() {
+        let good = compose(&[Part::Status { lat: 0, loss: 0 }]);
+        let bad = compose(&[Part::Status { lat: 3, loss: 2 }]);
+        assert!(!good.template && compose(&[Part::Pie(0.5)]).template);
+        assert!(!to_nsimage(&good).expect("image").isTemplate());
+        // green centre vs red centre: the middle pixel's red channel tells them apart
+        let mid = |i: &Img| i.rgba[((i.h / 2 * i.w + 16) * 4) as usize];
+        assert!(mid(&bad) > mid(&good) + 60, "{} vs {}", mid(&bad), mid(&good));
+        assert!(alpha_sum(&compose(&[Part::Pie(0.9)])) > alpha_sum(&compose(&[Part::Pie(0.1)])));
+        assert!(alpha_sum(&compose(&[Part::Rule(100)])) > alpha_sum(&compose(&[Part::Rule(10)])));
     }
 
     #[test]
@@ -591,7 +696,7 @@ mod tests {
 
     #[test]
     fn glyph_changes_with_state() {
-        for s in ["chevron", "arrow", "dots", "eye", "line", "circle", "cup"] {
+        for s in ["chevron", "arrow", "dots", "eye", "line", "circle", "cup", "grid", "panel", "twodots"] {
             let (a, b) =
                 (compose(&[Part::Glyph { style: s.into(), open: false }]), compose(&[Part::Glyph { style: s.into(), open: true }]));
             assert_ne!(a.rgba, b.rgba, "{s}");

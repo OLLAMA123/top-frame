@@ -36,6 +36,8 @@ mod rpc;
 mod sensors;
 mod settings;
 mod stats;
+#[cfg(target_os = "macos")]
+mod system;
 mod tools;
 mod ui;
 mod widget;

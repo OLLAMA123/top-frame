@@ -1,7 +1,7 @@
 # Changelog
 
-Every release, newest first. The history is consolidated into **two major releases** plus the
-pre-1.0 prehistory.
+Every release, newest first. Two major releases (**1.0**, **2.0**) with **1.1** and **1.2** in
+between, plus the pre-1.0 prehistory.
 
 ## 2.0.0
 
@@ -55,10 +55,81 @@ MCP bridge, and a full docs and trust overhaul.
 - **Settings backups** now roll over before an import, and app updates keep the backup.
 - **The changelog order** was fixed so releases read newest-first.
 
+## 1.2.0
+
+**Themes and Christmas (0.16 – 0.17).** A full theme system, live modules, more tools and alerts, and
+the Christmas lights.
+
+### New
+
+- **18 themes** in Settings › Appearance, then follow-the-Mac or forced Light/Dark, an accent colour,
+  text size (90-125%), a compact density and custom JSON themes. A `Theme: …` command for each.
+- **Menu bar:** a **Pie** style and a PingBar-style **Status dot** for Ping (centre latency, ring
+  loss); **Date**, **Today**, **Load average** and a **Privacy** indicator (● CAM / MIC only while in
+  use); separator opacity, a 12-hour clock, three more chevron styles, and pickable menu rows,
+  including a Ping graph and Loss.
+- **Hiding icons:** middle click reveals everything; hide again after 1 s or 2 s; every global shortcut
+  re-recordable or switchable off in Settings › Shortcuts.
+- **Keep awake:** triggers for calls (camera or mic in use), audio playback, and a weekly schedule.
+- **Alerts:** quiet hours, a daily data cap, swap above N GB, battery charged to N%, Wi-Fi network
+  change, VPN connect/disconnect, thermal throttling, and a break reminder.
+- **Tools:** Pomodoro, a Mac toolbox (Dark Mode, desktop icons, hidden files, Finder/Dock restart,
+  screen saver, mute mic, eject disks, Time Machine), Now Playing (Music/Spotify), port check, DNS
+  lookup, Wake-on-LAN, thermal state and Low Power Mode, a process filter, palette aliases, a `?`
+  shortcut cheat sheet, CSV/JSON export, and a beta update channel.
+- **CLI:** `topframe pomodoro`, `topframe search <text>`, `topframe separator add|remove`.
+- **Four Christmas themes** (Candy Cane, Snowfall, Evergreen, Midnight Gold), then the **String
+  Lights** theme with **twinkling, toggleable Christmas lights**, and every palette written out in
+  `docs/THEMES.md`.
+
+### Fixes
+
+- **The Welcome sheet closed when saving failed.** It now shows the error and stays open.
+- **A saved theme that no longer exists** (or a mistyped id) left the gallery with nothing selected;
+  it now falls back to System.
+- **The dashboard's Pause button failed silently.** It now reports the settings error.
+- **The UI requested a missing favicon** and logged a 404 on every load; removed.
+- **The "time for a restart" alert never fired with the window closed.** It read an `uptime` that was
+  only filled in while a dashboard was open, so it always saw 0. `uptime` is now read every tick.
+- **The power bank heat limit had no lower bound.** 1-49 °C ended the session on its first tick; it now
+  uses the same "off, or 50-110 °C" rule as the keep-awake limit.
+- **The Wi-Fi band said "2 GHz".** It is now labelled **2.4 GHz** in the tile, the card and the speed
+  test.
+- **The battery estimate read "0h 47m".** It now reads `47m`.
+- **The Wi-Fi tile went amber where the Wi-Fi card said "Weak".** It now uses the card's thresholds.
+- **The usage chart read "Last 1 days"** on a fresh install; that row is now only shown when there is
+  more than one day to total.
+- **Exports were dated in UTC.** CSV and JSON exports now use the local date, so an evening export west
+  of Greenwich is no longer dated tomorrow.
+- **Changing Temperature or Network speed units did nothing until you reopened the window.** They are
+  re-read every tick now.
+
+## 1.1.0
+
+**Power bank (0.15).** Charge a phone from a Mac sitting lid-closed in a bag.
+
+### New
+
+- **Power bank mode.** One switch keeps the Mac awake with the lid shut (the USB ports stay powered),
+  lets the screen sleep, and turns on macOS Low Power Mode. It also quiets Top Frame: network probes,
+  icon scans and process scans stop, its windows close, and the sampler reads only the battery and CPU
+  temperature, so it adds as little heat as it can.
+- **Safety stops.** It stops itself at a battery floor you choose (15% by default, 0 = never) or when
+  the CPU reaches 85 °C (configurable, 0 = never), so the Mac is never run flat or cooked in a bag. It
+  holds the lid action off while it runs, never changes your saved settings, and puts Low Power Mode
+  back when it stops.
+- **Where to switch it.** Settings › Power bank, the tray menu, the dashboard's Keep awake card, or
+  `topframe powerbank on|off`. Low Power Mode needs the power helper; `topframe helper install` updates
+  it once.
+
+### Fixes
+
+- **The CPU-temperature cutoff was skipped while the mode was quiet**, so a closed Mac in a bag had no
+  overheat guard. It now samples the CPU temperature even while quiet and stops at 85 °C by default.
+
 ## 1.0.0
 
-**The monitor, refined (0.14 – 0.17).** Rings, a command palette, a resizable dashboard, power bank,
-native charge limit, themes and the Christmas lights.
+**The refined dashboard (0.14).** Rings, a command palette, a resizable window, and the new look.
 
 ### New
 
@@ -70,29 +141,10 @@ native charge limit, themes and the Christmas lights.
   columns, and the size is remembered.
 - **Apple's system colours** for every module, and **spring motion** for the dashboard, cards, tabs and
   switches. Reduce Motion, Reduce Transparency and Increase Contrast are respected.
-- **Power bank mode.** Charge a phone from a Mac sitting lid-closed in a bag: keeps the USB ports
-  powered, sleeps the screen, turns on Low Power Mode, quiets Top Frame, and stops at a battery floor
-  or a CPU-temperature limit. The lid action is held off while it runs.
-- **Native charge limit.** Stop at 80-95% through macOS's own charge limit, holding while asleep and
-  while Top Frame is closed; "charge to 100% once" for a trip.
-- **18 themes** in Settings › Appearance, then follow-the-Mac or forced Light/Dark, an accent colour,
-  text size (90-125%), a compact density and custom JSON themes. A `Theme: …` command for each.
-- **Menu bar:** a **Pie** style and a PingBar-style **Status dot**; **Date**, **Today**, **Load
-  average** and a **Privacy** indicator (● CAM / MIC only while in use); separator opacity, a 12-hour
-  clock, three more chevron styles, and menu rows you can pick (including a Ping graph and Loss).
-- **Hiding icons:** middle click reveals everything; hide again after 1 s or 2 s; every global
-  shortcut re-recordable or switchable off in Settings › Shortcuts.
-- **Keep awake:** new triggers for calls (camera or mic in use), audio playback, and a weekly schedule.
-- **Alerts:** quiet hours, a daily data cap, swap above N GB, battery charged to N%, Wi-Fi network
-  change, VPN connect/disconnect, thermal throttling, and a break reminder.
-- **Tools:** Pomodoro (work/break rounds), a Mac toolbox (Dark Mode, desktop icons, hidden files,
-  Finder/Dock restart, screen saver, mute mic, eject disks, Time Machine), Now Playing (Music/Spotify),
-  port check, DNS lookup, Wake-on-LAN, thermal state and Low Power Mode, a process filter, palette
-  aliases, a `?` shortcut cheat sheet, CSV/JSON export, and a beta update channel.
-- **CLI:** `topframe pomodoro`, `topframe search <text>`, `topframe separator add|remove`.
-- **Four Christmas themes** (Candy Cane, Snowfall, Evergreen, Midnight Gold), then the **String
-  Lights** theme with **twinkling, toggleable Christmas lights** and every palette written out in
-  `docs/THEMES.md`.
+- **The Top Frame rename** landed: the repository is `github.com/OLLAMA123/top-frame`, the command is
+  `topframe`, and links are `topframe://…`, while `barwatch` names keep working.
+- **`topframe://` and `barwatch://` links now open the app.** The URL schemes were never registered
+  with macOS before.
 
 ### Fixes
 
@@ -103,43 +155,8 @@ native charge limit, themes and the Christmas lights.
   (#17).
 - **The login item went stale after an update or rename.** It is reloaded so launchd starts the new
   copy (#24).
-- **`topframe://` and `barwatch://` links did nothing.** The URL schemes were never registered with
-  macOS; they now open the app.
-- **Power bank mode skipped its overheat guard while quiet.** A closed Mac in a bag had no CPU
-  temperature cutoff; it now samples the CPU temperature even while quiet and stops at 85 °C by
-  default.
-- **The Welcome sheet closed when saving failed.** It now shows the error and stays open.
-- **A saved theme that no longer exists** (or a mistyped id) left the gallery with nothing selected;
-  it now falls back to System.
-- **The dashboard's Pause button failed silently.** It now reports the settings error.
-- **The UI requested a missing favicon** and logged a 404 on every load; removed.
-- **The "time for a restart" alert never fired with the window closed.** It read an `uptime` that was
-  only filled in while a dashboard was open, so it always saw 0. `uptime` is now read every tick.
-- **The power bank heat limit had no lower bound.** The spinner offered 0-110 °C and only the top was
-  clamped, so 1-49 °C ended the session on its first tick. It now uses the same "off, or 50-110 °C"
-  rule as the keep-awake limit.
-- **The Wi-Fi band said "2 GHz".** The band arrives as 2, 5 or 6; it is now labelled **2.4 GHz** in the
-  tile, the card and the speed test.
-- **The battery estimate read "0h 47m".** Anything under an hour printed a `0h`; it now reads `47m`.
-- **The Wi-Fi tile went amber where the Wi-Fi card said "Weak".** The tile now uses the card's own
-  thresholds.
-- **The usage chart read "Last 1 days"** on a fresh install; that row is now only shown when there is
-  more than one day to total.
-- **Exports were dated in UTC.** `topframe-usage-…csv` and `topframe-snapshot-…json` took their date
-  from `toISOString()`, so an evening export west of Greenwich was named with tomorrow's date. They
-  use the local date now.
-- **Changing Temperature or Network speed units did nothing until you reopened the window.** They are
-  re-read every tick now.
-
-### Performance
-
-- The dashboard opens about 6x faster (2.2 s to 0.36 s), the window process uses two worker threads,
-  its footprint fell from about 31 MB to 23 MB, an IOReport subscription that leaked on every open is
-  released, and SMART status is read once an hour instead of on every open.
-- The dashboard costs about half as much CPU while open (one sampling tick 35 ms to 17 ms; Wi-Fi read
-  every 3 s, temperatures every 5 s), and a menu bar tick takes a median 0.17 ms instead of 1.34 ms.
-- Less work after closing the dashboard on the Processes tab, and world clocks show up when the
-  dashboard comes back.
+- **Updates keep a rollback copy** (#23): the app being replaced is zipped to Application Support
+  first, newest copy only.
 
 ## Before 1.0
 

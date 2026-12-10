@@ -7,7 +7,7 @@
   window.__VIEW = h === "settings" || h === "welcome" ? "settings" : "popover";
   if (h === "welcome") window.__WELCOME = true;
   if (h.startsWith("focus-")) window.__FOCUS = h.slice(6);
-  if (["net", "proc", "tools"].includes(h)) window.__TAB = h;
+  if (["net", "proc", "tools", "dvr", "plugins"].includes(h)) window.__TAB = h;
   let t = 0, cpu = 22, down = 4e5, up = 6e4;
   const H = { cpu: [], mem: [], gpu: [], down: [], up: [], p1: [], p2: [] };
   const push = (a, v) => { a.push(v); if (a.length > 90) a.shift(); };
@@ -24,18 +24,20 @@
     return { host, last: hist.at(-1), min: Math.min(...ok), avg: ok.reduce((a, b) => a + b, 0) / ok.length, max: Math.max(...ok),
       jitter: 2.4, loss: 100 * (hist.length - ok.length) / hist.length, samples: hist.length, hist: [...hist] }; };
   const GB = 1073741824;
-  let settings = { bar: ["cpu", "mem", "ping"], bar_mode: "items", bar_labels: true, bar_interval_s: 2, widgets: { cpu: "line" }, ping_hosts: ["1.1.1.1", "8.8.8.8"], ping_interval_s: 2,
+  let settings = { bar: ["cpu", "mem", "ping"], bar_mode: "items", bar_labels: true, bar_interval_s: 2, widgets: { cpu: "line" }, ping_hosts: ["https://1.1.1.1/", "https://8.8.8.8/"], ping_interval_s: 2,
     ping_warn_ms: 200, loss_window: 50, loss_mode: "passive", active_interval_s: 30, active_burst: 5, dns_probe: true, captive_check: true, dns_auto_revert: false, public_ip: false,
     battery_interval_s: 0, bar_text_only: false, hotkeys: {}, menu_hide: [], update_beta: false, loss_warn_pct: 3, loss_bad_pct: 10, sep_opacity: 30, clock_12h: false, timer_sound: true, ui_keep_s: 5, update_check: true, lid: { action: "poweroff", delay_s: 1, when: "any", ignore_external: false, notify: false, dry_run: false, arm_at_launch: false, armed: false, hook_enabled: false, hook: "", hook_timeout_s: 5, cancel_on_open: true, sound: false, page_enabled: false, page_url: "", page_secs: 25 }, paused: false, dock_icon: false, material: "solid", awake: { display: true, notify: true, start_at_launch: false, low_battery: 15, on_power: false, apps: ["Xcode"], wifi: [], battery_above: 0, cpu_above: 0, lid: false, default_minutes: 0, end_action: "none", timer: false, max_temp_c: 0, calls: false, audio: false, schedule: false, schedule_days: [0, 1, 2, 3, 4], schedule_from: 540, schedule_to: 1020 }, clocks: ["America/New_York", "Europe/Berlin", "Asia/Tokyo"],
     alerts: { enabled: false, cpu_pct: 90, cpu_secs: 30, mem_critical: true, disk_free_pct: 10, battery_low: 20, battery_full: false, temp_c: 95, ping_ms: 0, loss_pct: 20, outage: true, captive: true, cooldown_min: 10, restart_days: 0, quiet_from: 0, quiet_to: 0, data_gb: 0, swap_gb: 0, battery_charged: 0, wifi_change: false, vpn: false, thermal: true, break_min: 0 },
     powerbank: { min_battery: 15, max_temp_c: 85, screen_off: true, slow_updates: true, low_power: true, notify: true },
-    hide: { enabled: false, auto_rehide_s: 10, visible: ["com.apple.Safari"], always_hidden: ["com.spotify.client"], system_items: [0, 1, 2, 3, 4, 5, 6, 7, 8], hover: false, hover_delay_ms: 300, middle_click: true, empty_click: false, click_away: true, chevron: true, chevron_style: "chevron", middle_click_all: false } };
-  let awake = false, powerbank = false, timer = null, hideMode = "all", pomodoro = null, search = "slack";
+    hide: { enabled: false, auto_rehide_s: 10, visible: ["com.apple.Safari"], always_hidden: ["com.spotify.client"], system_items: [0, 1, 2, 3, 4, 5, 6, 7, 8], hover: false, hover_delay_ms: 300, middle_click: true, empty_click: false, click_away: true, chevron: true, chevron_style: "chevron", middle_click_all: false },
+    dvr_enabled: false, agent_history: false, leak_hours: 6, mode_auto: { meeting: false, battery: false, thermal: false }, layouts: { folders: [], snapshots: {}, internal: "", external: "" }, theme_install: null };
+  const defaultSettings = structuredClone(settings);
+  let awake = false, powerbank = false, timer = null, hideMode = "all", pomodoro = null, search = "slack", modeName = "";
   const toggles = { dark_mode: false, desktop_icons: true, hidden_files: false };
   const charge = { supported: true, limit: 80, limits: [80, 85, 90, 95, 100] };
   const lid = { supported: true, helper: false, armed: false, armed_left: null, pending_left: null, skip_next: false, action: "power off", log: ["14:02:11  armed: closing the lid will power off", "14:05:40  lid closed: ignored, an external display is connected"] };
   const api = {
-    dash: () => ({ version: "0.19.1", ping_warn_ms: settings.ping_warn_ms, pomodoro, paused: false, net_up: [99.88, 99.97], lid, awake, awake_left: awake ? 1500 : null, awake_trigger: awake, awake_why: "Claude Code is working", agents: [{ name: "Claude Code", pid: 4211, working: true }, { name: "OpenCode", pid: 5120, working: false }], awake_stats: [2, 5400], timer: timer ? [Math.max(1, timer - Math.floor(Date.now() / 1000)), 300] : null, hide: hideMode, powerbank,
+    dash: () => ({ version: "0.19.1", ping_warn_ms: settings.ping_warn_ms, loss_warn_pct: settings.loss_warn_pct, loss_bad_pct: settings.loss_bad_pct, battery_low_pct: settings.alerts.battery_low, pomodoro, paused: false, net_up: [99.88, 99.97], lid, awake, awake_left: awake ? 1500 : null, awake_trigger: awake, awake_why: "Claude Code is working", agents: [{ name: "Claude Code", pid: 4211, working: true }, { name: "OpenCode", pid: 5120, working: false }], awake_stats: [2, 5400], timer: timer ? [Math.max(1, timer - Math.floor(Date.now() / 1000)), 300] : null, hide: hideMode, powerbank,
       outages: [{ start: Math.floor(Date.now() / 1000) - 7200, end: Math.floor(Date.now() / 1000) - 7100 }, { start: Math.floor(Date.now() / 1000) - 86400, end: Math.floor(Date.now() / 1000) - 86400 + 45 }],
       snap: {
       host: "MacBook-Pro", os: "macOS 27.2.1", uptime: 191000, cpu: H.cpu.at(-1), cpu_user: H.cpu.at(-1) * 0.7, cpu_system: H.cpu.at(-1) * 0.3, cpu_idle: 100 - H.cpu.at(-1),
@@ -47,7 +49,7 @@
       net_down: down, net_up: up, down_hist: [...H.down], up_hist: [...H.up], session_down: 3.2 * GB, session_up: 0.4 * GB, today_down: 8.9 * GB, today_up: 1.1 * GB, apps_today: [["Google Chrome", 4.1 * GB, 0.3 * GB], ["Claude", 1.2 * GB, 0.2 * GB], ["Steam", 2.0 * GB, 0.01 * GB], ["Safari", 0.4 * GB, 0.05 * GB]], apps_total: [7.7 * GB, 0.56 * GB],
       ifaces: [{ name: "en0", ips: ["192.168.1.24", "2a02:8109::24"] }],
       wifi: { on: true, ssid: null, rssi: -63, noise: -93, tx_rate: 288, channel: 44, band: 5, name_access: "ask" },
-      battery: { percent: 83, charging: true, plugged: true, full: false, cycles: 497, health: 89.3, temp_c: null, adapter_watts: 96, watts: 38.6, minutes: 47 },
+      battery: { percent: 83, charging: true, plugged: true, on_ac: true, full: false, cycles: 497, health: 89.3, temp_c: null, adapter_watts: 96, watts: 38.6, minutes: 47 },
       cycles: { actual_cycles: 497, design_cycles: 1000, used_pct: 49.7, saved_cycles: 12.43, energy_wh: 666.2, ac_hours: 27.1, avg_ac_w: 24.6, per_30d: 110.3, today_saved: 0.16, tracked_days: 41.2, since: "2026-10-25", samples: 11842, reset_gaps: 3 },
       temps: [{ label: "PMU tdie1", c: 65.8 }, { label: "PMU tdie2", c: 68.3 }, { label: "PMU tdev1", c: 56.2 }, { label: "NAND CH0 temp", c: 43 }, { label: "gas gauge battery", c: 34 }],
       bluetooth: [{ name: "Magic Keyboard", percent: 72 }, { name: "Magic Trackpad", percent: 15 }],
@@ -55,7 +57,16 @@
       ping: { targets: [sum("1.1.1.1", H.p1), sum("8.8.8.8", H.p2)],
         dns: [{ server: "192.168.1.1", ms: 6.2, system: true }, { server: "1.1.1.1", ms: 11.4, system: false }, { server: "8.8.8.8", ms: 14.9, system: false }, { server: "9.9.9.9", ms: null, system: false }],
         captive: { state: "ok", url: null }, public_ip: null } }),
-    settings_get: () => settings, settings_set: ({ settings: s }) => (settings = s),
+    settings_get: () => settings, settings_defaults: () => structuredClone(defaultSettings), settings_set: ({ settings: s }) => (settings = s),
+    mode: ({ name } = {}) => { if (name === "undo") name = ""; if (name === "off") name = ""; if (name != null) modeName = name; return { requested: modeName, effective: modeName || "normal", cost: modeName ? "reduced" : "normal", pending: false, available: ["gaming", "work", "meeting", "battery-saver", "cooldown"] }; },
+    dvr: ({ minutes }) => Array.from({ length: Math.min(144, Math.max(12, Math.floor(minutes / 10))) }, (_, i) => ({ ts: Math.floor(Date.now() / 1000) - (143 - i) * 600, cpu: H.cpu[i % H.cpu.length], gpu: H.gpu[i % H.gpu.length], mem: 45 * GB, read: 5e5 + i * 900, write: 4e5 + i * 500, down: H.down[i % H.down.length], up: H.up[i % H.up.length], battery: 83, temp: 65 + (i % 7), system_watts: 18 + i % 11, charger_watts: 52, top: { cpu: "Xcode", mem: "Chrome", disk: "mds_stores" }, marks: i % 29 === 0 ? ["CPU spike"] : [] })),
+    battery_history: () => Array.from({ length: 8 }, (_, i) => ({ date: `2026-${String(i + 1).padStart(2, "0")}-01`, health: 96 - i, cycles: 420 + i * 11, avoided_cycles: i * .7, charge_limit: 80 })), disk_history: () => Array.from({ length: 30 }, (_, i) => ({ date: `2026-11-${String(i + 1).padStart(2, "0")}`, device: "APPLE SSD", status: "Verified", written: i * 4e9, written_delta: 4e9, wear_used_pct: 3 + i * .08 })),
+    agent_sessions: () => ({ active: [{ name: "Codex", pid: 2012, started_at: Date.now() - 320000, duration_secs: 320, peak_cpu_pct: 34.2, peak_system_gpu_pct: 12, thermal_throttling_observed: false, working: true }], recent: [{ name: "Claude Code", pid: 4211, started_at: Date.now() - 7200000, duration_secs: 2100, peak_cpu_pct: 78.4, peak_system_gpu_pct: 22, thermal_throttling_observed: true, working: false }] }), mcp_audit: () => [{ ts: Math.floor(Date.now() / 1000) - 30, tool: "system_snapshot", success: true }],
+    copy_spec: () => "MacBook-Pro · macOS 27.2.1 · Apple M3 Max · 96 GB memory", screenshot: () => "Screenshot saved to Downloads", quicklook_reset: () => "Quick Look cache cleared",
+    dvr_export: () => "/Downloads/topframe-incident.md",
+    running_apps_light: () => Object.entries({ "com.apple.finder": "Finder", "com.apple.dt.Xcode": "Xcode", "com.apple.Safari": "Safari" }).map(([id, name]) => ({ id, name })),
+    launch_app: () => "Opening app", bluetooth_set: ({ on }) => on ? "Bluetooth is on" : "Bluetooth is off",
+    plugin_list: () => [], plugin_gallery: () => ({ plugins: [], themes: [{ id: "nord-light", name: "Nord Light" }, { id: "matcha", name: "Matcha" }] }), theme_install: ({ source }) => { const r = { id: source, installed_at: Date.now() }; settings.theme_install = r; return r; }, plugin_install: ({ source }) => ({ id: "demo", name: source.split("/").pop() || "Plugin", enabled: false }), plugin_remove: () => null, plugin_set_enabled: () => null, plugin_run: () => null, plugin_set_env: () => null,
     powerbank_get: () => powerbank, powerbank_set: ({ on }) => (powerbank = on),
     settings_export: () => JSON.stringify(settings, null, 2), settings_import: () => settings, settings_reset: () => settings,
     procs: () => ({ cpu: [{ pid: 412, name: "WindowServer", cpu: 18.2, mem: 6.1e8, io: 0 }, { pid: 9921, name: "Xcode", cpu: 12.7, mem: 3.4e9, io: 1e6 }, { pid: 301, name: "kernel_task", cpu: 6.4, mem: 1.1e9, io: 0 }],
@@ -68,6 +79,7 @@
       verdict: "Wi-Fi is not the limit (link 1441 Mbit/s): this is what your internet line delivers. Latency jumps from 39 to 656 ms while uploading (bufferbloat, grade F): calls and games lag when the line is busy. Turn on SQM or Smart Queue in the router." }), 1500)),
     charge_get: () => charge, charge_set: ({ limit }) => Object.assign(charge, { limit }), charge_full: () => charge, wifi_power: () => null, wifi_name_access: () => "asked", update_check: () => ({ latest: "v0.7.0", url: "https://github.com/OLLAMA123/top-frame", newer: false }),
     dns_info: () => ({ servers: ["192.168.1.1"], service: "Wi-Fi", interface: "en0", presets: ["default", "cloudflare", "google", "quad9", "114dns", "dnscrypt-proxy"] }),
+    dns_benchmark: () => [{ key: "cloudflare", resolver: "Cloudflare · 1.1.1.1", median_ms: 12.4, samples: 5 }, { key: "google", resolver: "Google · 8.8.8.8", median_ms: 18.8, samples: 5 }, { key: "quad9", resolver: "Quad9 · 9.9.9.9", median_ms: 23.5, samples: 5 }], tls_expiry: () => ({ host: "1.1.1.1", port: 443, expires_unix: 1835769600, days_remaining: 331 }), net_connections: () => [{ pid: 9921, process: "Xcode", protocol: "TCP", local: "192.168.1.24:54002", remote: "104.18.12.123:443", state: "ESTABLISHED" }], proc_signal: () => "Process updated", proc_renice: () => "Process updated",
     dns_set: ({ preset }) => `DNS for Wi-Fi: ${preset}`, dns_set_custom: ({ servers }) => `DNS for Wi-Fi: ${servers}`, dns_flush: () => "DNS cache flushed",
     hide_status: () => ({ supported: true, active: false, mode: hideMode, backend: "assessment", note: "Experimental: hides the menu bar items of apps you do not keep visible. Uses a private macOS 27 API (same approach as Dimble)." }),
     hide_mode: ({ mode }) => { hideMode = mode; return { supported: true, active: mode !== "all", mode, backend: "assessment", note: "" }; },

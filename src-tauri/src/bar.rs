@@ -12,6 +12,7 @@ use crate::{
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
     sync::atomic::{AtomicU64, Ordering::Relaxed},
+    sync::Arc,
     time::{Duration, Instant},
 };
 use tauri::{
@@ -159,15 +160,15 @@ pub fn style_of<'a>(cfg: &'a Settings, module: &str) -> &'a str {
 
 /// Adds the chart, capsule or ring for `style` next to `block`. Styles that need a history fall
 /// back to a capsule for modules that have none.
-fn styled(style: &str, block: Part, hist: &[f32], max: f32, frac: f32) -> Vec<Part> {
+fn styled(style: &str, block: Part, hist: &Arc<[f32]>, max: f32, frac: f32) -> Vec<Part> {
     let style = if hist.is_empty() && matches!(style, "bars" | "line") { "gauge" } else { style };
     match style {
         "text" => vec![block],
-        "line" => vec![block, Part::Line { vals: hist.to_vec(), max }],
+        "line" => vec![block, Part::Line { vals: hist.clone(), max }],
         "gauge" => vec![block, Part::Capsule(frac)],
         "ring" => vec![Part::Ring(frac), block],
         "pie" => vec![Part::Pie(frac), block],
-        _ => vec![block, Part::Bars { vals: hist.to_vec(), max }],
+        _ => vec![block, Part::Bars { vals: hist.clone(), max }],
     }
 }
 
@@ -243,14 +244,15 @@ pub fn left_short(secs: u64) -> String {
 }
 
 /// Widget parts and description for one module. A module with nothing to show yet reads `—`.
-pub fn face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) -> Face {
+fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) -> Face {
     let (style, label) = (style_of(cfg, module), label_of(module));
     let pct = |p: f32| if p.round() >= 100.0 { "100".to_string() } else { fmt::pct(p) };
-    let simple = |value: String, hist: &[f32], max: f32, frac: f32, tip: String| Face {
+    let simple = |value: String, hist: &Arc<[f32]>, max: f32, frac: f32, tip: String| Face {
         parts: styled(style, block(cfg, label, value, "99%"), hist, max, frac),
         tip,
     };
-    let dash = |tip: &str| Face { parts: styled(style, block(cfg, label, "—".into(), "99%"), &[], 1.0, 0.0), tip: tip.into() };
+    let empty = Arc::<[f32]>::default();
+    let dash = |tip: &str| Face { parts: styled(style, block(cfg, label, "—".into(), "99%"), &empty, 1.0, 0.0), tip: tip.into() };
     match module {
         "cpu" => simple(pct(s.cpu), &s.cpu_hist, 100.0, s.cpu / 100.0, format!("CPU {}", pct(s.cpu))),
         "mem" => {
@@ -263,7 +265,7 @@ pub fn face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ct
         },
         "disk" => {
             let p = 100.0 * s.disk_used as f32 / s.disk_total.max(1) as f32;
-            simple(pct(p), &[], 100.0, p / 100.0, format!("Disk {} of {}", fmt::gb(s.disk_used), fmt::gb(s.disk_total)))
+            simple(pct(p), &empty, 100.0, p / 100.0, format!("Disk {} of {}", fmt::gb(s.disk_used), fmt::gb(s.disk_total)))
         }
         "net" => {
             let top = s.down_hist.iter().copied().fold(1024.0, f32::max);
@@ -298,7 +300,7 @@ pub fn face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ct
         }
         "ping" => match ping_text(cfg, v) {
             Some(text) => {
-                let hist: Vec<f32> = v.targets.first().map(|t| t.hist.iter().map(|h| h.unwrap_or(0.0)).collect()).unwrap_or_default();
+                let hist: Arc<[f32]> = v.targets.first().map(|t| t.hist.iter().map(|h| h.unwrap_or(0.0)).collect()).unwrap_or_default();
                 let loss = v.targets.iter().map(|t| t.loss).fold(0.0, f32::max);
                 let warn = text.starts_with('⚠');
                 let (value, name) = if text == "offline" {
@@ -315,14 +317,14 @@ pub fn face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ct
         },
         "temp" => match s.cpu_temp {
             Some(t) => Face {
-                parts: styled(style, block(cfg, label, format!("{t:.0}°"), "99°"), &[], 1.0, t / 110.0),
+                parts: styled(style, block(cfg, label, format!("{t:.0}°"), "99°"), &empty, 1.0, t / 110.0),
                 tip: format!("CPU temperature {t:.0} °C"),
             },
             None => dash("No temperature sensor"),
         },
         "power" => match s.sensors.as_ref().and_then(|x| x.system_w) {
             Some(w) => {
-                Face { parts: styled(style, block(cfg, label, format!("{w:.0}W"), "199W"), &[], 1.0, w / 150.0), tip: power_tip(s, w) }
+                Face { parts: styled(style, block(cfg, label, format!("{w:.0}W"), "199W"), &empty, 1.0, w / 150.0), tip: power_tip(s, w) }
             }
             None => dash("No power sensor on this Mac"),
         },
@@ -332,7 +334,7 @@ pub fn face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ct
                 let rpm = (f.iter().map(|f| f.rpm).fold(0.0, f32::max) / 50.0).round() * 50.0;
                 let frac = f.iter().map(|f| if f.max > 0.0 { f.rpm / f.max } else { 0.0 }).fold(0.0, f32::max);
                 Face {
-                    parts: styled(style, block(cfg, label, format!("{rpm:.0}"), "9999"), &[], 1.0, frac),
+                    parts: styled(style, block(cfg, label, format!("{rpm:.0}"), "9999"), &empty, 1.0, frac),
                     tip: f.iter().enumerate().map(|(i, f)| format!("Fan {}: {:.0} rpm", i + 1, f.rpm)).collect::<Vec<_>>().join("\n"),
                 }
             }
@@ -360,7 +362,7 @@ pub fn face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ct
         }
         "timer" => {
             let (value, frac) = ctx.timer.map_or(("—".to_string(), 0.0), |(left, total)| (mmss(left), left as f32 / total.max(1) as f32));
-            Face { parts: styled(style, block(cfg, label, value.clone(), "00:00"), &[], 1.0, frac), tip: format!("Timer {value}") }
+            Face { parts: styled(style, block(cfg, label, value.clone(), "00:00"), &empty, 1.0, frac), tip: format!("Timer {value}") }
         }
         "awake" => {
             let on = ctx.awake.is_some();
@@ -395,7 +397,7 @@ pub fn face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ct
             let l = s.load[0] as f32;
             let cores = (s.pcores + s.ecores).max(1) as f32;
             Face {
-                parts: styled(style, block(cfg, label, format!("{l:.2}"), "99.99"), &[], 1.0, l / cores),
+                parts: styled(style, block(cfg, label, format!("{l:.2}"), "99.99"), &empty, 1.0, l / cores),
                 tip: format!("Load average {:.2} · {:.2} · {:.2} (1, 5, 15 min)", s.load[0], s.load[1], s.load[2]),
             }
         }
@@ -429,6 +431,82 @@ pub fn face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ct
         },
         _ => dash(""),
     }
+}
+
+pub fn face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) -> Face {
+    let mut face = base_face(module, cfg, s, v, ctx);
+    if let Some(template) = cfg.bar_templates.get(module) {
+        let default = face
+            .parts
+            .iter()
+            .find_map(|part| match part {
+                Part::Mini { value, .. } | Part::Value { text: value, .. } => Some(value.as_str()),
+                _ => None,
+            })
+            .unwrap_or(&face.tip);
+        let pct = match module {
+            "cpu" => Some(s.cpu),
+            "mem" if s.mem_total > 0 => Some(100.0 * s.mem_used as f32 / s.mem_total as f32),
+            "gpu" => s.gpu,
+            "disk" if s.disk_total > 0 => Some(100.0 * s.disk_used as f32 / s.disk_total as f32),
+            "batt" => s.battery.as_ref().map(|b| b.percent),
+            _ => None,
+        };
+        let values = [
+            ("value", default.to_string()),
+            ("label", label_of(module).to_string()),
+            ("pct", pct.map_or("—".into(), |n| format!("{n:.0}"))),
+            ("temp", s.cpu_temp.map_or("—".into(), |n| format!("{n:.0}"))),
+            ("down", fmt::rate(s.net_down)),
+            ("up", fmt::rate(s.net_up)),
+        ];
+        let mut remainder = template.as_str();
+        let mut text = String::new();
+        while let Some((before, rest)) = remainder.split_once('{') {
+            text.push_str(before);
+            let Some((key, after)) = rest.split_once('}') else {
+                text.push('{');
+                remainder = rest;
+                break;
+            };
+            if let Some((_, value)) = values.iter().find(|(id, _)| *id == key) {
+                text.push_str(value);
+            } else {
+                text.push('{');
+                text.push_str(key);
+                text.push('}');
+            }
+            remainder = after;
+        }
+        text.push_str(remainder);
+        face.parts = vec![Part::Value { text: text.chars().take(112).collect(), reserve: "" }];
+    } else if cfg.bar_thresholds {
+        let level = match module {
+            "cpu" if cfg.alerts.cpu_pct > 0 && s.cpu >= cfg.alerts.cpu_pct as f32 => 2,
+            "mem" if s.mem_pressure >= 2 => s.mem_pressure,
+            "batt"
+                if cfg.alerts.battery_low > 0
+                    && s.battery.as_ref().is_some_and(|b| !b.on_ac && !b.charging && b.percent <= cfg.alerts.battery_low as f32) =>
+            {
+                3
+            }
+            "temp" if s.thermal >= 2 => s.thermal,
+            "ping" => v.targets.first().map_or(0, |target| {
+                ping_levels(cfg, v).0.max(if target.loss >= cfg.loss_bad_pct as f32 {
+                    3
+                } else if target.loss >= cfg.loss_warn_pct as f32 {
+                    2
+                } else {
+                    0
+                })
+            }),
+            _ => 0,
+        };
+        if level >= 2 && !face.parts.iter().any(|p| matches!(p, Part::Status { .. })) {
+            face.parts.push(Part::Status { lat: level, loss: 0 });
+        }
+    }
+    face
 }
 
 /// Every enabled module side by side in one image (single-item mode).
@@ -593,6 +671,15 @@ pub fn rebuild(app: &AppHandle, bar: &mut Bar, cfg: &Settings, menu: &Menu<Wry>)
 /// Pushes fresh widgets. Main thread (AppKit drawing and status item calls). Only touches an
 /// item when its picture changed.
 pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) {
+    // Status-item updates share one AppKit composition pass.
+    let transaction = objc2::runtime::AnyClass::get(c"CATransaction");
+    // SAFETY: CATransaction is a system class, on the main thread with a paired commit below.
+    if let Some(class) = transaction {
+        unsafe {
+            let _: () = objc2::msg_send![class, begin];
+            let _: () = objc2::msg_send![class, setDisableActions: true];
+        }
+    }
     for it in &mut bar.items {
         if it.module.starts_with("app:") {
             continue;
@@ -621,6 +708,12 @@ pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: 
             let _ = it.tray.set_tooltip(Some(f.tip.as_str()));
             it.tip = f.tip;
             it.tip_at = Instant::now();
+        }
+    }
+    if let Some(class) = transaction {
+        // SAFETY: pairs the transaction we opened above.
+        unsafe {
+            let _: () = objc2::msg_send![class, commit];
         }
     }
 }
@@ -718,7 +811,7 @@ mod tests {
             mem_total: 16,
             net_down: 1536.0,
             net_up: 0.0,
-            cpu_hist: vec![5.0, 12.4],
+            cpu_hist: Arc::from([5.0, 12.4]),
             cpu_temp: Some(52.4),
             ..Default::default()
         }

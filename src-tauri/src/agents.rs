@@ -7,7 +7,7 @@
 //! builds, an agent without a terminal). It is done once it stayed quiet for the idle time.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     ffi::{c_char, CStr},
     time::{Duration, Instant, SystemTime},
 };
@@ -200,12 +200,18 @@ struct Root {
     busy_at: Option<Instant>,
     /// Working as of the previous scan: going quiet is a change against this, not against `now`.
     working: bool,
+    started: Instant,
+    observed_at: u64,
+    peak_cpu_pct: f64,
+    peak_system_gpu_pct: Option<f32>,
+    thermal_throttling_observed: bool,
 }
 
 /// Agents seen so far, by pid of the top-most agent process.
 #[derive(Default)]
 pub struct Agents {
     roots: HashMap<i32, Root>,
+    recent: VecDeque<AgentView>,
 }
 
 #[derive(serde::Serialize, Clone, Debug, PartialEq)]
@@ -214,6 +220,26 @@ pub struct AgentView {
     pub pid: i32,
     /// Working right now (within the idle time), not just running.
     pub working: bool,
+    pub started_at: u64,
+    pub duration_secs: u64,
+    pub peak_cpu_pct: f64,
+    pub peak_system_gpu_pct: Option<f32>,
+    pub thermal_throttling_observed: bool,
+}
+
+impl Root {
+    fn view(&self, pid: i32, working: bool) -> AgentView {
+        AgentView {
+            name: label(&self.name),
+            pid,
+            working,
+            started_at: self.observed_at,
+            duration_secs: self.started.elapsed().as_secs(),
+            peak_cpu_pct: self.peak_cpu_pct,
+            peak_system_gpu_pct: self.peak_system_gpu_pct,
+            thermal_throttling_observed: self.thermal_throttling_observed,
+        }
+    }
 }
 
 impl Agents {
@@ -246,10 +272,17 @@ impl Agents {
         let mut finished = vec![];
         let was_working = |r: &Root| r.busy_at.is_some_and(|t| now.duration_since(t) < idle);
         // Agents that quit while working are done too.
+        let recent = &mut self.recent;
         self.roots.retain(|pid, r| {
             let alive = is_agent.contains_key(pid);
             if !alive && r.busy_at.is_some() && was_working(r) {
                 finished.push(r.name.clone());
+            }
+            if !alive {
+                if recent.len() == 100 {
+                    recent.pop_front();
+                }
+                recent.push_back(r.view(*pid, false));
             }
             alive
         });
@@ -269,7 +302,21 @@ impl Agents {
             match self.roots.get_mut(&pid) {
                 None => {
                     let busy_at = tty_busy.then_some(now);
-                    self.roots.insert(pid, Root { name: name.clone(), cpu, at: now, busy_at, working: tty_busy });
+                    self.roots.insert(
+                        pid,
+                        Root {
+                            name: name.clone(),
+                            cpu,
+                            at: now,
+                            busy_at,
+                            working: tty_busy,
+                            started: now,
+                            observed_at: crate::history::unix_now(),
+                            peak_cpu_pct: 0.0,
+                            peak_system_gpu_pct: None,
+                            thermal_throttling_observed: false,
+                        },
+                    );
                 }
                 Some(r) => {
                     let was = r.working;
@@ -277,6 +324,7 @@ impl Agents {
                     let used: u64 = cpu.iter().map(|(p, c)| c.saturating_sub(r.cpu.get(p).copied().unwrap_or(0))).sum();
                     let secs = now.duration_since(r.at).as_secs_f64().max(0.5);
                     let pct = used as f64 / 1e9 / secs * 100.0;
+                    r.peak_cpu_pct = r.peak_cpu_pct.max(pct);
                     if tty_busy || pct >= BUSY_CPU {
                         r.busy_at = Some(now);
                     }
@@ -291,17 +339,26 @@ impl Agents {
         finished
     }
 
+    pub fn resources(&mut self, thermal: u8, gpu: Option<f32>) {
+        for root in self.roots.values_mut() {
+            root.thermal_throttling_observed |= thermal >= 2;
+            if let Some(gpu) = gpu {
+                root.peak_system_gpu_pct = Some(root.peak_system_gpu_pct.map_or(gpu, |prev| prev.max(gpu)));
+            }
+        }
+    }
+
+    pub fn recent(&self) -> impl Iterator<Item = &AgentView> {
+        self.recent.iter().rev()
+    }
+
     /// Whether any agent is working (busy within `idle`).
     pub fn working(&self, idle: Duration) -> bool {
         self.roots.values().any(|r| r.busy_at.is_some_and(|t| t.elapsed() < idle))
     }
 
     pub fn view(&self, idle: Duration) -> Vec<AgentView> {
-        let mut v: Vec<AgentView> = self
-            .roots
-            .iter()
-            .map(|(&pid, r)| AgentView { name: label(&r.name), pid, working: r.busy_at.is_some_and(|t| t.elapsed() < idle) })
-            .collect();
+        let mut v: Vec<AgentView> = self.roots.iter().map(|(&pid, r)| r.view(pid, r.busy_at.is_some_and(|t| t.elapsed() < idle))).collect();
         v.sort_by_key(|a| (!a.working, a.pid));
         v
     }

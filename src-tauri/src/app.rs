@@ -6,9 +6,9 @@
 //! see `ui`), so it stays at roughly 20 MB no matter how often the dashboard was opened.
 
 use crate::{
-    agents, alerts, bar, charge, dns, fmt, hide, history, iokit, lid, mouse, ping,
+    agents, alerts, bar, charge, dns, dvr, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse, network_tools, ping,
     ping::lock,
-    rpc,
+    plugins, rpc,
     settings::{AwakeSettings, HideSettings, LidSettings, Settings},
     stats, system, tools, ui, wifi,
 };
@@ -82,7 +82,7 @@ pub struct AppState {
     pub cfg: Mutex<Arc<Settings>>,
     cfg_path: PathBuf,
     data_dir: PathBuf,
-    snap: Mutex<Arc<stats::Snapshot>>,
+    snap: std::sync::RwLock<Arc<stats::Snapshot>>,
     ping: Arc<Mutex<ping::Shared>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
     /// Number of open UI processes: the sampler reads the heavy details only while > 0.
@@ -109,6 +109,13 @@ pub struct AppState {
     powerbank: AtomicBool,
     /// Settings the mode changed, restored when it stops.
     powerbank_prev: Mutex<Option<PowerbankPrev>>,
+    modes: Mutex<modes::Runtime>,
+    mode_effects: Mutex<ModeEffects>,
+    external_layout: AtomicBool,
+    metered: AtomicBool,
+    folder_index: AtomicUsize,
+    mcp_audit: Mutex<VecDeque<mcp::Audit>>,
+    mcp_detail_until: AtomicU64,
     lid: Mutex<LidRt>,
     /// Last sleep state sent to the power helper, and when (`None`: unknown, send again).
     nosleep: Mutex<Option<(bool, Instant)>>,
@@ -135,6 +142,15 @@ struct Pomo {
 }
 
 impl AppState {
+    fn snapshot(&self) -> Arc<stats::Snapshot> {
+        self.snap.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub(crate) fn effective_cfg(&self) -> Arc<Settings> {
+        let cfg = lock(&self.cfg).clone();
+        mode_cfg(self, cfg)
+    }
+
     pub fn now_ms(&self) -> u64 {
         self.started.elapsed().as_millis() as u64
     }
@@ -222,7 +238,7 @@ fn sparkline(hist: &[Option<f32>]) -> String {
 
 /// The menu rows as plain text (`topframe stats`, "Copy Stats").
 fn stats_text(st: &AppState) -> String {
-    let (cfg, snap) = (lock(&st.cfg).clone(), lock(&st.snap).clone());
+    let (cfg, snap) = (lock(&st.cfg).clone(), st.snapshot());
     let view = lock(&st.ping).view();
     menu_rows(&cfg, &snap, &view).iter().take(7).map(|r| r.split_whitespace().collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n")
 }
@@ -257,7 +273,7 @@ fn timer_left(st: &AppState) -> Option<(u64, u64)> {
 fn timer_left_of(timer: &Mutex<Option<(Instant, u64)>>) -> Option<(u64, u64)> {
     let (end, total) = (*lock(timer))?;
     let left = secs_until(end);
-    (left > 0).then_some((left, total))
+    Some((left, total))
 }
 
 fn timer_start(app: &AppHandle, secs: u64) {
@@ -294,22 +310,31 @@ fn timer_run(app: &AppHandle, secs: u64) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(secs)).await;
         let st = a.state::<AppState>();
-        let still_ours = lock(&st.timer).is_some_and(|(e, _)| e == end);
+        let still_ours = {
+            let mut timer = lock(&st.timer);
+            if timer.is_some_and(|(e, _)| e == end) {
+                *timer = None;
+                true
+            } else {
+                false
+            }
+        };
         if still_ours {
-            *lock(&st.timer) = None;
-            let sound = lock(&st.cfg).timer_sound;
+            let cfg = lock(&st.cfg).clone();
             let pomo = lock(&st.pomo).is_some();
+            let category = if pomo { "pomodoro" } else { "timer" };
+            let sound = cfg.alert_sounds.get(category).map_or(if cfg.timer_sound { "Sosumi" } else { "" }, String::as_str);
             let next = lock(&st.pomo).as_mut().and_then(pomo_next);
             match next {
                 Some((secs, title, body)) => {
-                    alerts::notify_sound(&title, &body, sound);
+                    alerts::notify_named(&title, &body, sound);
                     timer_run(&a, secs);
                 }
                 None if pomo => {
                     *lock(&st.pomo) = None;
-                    alerts::notify_sound("Pomodoro complete", "Every focus round is done. Nice work.", sound);
+                    alerts::notify_named("Pomodoro complete", "Every focus round is done. Nice work.", sound);
                 }
-                None => alerts::notify_sound("Timer finished", &format!("Your {} timer is up.", span(secs)), sound),
+                None => alerts::notify_named("Timer finished", &format!("Your {} timer is up.", span(secs)), sound),
             }
             st.wake();
         }
@@ -425,6 +450,9 @@ fn want_nosleep(st: &AppState) -> bool {
 /// calls it every tick; while sleep should stay off it repeats itself every 30 s, so a helper
 /// that restarted (and so switched sleep back on) catches up. The helper ignores repeats.
 fn sync_nosleep(app: &AppHandle) {
+    if std::env::var_os("TOPFRAME_ISOLATED").is_some() {
+        return;
+    }
     let st = app.state::<AppState>();
     if st.helper_starting.load(Relaxed) {
         return;
@@ -1117,11 +1145,13 @@ pub fn powerbank_set(app: &AppHandle, on: bool) {
     }
     let opts = lock(&st.cfg).powerbank.clone();
     if on {
+        st.powerbank.store(true, Relaxed);
+        lock(&st.mode_effects).clear();
+        let _ = app.run_on_main_thread(modes::unhide_others);
         // The mode leaves the saved settings alone: the lid-closed keep-awake comes from
         // `want_nosleep`, the screen-off from the session's display flag, and the battery floor
         // from `awake_tick`. So a restart in the middle puts nothing back the wrong way.
         *lock(&st.powerbank_prev) = Some(PowerbankPrev { low_power: tools::low_power_state() });
-        st.powerbank.store(true, Relaxed);
         // While the Mac charges in a bag its only job is watching the battery: stop the network
         // probes and icon scans, and close Top Frame's own windows so WebKit adds no heat.
         restart_ping(&st, &lock(&st.cfg).clone());
@@ -1192,19 +1222,24 @@ fn agent_idle(a: &AwakeSettings) -> Duration {
 
 /// The app and agent triggers from one process scan (no child processes), at most every 5 s.
 /// Returns (an app from the list runs, an agent works, agents that just finished).
-fn proc_triggers(st: &AppState, a: &AwakeSettings) -> (bool, bool, Vec<String>) {
+fn proc_triggers(st: &AppState, a: &AwakeSettings, record: bool, snap: &stats::Snapshot) -> (bool, bool, Vec<String>) {
     let idle = agent_idle(a);
     let mut rt = lock(&st.awake_rt);
-    if !a.agents {
+    let observe = a.agents || record;
+    if !observe {
         rt.agents = agents::Agents::default();
     }
     let mut finished = vec![];
-    if (a.agents || !a.apps.is_empty()) && rt.scan_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(5)) {
+    if (observe || !a.apps.is_empty()) && rt.scan_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(5)) {
         rt.scan_at = Some(Instant::now());
         let table = agents::scan();
         rt.apps_seen = agents::any_named(&table, &a.apps);
-        if a.agents {
-            finished = rt.agents.update(&table, &a.agent_names, idle);
+        if observe {
+            let observed = rt.agents.update(&table, &a.agent_names, idle);
+            rt.agents.resources(snap.thermal, snap.gpu);
+            if a.agents {
+                finished = observed;
+            }
         }
     }
     finished.sort();
@@ -1257,6 +1292,9 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
     if powerbank_on(st) && !awake_on(st) {
         powerbank_set(app, false);
     }
+    if !powerbank_on(st) && matches!(active_mode(st), Some(modes::Mode::BatterySaver | modes::Mode::Cooldown)) {
+        return;
+    }
     let a = &cfg.awake;
     if lock(&st.awake_rt).active && !awake_on(st) {
         let end = lock(&st.awake_rt).end;
@@ -1277,7 +1315,8 @@ fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snap
         awake_end(st, "The Mac got too hot.", Some(false));
     }
     // Power bank mode keeps awake on its own: no process scans, no agent bookkeeping.
-    let (apps_on, agents_on, finished) = if powerbank_on(st) { (false, false, Vec::new()) } else { proc_triggers(st, a) };
+    let (apps_on, agents_on, finished) =
+        if powerbank_on(st) { (false, false, Vec::new()) } else { proc_triggers(st, a, cfg.agent_history, snap) };
     let net_on = a.net_kbps > 0 && {
         let mut rt = lock(&st.awake_rt);
         if snap.net_down + snap.net_up >= f64::from(a.net_kbps) * 1000.0 {
@@ -1382,6 +1421,150 @@ fn dns_revert(st: &AppState, prev: &str, now: &str) {
     }
 }
 
+#[derive(Default)]
+struct ModeEffects {
+    active: Option<modes::Mode>,
+    previous_low_power: Option<bool>,
+    display: Option<Child>,
+    resume_awake: Option<Option<Instant>>,
+}
+
+impl ModeEffects {
+    fn clear(&mut self) {
+        self.active = None;
+        if let Some(mut child) = self.display.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if let Some(previous) = self.previous_low_power.take() {
+            let _ = tools::set_low_power(previous);
+        }
+    }
+}
+
+fn active_mode(st: &AppState) -> Option<modes::Mode> {
+    let armed = lock(&st.lid).armed;
+    lock(&st.modes).effective(powerbank_on(st), armed)
+}
+
+fn mode_cfg(st: &AppState, mut cfg: Arc<Settings>) -> Arc<Settings> {
+    if let Some(snapshot) = cfg.layouts.selected(st.external_layout.load(Relaxed)).cloned() {
+        snapshot.apply(Arc::make_mut(&mut cfg));
+    }
+    if cfg.hide.enabled && cfg.layouts.folders.iter().any(|folder| !folder.apps.is_empty()) {
+        let cfg = Arc::make_mut(&mut cfg);
+        for bundle in cfg.layouts.folders.iter().flat_map(|f| &f.apps) {
+            if !cfg.hide.visible.contains(bundle) && !cfg.hide.always_hidden.contains(bundle) {
+                cfg.hide.always_hidden.push(bundle.clone());
+            }
+        }
+    }
+    if let Some(mode) = active_mode(st) {
+        mode.overlay(Arc::make_mut(&mut cfg));
+    }
+    cfg
+}
+
+fn monitor_cost(st: &AppState, mode: Option<modes::Mode>) -> modes::Cost {
+    let selected = mode.map_or(modes::Cost::Normal, modes::Mode::cost);
+    if st.metered.load(Relaxed) {
+        selected.max(modes::Cost::Reduced)
+    } else {
+        selected
+    }
+}
+
+fn mode_action(st: &AppState, name: &str) -> Result<Value, String> {
+    if name == "list" {
+        return to_json(modes::Mode::ALL);
+    }
+    if !matches!(name, "" | "status") {
+        let mut rt = lock(&st.modes);
+        if matches!(name, "off" | "undo") {
+            rt.manual = None;
+            rt.undo();
+        } else {
+            rt.manual = Some(modes::Mode::parse(name).ok_or("unknown mode")?);
+            rt.undo();
+        }
+        st.wake();
+    }
+    let effective = active_mode(st);
+    let rt = lock(&st.modes);
+    to_json(json!({
+        "requested": rt.requested(), "effective": effective, "pending": rt.pending(),
+        "cost": if powerbank_on(st) { modes::Cost::Minimal } else { monitor_cost(st, effective) },
+        "available": modes::Mode::ALL
+    }))
+}
+
+fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
+    let mut effects = lock(&st.mode_effects);
+    let next = active_mode(st);
+    if effects.active == next {
+        return;
+    }
+    let previous = effects.active;
+    let suspended = matches!(next, Some(modes::Mode::BatterySaver | modes::Mode::Cooldown));
+    let restore_awake = if suspended { None } else { effects.resume_awake.take() };
+    effects.clear();
+    if let Some(mode) = next {
+        effects.active = Some(mode);
+        if let (Some(want), Some(previous)) = (mode.low_power(), tools::low_power_state()) {
+            if want != previous && tools::set_low_power(want) {
+                effects.previous_low_power = Some(previous);
+            }
+        }
+        if matches!(mode, modes::Mode::Gaming | modes::Mode::Meeting) {
+            effects.display = tools::keep_awake(true, None).ok();
+        }
+    }
+    if suspended && awake_on(st) && !lock(&st.awake_rt).by_trigger {
+        effects.resume_awake = Some(lock(&st.awake_rt).end);
+    }
+    drop(effects);
+    if suspended && !powerbank_on(st) && awake_on(st) {
+        awake_end(st, "The active mode pauses keep-awake.", None);
+    } else if !powerbank_on(st) {
+        match restore_awake {
+            Some(None) => awake_start(app, None, false),
+            Some(Some(end)) if end > Instant::now() => awake_start(app, Some(secs_until(end).max(1)), false),
+            _ => {}
+        }
+    }
+    if next == Some(modes::Mode::Gaming) || previous == Some(modes::Mode::Gaming) {
+        let a = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if active_mode(&a.state::<AppState>()) == Some(modes::Mode::Gaming) {
+                modes::hide_others();
+            } else {
+                modes::unhide_others();
+            }
+        });
+    }
+    restart_ping(st, cfg);
+    rebuild_bar(app);
+    if next == Some(modes::Mode::Meeting) && hide::supported() {
+        let a = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let st = a.state::<AppState>();
+            if active_mode(&st) == Some(modes::Mode::Meeting) {
+                let _ = hide::activate(&[0], &[hide::OWN_ID.into()]);
+            }
+        });
+    } else if previous == Some(modes::Mode::Meeting) && hide::supported() {
+        let a = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let st = a.state::<AppState>();
+            let cfg = lock(&st.cfg).clone();
+            hide::deactivate();
+            if cfg.hide.enabled {
+                hide_after_placed(&a, hide::Mode::Hidden);
+            }
+        });
+    }
+}
+
 fn spawn_sampler(app: AppHandle) {
     let a = app.clone();
     let handle = thread::Builder::new()
@@ -1390,6 +1573,13 @@ fn spawn_sampler(app: AppHandle) {
         .spawn(move || {
             let st = a.state::<AppState>();
             let mut sampler = stats::Sampler::new(&st.data_dir.join("usage.json"));
+            let mut recorder = dvr::Recorder::default();
+            let mut bluetooth_at: Option<Instant> = None;
+            let mut quota_at: Option<Instant> = None;
+            let mut recorded_procs: Option<stats::Procs> = None;
+            let mut processes_at: Option<Instant> = None;
+            let mut disk_health_at: Option<Instant> = None;
+            let mut charge_at: Option<Instant> = None;
             let debug = std::env::var_os("TOPFRAME_DEBUG").is_some();
             let (mut n, mut prev_captive, mut trimmed, mut watched) = (0u32, String::new(), Instant::now(), Instant::now());
             loop {
@@ -1397,7 +1587,21 @@ fn spawn_sampler(app: AppHandle) {
                 if debug && n % 5 == 3 {
                     eprintln!("topframe status items:\n{}", bar::debug_rects(&lock(&st.bar)));
                 }
-                let cfg = lock(&st.cfg).clone();
+                let base_cfg = lock(&st.cfg).clone();
+                if base_cfg.layouts.has_rule() && n % 3 == 1 {
+                    let external = lid::external_displays() > 0;
+                    if st.external_layout.swap(external, Relaxed) != external {
+                        rebuild_bar(&a);
+                        if hide::mode() != hide::Mode::All {
+                            hide_post(&a, hide::mode());
+                        }
+                    }
+                }
+                sync_mode(&a, &st, &base_cfg);
+                let mode = active_mode(&st);
+                let cost = monitor_cost(&st, mode);
+                let cfg = mode_cfg(&st, base_cfg);
+                let pending_mode = lock(&st.modes).pending().is_some();
                 let ui = st.ui_open.load(Relaxed) > 0;
                 let timer = timer_left(&st);
                 let mut on_battery = false;
@@ -1405,7 +1609,7 @@ fn spawn_sampler(app: AppHandle) {
                 if cfg.paused {
                     // Keep-awake keeps its own books while monitoring pauses: a timed session must
                     // still end (and run its end action) on time.
-                    let snap = lock(&st.snap).clone();
+                    let snap = st.snapshot();
                     awake_tick(&a, &st, &cfg, &snap, timer.is_some(), (false, false));
                     sync_awake_text(&st);
                     let a2 = a.clone();
@@ -1413,12 +1617,24 @@ fn spawn_sampler(app: AppHandle) {
                 } else {
                     // In power bank mode, read as little as possible: the battery (the safety
                     // floor still has to be watched) and nothing of the heavy detail.
-                    let quiet = powerbank_on(&st);
+                    let powerbank = powerbank_on(&st);
+                    let quiet = powerbank || cost == modes::Cost::Minimal;
+                    let now = history::unix_now();
+                    let dvr_due = cfg.dvr_enabled && !quiet && recorder.due(now);
+                    let bluetooth_due = !quiet
+                        && cfg.alerts.enabled
+                        && cfg.alerts.bluetooth_low
+                        && bluetooth_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(30));
                     let has = |m: &str| !quiet && cfg.bar.iter().any(|b| b == m);
                     let aw = &cfg.awake;
                     let want = stats::Want {
-                        gpu: has("gpu"),
+                        charts: [has("cpu"), has("mem"), has("gpu"), has("net"), false],
+                        quiet,
+                        gpu: has("gpu") || dvr_due || cfg.agent_history && cost == modes::Cost::Normal,
                         battery: quiet
+                            || cfg.dvr_enabled
+                            || cfg.mode_auto.battery
+                            || cfg.alerts.enabled && cfg.alerts.battery_low > 0
                             || has("batt")
                             || aw.low_battery > 0
                             || aw.on_power
@@ -1426,46 +1642,136 @@ fn spawn_sampler(app: AppHandle) {
                             || cfg.battery_interval_s > 0,
                         // The "running hot" alert too: without it the alert never saw a temperature.
                         // Power bank mode reads it even when quiet: its safety stop needs it.
-                        temps: (!quiet && (has("temp") || aw.max_temp_c > 0 || cfg.alerts.enabled && cfg.alerts.temp_c > 0))
+                        temps: mode == Some(modes::Mode::Cooldown)
+                            || dvr_due
+                            || (!quiet && (has("temp") || aw.max_temp_c > 0 || cfg.alerts.enabled && cfg.alerts.temp_c > 0))
                             || (quiet && (aw.max_temp_c > 0 || cfg.powerbank.max_temp_c > 0)),
                         // The Wi-Fi module itself, the network trigger (which needs the name) or its alert.
-                        wifi: !quiet && (has("wifi") || !aw.wifi.is_empty() || cfg.alerts.enabled && cfg.alerts.wifi_change),
+                        wifi: !quiet
+                            && (has("wifi")
+                                || !aw.wifi.is_empty()
+                                || !cfg.metered_wifi.is_empty()
+                                || cfg.alerts.enabled && cfg.alerts.wifi_change),
                         ifaces: !quiet && cfg.alerts.enabled && cfg.alerts.vpn,
-                        detail: ui && !quiet,
-                        net_apps: cfg.net_apps && !quiet,
-                        sensors: !quiet && (has("power") || has("fan")),
+                        detail: !quiet && (ui || st.now_ms() < st.mcp_detail_until.load(Relaxed)),
+                        net_apps: (cfg.net_apps && cost == modes::Cost::Normal || !cfg.app_quotas_mb.is_empty()) && !quiet,
+                        sensors: dvr_due || !quiet && (has("power") || has("fan")),
                         disk: !quiet && (has("disk") || cfg.alerts.enabled && cfg.alerts.disk_free_pct > 0),
+                        disk_io: dvr_due,
+                        bluetooth: bluetooth_due,
                     };
                     // Drains whatever the system frameworks autorelease on this run-loop-less thread.
                     let snap = objc2::rc::autoreleasepool(|_| sampler.tick(&want));
-                    *lock(&st.snap) = snap.clone();
-                    on_battery = snap.battery.as_ref().is_some_and(|b| !b.plugged);
+                    *st.snap.write().unwrap_or_else(|e| e.into_inner()) = snap.clone();
+                    on_battery = snap.battery.as_ref().is_some_and(|b| !b.on_ac && !b.charging);
+                    if !quiet {
+                        let metered = snap.wifi.as_ref().and_then(|w| w.ssid.as_ref()).is_some_and(|name| cfg.metered_wifi.contains(name));
+                        if st.metered.swap(metered, Relaxed) != metered {
+                            let base = lock(&st.cfg).clone();
+                            restart_ping(&st, &base);
+                        }
+                    }
                     let view = lock(&st.ping).view();
                     // Camera and microphone: two property reads, only while something shows or uses them.
-                    let privacy = if !quiet && (has("privacy") || aw.calls) {
+                    let privacy = if !powerbank && (cfg.mode_auto.meeting || !quiet && (has("privacy") || aw.calls)) {
                         (system::camera_in_use(), system::mic_in_use())
                     } else {
                         (false, false)
                     };
+                    let candidate = if powerbank || lock(&st.lid).armed {
+                        None
+                    } else if cfg.mode_auto.thermal && snap.thermal >= 2 {
+                        Some(modes::Mode::Cooldown)
+                    } else if cfg.mode_auto.meeting && (privacy.0 || privacy.1) {
+                        Some(modes::Mode::Meeting)
+                    } else if cfg.mode_auto.battery && on_battery {
+                        Some(modes::Mode::BatterySaver)
+                    } else {
+                        None
+                    };
+                    if let Some(next) = lock(&st.modes).observe(candidate, Instant::now()) {
+                        alerts::notify(
+                            "Top Frame is switching modes",
+                            &format!("{next:?} starts in 3 seconds. Use Modes → Undo to cancel."),
+                        );
+                        st.wake();
+                    }
                     awake_tick(&a, &st, &cfg, &snap, timer.is_some(), privacy);
                     sync_awake_text(&st);
                     sync_nosleep(&a);
 
                     // Charging quietly: no ping, alert, history or DNS work — only the battery floor.
-                    if !quiet {
-                        let now = history::unix_now();
-                        let event = {
+                    if !powerbank {
+                        if !quiet && (cfg.dvr_enabled || cfg.leak_hours > 0) {
+                            let period = if cfg.leak_hours > 0 { 60 } else { 30 };
+                            if processes_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(period)) {
+                                processes_at = Some(Instant::now());
+                                if let Some(procs) = recorded_procs.as_mut() {
+                                    let top = procs.top(12);
+                                    for name in recorder.leak_tracker.observe(now, cfg.leak_hours, &top.mem) {
+                                        alerts::notify(
+                                            "Possible memory leak",
+                                            &format!("{name} grew continuously for {} hours.", cfg.leak_hours),
+                                        );
+                                    }
+                                    recorder.top = cfg.dvr_enabled.then_some(top);
+                                } else {
+                                    recorded_procs = stats::Procs::new().ok();
+                                }
+                            }
+                        } else {
+                            recorded_procs = None;
+                            processes_at = None;
+                        }
+                        let event = if !quiet {
                             let mut o = lock(&st.outages);
                             let e = o.observe(now, &view);
                             if e.is_some() {
                                 let _ = o.save(&st.data_dir.join("outages.json"));
                             }
                             e
+                        } else {
+                            None
                         };
+                        if cfg.dvr_enabled && !quiet {
+                            if disk_health_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(3600)) {
+                                disk_health_at = Some(Instant::now());
+                                let path = st.data_dir.clone();
+                                tauri::async_runtime::spawn(async move {
+                                    if let Ok(Ok(true)) = blocking(move || dvr::record_disk_health(&path)).await {
+                                        alerts::notify("SSD wear increased", "SMART reported a higher percentage of life used.");
+                                    }
+                                });
+                            }
+                            if snap.battery.is_some() && charge_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(3600)) {
+                                charge_at = Some(Instant::now());
+                                recorder.charge_limit = charge::run(&["get"]).ok().filter(|info| info.supported).map(|info| info.limit);
+                            }
+                            let outage = matches!(event, Some(history::Event::Started));
+                            let _ = recorder.record(&st.data_dir, now, &snap, outage);
+                        }
+                        if !quiet && !cfg.app_quotas_mb.is_empty() && quota_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(20)) {
+                            quota_at = Some(Instant::now());
+                            let quotas = cfg.app_quotas_mb.iter().map(|(app, cap)| (app.clone(), cap * 1024 * 1024)).collect();
+                            let hour = chrono::Timelike::hour(&chrono::Local::now());
+                            if !alerts::quiet(hour, cfg.alerts.quiet_from, cfg.alerts.quiet_to) && mode != Some(modes::Mode::Meeting) {
+                                for quota in sampler.quota_alerts(&history::local_date(now), &quotas) {
+                                    alerts::notify(
+                                        "App network quota reached",
+                                        &format!("{} used {} of {} today.", quota.app, fmt::gb(quota.used), fmt::gb(quota.limit)),
+                                    );
+                                }
+                            }
+                        }
                         if cfg.alerts.enabled {
                             let mut engine = lock(&st.alerts);
                             engine.idle_s = if cfg.alerts.break_min > 0 { system::idle_secs() } else { 0.0 };
-                            let fired = engine.evaluate(now, &cfg.alerts, &snap, &view, event.as_ref());
+                            let mut fired = engine.evaluate(now, &cfg.alerts, &snap, &view, event.as_ref());
+                            if bluetooth_due {
+                                bluetooth_at = Some(Instant::now());
+                                let devices = snap.bluetooth.iter().map(|d| (d.name.clone(), d.percent)).collect::<Vec<_>>();
+                                fired.extend(engine.evaluate_bluetooth(&devices));
+                            }
                             drop(engine);
                             let hour = {
                                 use chrono::Timelike;
@@ -1474,11 +1780,30 @@ fn spawn_sampler(app: AppHandle) {
                             // Quiet hours: the rules still keep their books, nothing is shown.
                             if !alerts::quiet(hour, cfg.alerts.quiet_from, cfg.alerts.quiet_to) {
                                 for al in fired {
-                                    alerts::notify(&al.title, &al.body);
+                                    let battery = al.key.starts_with("batt") || al.key.starts_with("bluetooth");
+                                    let thermal = matches!(al.key, "thermal" | "temp");
+                                    let group = if battery {
+                                        "battery"
+                                    } else if thermal {
+                                        "thermal"
+                                    } else if al.key.starts_with("outage") {
+                                        "network"
+                                    } else {
+                                        ""
+                                    };
+                                    let show = match mode {
+                                        Some(modes::Mode::BatterySaver) => battery,
+                                        Some(modes::Mode::Gaming | modes::Mode::Cooldown) => thermal || battery,
+                                        Some(modes::Mode::Meeting) => false,
+                                        _ => true,
+                                    };
+                                    if show {
+                                        alerts::notify_named(&al.title, &al.body, cfg.alert_sounds.get(group).map_or("", String::as_str));
+                                    }
                                 }
                             }
                         }
-                        if cfg.dns_auto_revert {
+                        if cfg.dns_auto_revert && cost == modes::Cost::Normal {
                             dns_revert(&st, &prev_captive, &view.captive.state);
                         }
                         prev_captive.clone_from(&view.captive.state);
@@ -1487,7 +1812,7 @@ fn spawn_sampler(app: AppHandle) {
                     let ctx = bar::Ctx { timer, hide_open: hide::mode() != hide::Mode::Hidden, clock: bar::clock(&cfg), awake, privacy };
                     refresh(&a, &st, &cfg, snap, view, ctx);
                 }
-                if !powerbank_on(&st) && watched.elapsed() >= Duration::from_secs(20) {
+                if !powerbank_on(&st) && cost != modes::Cost::Minimal && watched.elapsed() >= Duration::from_secs(20) {
                     watched = Instant::now();
                     watch_icons(&a);
                 }
@@ -1509,11 +1834,19 @@ fn spawn_sampler(app: AppHandle) {
                     if powerbank_on(&st) && cfg.powerbank.slow_updates {
                         e = e.max(10); // charge quietly: fewer wakeups, less heat
                     }
-                    e
+                    match mode {
+                        Some(modes::Mode::BatterySaver) => e.max(60),
+                        Some(modes::Mode::Cooldown) => e.max(10),
+                        _ => e,
+                    }
                 };
                 let countdown = lock(&st.lid).pending.is_some();
                 // A quiet charge tick never runs at 1 s just because a window happens to be open.
-                let tick = if countdown || timer.is_some() || (ui && !powerbank_on(&st)) { 1 } else { u64::from(every) };
+                let tick = if countdown || timer.is_some() || pending_mode || (ui && !powerbank_on(&st) && cost != modes::Cost::Minimal) {
+                    1
+                } else {
+                    u64::from(every)
+                };
                 thread::park_timeout(Duration::from_secs(tick));
             }
         })
@@ -1529,8 +1862,10 @@ fn update_busy(st: &AppState) -> bool {
 /// Downloads and installs the latest release over this app, then restarts into it.
 async fn update_now(app: &AppHandle) -> Result<Option<String>, String> {
     let bundle = tools::own_bundle().ok_or("Top Frame is not running from an app bundle")?;
+    let st = app.state::<AppState>();
+    let cfg_path = st.cfg_path.clone();
     let b2 = bundle.clone();
-    let installed = blocking(move || tools::update_bundle(&b2, env!("CARGO_PKG_VERSION"))).await??;
+    let installed = blocking(move || tools::update_bundle(&b2, env!("CARGO_PKG_VERSION"), &cfg_path)).await??;
     if let Some(tag) = &installed {
         alerts::notify("Top Frame updated", &format!("Restarting with {tag}."));
         tools::relaunch_after_exit(&bundle);
@@ -1550,7 +1885,7 @@ fn spawn_updater(app: &AppHandle) {
         loop {
             let st = a.state::<AppState>();
             let mut wait = 6 * 3600;
-            if lock(&st.cfg).update_check && !powerbank_on(&st) && tools::own_bundle().is_some() {
+            if lock(&st.cfg).update_check && !st.metered.load(Relaxed) && !powerbank_on(&st) && tools::own_bundle().is_some() {
                 if update_busy(&st) {
                     wait = 3600;
                 } else if let Err(e) = update_now(&a).await {
@@ -1562,6 +1897,33 @@ fn spawn_updater(app: &AppHandle) {
                 }
             }
             tokio::time::sleep(Duration::from_secs(wait)).await;
+        }
+    });
+}
+
+fn spawn_plugins(app: &AppHandle, path: PathBuf) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            let st = app.state::<AppState>();
+            if powerbank_on(&st) || active_mode(&st).is_some_and(|m| m.cost() != modes::Cost::Normal) || !path.is_dir() {
+                continue;
+            }
+            let path = path.clone();
+            if let Ok(Ok(list)) = blocking(move || {
+                plugins::run_due(&path)?;
+                plugins::list(&path)
+            })
+            .await
+            {
+                let a = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    if let Err(e) = plugins::sync_trays(&a, &list) {
+                        eprintln!("topframe: plugin menu: {e}");
+                    }
+                });
+            }
         }
     });
 }
@@ -1629,6 +1991,18 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
             &MenuItem::with_id(app, "timer_stop", "Stop timer", true, None::<&str>)?,
         ],
     )?;
+    let mode_menu = Submenu::new(app, "Modes", true)?;
+    for (id, title) in [
+        ("gaming", "Gaming"),
+        ("work", "Work"),
+        ("meeting", "Meeting"),
+        ("battery_saver", "Battery Saver"),
+        ("cooldown", "Cooldown"),
+        ("off", "Off"),
+        ("undo", "Undo automatic switch"),
+    ] {
+        mode_menu.append(&MenuItem::with_id(app, format!("mode:{id}"), title, true, None::<&str>)?)?;
+    }
     let hide_items = if hide::supported() {
         Some((
             CheckMenuItem::with_id(app, "hide", "Hide menu bar icons    ⌥⌘,", true, hide::mode() == hide::Mode::Hidden, None::<&str>)?,
@@ -1661,6 +2035,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         ("awake", sub(awake_for.clone())),
         ("awake", ck(awake_lid.clone())),
         ("powerbank", ck(powerbank.clone())),
+        ("", sub(mode_menu)),
         ("lid", sub(lid_menu.clone())),
         ("timer", sub(timer.clone())),
         ("pause", ck(pause.clone())),
@@ -1722,6 +2097,18 @@ fn lid_arm_menu(app: &AppHandle, secs: Option<u64>) {
 
 fn on_menu(app: &AppHandle, id: &str) {
     let st = app.state::<AppState>();
+    if let Some(url) = plugins::link_for_menu_id(id) {
+        let _ = open_with_system(&url);
+        return;
+    }
+    if let Some(mode) = id.strip_prefix("mode:") {
+        let _ = mode_action(&st, mode);
+        return;
+    }
+    if let Some(bundle) = id.strip_prefix("folder-app:").filter(|s| crate::settings::valid_bundle_id(s)) {
+        crate::extras::open_app(bundle);
+        return;
+    }
     match id {
         "open" => ui::open(app, "popover", None),
         "settings" => ui::open(app, "settings", None),
@@ -1838,6 +2225,10 @@ fn hotkey_action(app: &AppHandle, id: &str) {
         "reveal_all" => hide_reveal_all(app),
         "dashboard" => ui::open(app, "popover", None),
         "find" => ui::open_section_popover(app, "search"),
+        "folder_cycle" => {
+            let st = app.state::<AppState>();
+            let _ = folder_action(app, &st, "cycle");
+        }
         "awake" => awake_toggle(app),
         "pause" => {
             let on = !lock(&app.state::<AppState>().cfg).paused;
@@ -1859,7 +2250,7 @@ fn rebuild_bar(app: &AppHandle) {
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
         let st = a.state::<AppState>();
-        let cfg = lock(&st.cfg).clone();
+        let cfg = st.effective_cfg();
         // Items created while icons are hidden are never placed by macOS (Top Frame's own
         // included): lift the hiding, rebuild, and hide again once they are on the bar.
         let mode = hide::mode();
@@ -1870,6 +2261,9 @@ fn rebuild_bar(app: &AppHandle) {
             if let Err(e) = bar::rebuild(&a, &mut lock(&st.bar), &cfg, &m.menu) {
                 eprintln!("topframe: menu bar items: {e}");
             }
+        }
+        if let Err(e) = layouts::sync_tray(&a, &cfg.layouts, active_mode(&st) != Some(modes::Mode::Meeting)) {
+            eprintln!("topframe: folder menu: {e}");
         }
         if mode != hide::Mode::All {
             hide_after_placed(&a, mode);
@@ -1931,7 +2325,7 @@ fn do_hide(app: &AppHandle, mode: hide::Mode, cfg: &HideSettings) -> Result<(), 
             }
             let a2 = a.clone();
             let _ = a.run_on_main_thread(move || {
-                let cfg = lock(&a2.state::<AppState>().cfg).hide.clone();
+                let cfg = a2.state::<AppState>().effective_cfg().hide.clone();
                 if let Err(e) = hide::rehide_always(&cfg) {
                     eprintln!("topframe: hide: {e}");
                 }
@@ -1947,7 +2341,7 @@ fn do_hide(app: &AppHandle, mode: hide::Mode, cfg: &HideSettings) -> Result<(), 
 
 /// Fire-and-forget version for menu, hotkey, mouse and timer callers.
 fn hide_post(app: &AppHandle, mode: hide::Mode) {
-    let cfg = lock(&app.state::<AppState>().cfg).hide.clone();
+    let cfg = app.state::<AppState>().effective_cfg().hide.clone();
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Err(e) = do_hide(&a, mode, &cfg) {
@@ -2044,7 +2438,7 @@ pub fn hide_reveal_all(app: &AppHandle) {
 
 fn on_mouse(app: &AppHandle, ev: mouse::Event) {
     let st = app.state::<AppState>();
-    let cfg = lock(&st.cfg).hide.clone();
+    let cfg = st.effective_cfg().hide.clone();
     match ev {
         mouse::Event::Entered if cfg.hover && hide::mode() == hide::Mode::Hidden => {
             let gen = st.hover_gen.fetch_add(1, Relaxed) + 1;
@@ -2072,12 +2466,12 @@ fn on_mouse(app: &AppHandle, ev: mouse::Event) {
             }
         }
         mouse::Event::MiddleClick if cfg.middle_click => hide_toggle(app),
-        mouse::Event::BarClick(x, y) if cfg.empty_click => {
+        mouse::Event::BarClick(x, y, frame) if cfg.empty_click => {
             let a = app.clone();
             // App menus open on click: look a moment later, so a click that opened one is not "empty".
             let _ = thread::Builder::new().name("bw-barclick".into()).stack_size(256 << 10).spawn(move || {
                 thread::sleep(Duration::from_millis(220));
-                if mouse::empty_space((x, y), &mouse::windows()) {
+                if mouse::empty_space_on_screen((x, y), &mouse::windows(), frame) {
                     hide_toggle(&a);
                 }
             });
@@ -2117,6 +2511,11 @@ struct Dash {
     /// The configured "marks the menu bar item as slow" threshold, sent so the dashboard's Ping
     /// tile can use the same number instead of a hardcoded one.
     ping_warn_ms: u32,
+    loss_warn_pct: u32,
+    loss_bad_pct: u32,
+    battery_low_pct: u32,
+    best_ping_target: Option<String>,
+    theme_install: Option<Value>,
     version: &'static str,
     awake: bool,
     /// Seconds left of a timed session.
@@ -2154,7 +2553,18 @@ fn restart_ping(st: &AppState, cfg: &Settings) {
     if powerbank_on(st) {
         return; // charging quietly: no network probes at all
     }
-    *tasks = ping::start(&st.ping, cfg);
+    match monitor_cost(st, active_mode(st)) {
+        modes::Cost::Minimal => {}
+        modes::Cost::Reduced => {
+            let mut reduced = cfg.clone();
+            reduced.loss_mode = "passive".into();
+            reduced.dns_probe = false;
+            reduced.captive_check = false;
+            reduced.public_ip = false;
+            *tasks = ping::start(&st.ping, &reduced);
+        }
+        modes::Cost::Normal => *tasks = ping::start(&st.ping, cfg),
+    }
 }
 
 fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<Settings, String> {
@@ -2190,7 +2600,12 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
     if ping_changed {
         restart_ping(st, &new);
     }
-    if old.bar != new.bar || old.bar_mode != new.bar_mode || old.hide.enabled != new.hide.enabled || old.hide.chevron != new.hide.chevron {
+    if old.layouts != new.layouts
+        || old.bar != new.bar
+        || old.bar_mode != new.bar_mode
+        || old.hide.enabled != new.hide.enabled
+        || old.hide.chevron != new.hide.chevron
+    {
         rebuild_bar(app);
     }
     if old.hide != new.hide && hide::supported() {
@@ -2265,6 +2680,21 @@ fn open_with_system(arg: &str) -> Result<Value, String> {
     std::process::Command::new("/usr/bin/open").arg(arg).status().map(|_| Value::Null).map_err(|e| e.to_string())
 }
 
+fn system_utility(program: &str, args: &[&str], success: &'static str) -> Result<&'static str, String> {
+    let status = std::process::Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|e| e.to_string())?;
+    if status.success() {
+        Ok(success)
+    } else {
+        Err(format!("{} exited with {status}", program.rsplit('/').next().unwrap_or(program)))
+    }
+}
+
 fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> impl std::future::Future<Output = Result<T, String>> {
     let h = tauri::async_runtime::spawn_blocking(f);
     async move { h.await.map_err(|e| e.to_string()) }
@@ -2286,7 +2716,7 @@ fn parse_mode(s: &str) -> Result<hide::Mode, String> {
 }
 
 fn diagnostics(st: &AppState) -> String {
-    let (s, cfg) = (lock(&st.snap).clone(), lock(&st.cfg).clone());
+    let (s, cfg) = (st.snapshot(), lock(&st.cfg).clone());
     let v = lock(&st.ping).view();
     let b = s.battery.as_ref().map_or("no battery".to_string(), |b| format!("{:.0}%, {} cycles", b.percent, b.cycles.unwrap_or(0)));
     let net = v.targets.iter().map(|t| format!("{} avg {} loss {:.0}%", t.host, fmt::ms(t.avg), t.loss)).collect::<Vec<_>>().join("; ");
@@ -2377,11 +2807,102 @@ fn snapshot_json(s: &stats::Snapshot) -> Value {
     })
 }
 
-/// The first ping target as a small object, or `null` when nothing is configured.
+/// Preserve the summary fields while exposing every configured target.
 fn ping_json(p: &ping::View) -> Value {
-    p.targets.first().map_or(Value::Null, |t| {
-        json!({ "host": t.host, "last": t.last, "loss": t.loss, "samples": t.samples, "via_tcp": t.via_tcp })
-    })
+    p.targets
+        .iter()
+        .filter(|t| t.last.is_some())
+        .min_by(|a, b| a.loss.total_cmp(&b.loss).then_with(|| a.last.unwrap_or_default().total_cmp(&b.last.unwrap_or_default())))
+        .or_else(|| p.targets.first())
+        .map_or(Value::Null, |t| {
+            json!({ "host": t.host, "last": t.last, "loss": t.loss, "samples": t.samples, "via_tcp": t.via_tcp,
+            "targets": p.targets })
+        })
+}
+
+fn save_export(name: &str, text: &str) -> Result<String, String> {
+    use std::{io::Write, os::unix::fs::OpenOptionsExt};
+    let valid = (1..=80).contains(&name.len())
+        && !name.starts_with('.')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        && [".csv", ".json", ".txt", ".md"].iter().any(|e| name.ends_with(e));
+    if !valid || text.len() > 8 << 20 {
+        return Err("unsupported export file name or size".into());
+    }
+    let dir = std::env::var_os("HOME").map(PathBuf::from).ok_or("no home folder")?.join("Downloads");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let (stem, ext) = name.rsplit_once('.').ok_or("missing file extension")?;
+    for n in 0..100 {
+        let path = dir.join(if n == 0 { name.to_owned() } else { format!("{stem}-{n}.{ext}") });
+        match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
+            Ok(mut file) => {
+                if let Err(e) = file.write_all(text.as_bytes()) {
+                    let _ = std::fs::remove_file(&path);
+                    return Err(e.to_string());
+                }
+                let _ = std::process::Command::new("/usr/bin/open").arg("-R").arg(&path).status();
+                return Ok(path.display().to_string());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Err("too many exports with this name".into())
+}
+
+async fn dvr_json(path: PathBuf, minutes: u64) -> Result<Value, String> {
+    to_json(blocking(move || dvr::timeline(&path, history::unix_now(), minutes)).await?.map_err(|e| e.to_string())?)
+}
+
+fn process_rss() -> Option<u64> {
+    // SAFETY: rusage is a plain C record; getrusage writes one record for the caller.
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    (unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) } == 0).then_some(usage.ru_maxrss as u64)
+}
+
+fn folder_action(app: &AppHandle, st: &AppState, arg: &str) -> Result<Value, String> {
+    let cfg = lock(&st.cfg).clone();
+    let folders = &cfg.layouts.folders;
+    if matches!(arg, "" | "list") {
+        return to_json(folders);
+    }
+    let folder = if arg == "cycle" && !folders.is_empty() {
+        folders.get(st.folder_index.fetch_add(1, Relaxed) % folders.len())
+    } else {
+        let name = arg.strip_prefix("open ").unwrap_or(arg);
+        folders.iter().find(|f| f.name.eq_ignore_ascii_case(name))
+    }
+    .ok_or("folder not found")?;
+    *lock(&st.search_q) = format!("folder:{}", folder.name);
+    ui::open_section_popover(app, "search");
+    to_json(folder)
+}
+
+fn snapshot_action(app: &AppHandle, st: &AppState, arg: &str) -> Result<Value, String> {
+    let cfg = lock(&st.cfg).clone();
+    if matches!(arg, "" | "list") {
+        return to_json(&cfg.layouts.snapshots);
+    }
+    let (op, name) = arg.split_once(' ').ok_or("use: topframe snapshot list|save NAME|restore NAME|delete NAME")?;
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 32 || name.chars().any(char::is_control) {
+        return Err("snapshot name must be 1–32 characters".into());
+    }
+    let mut next = (*cfg).clone();
+    match op {
+        "save" => {
+            next.layouts.snapshots.insert(name.into(), layouts::Snapshot::capture(&cfg));
+        }
+        "restore" => {
+            let layout = cfg.layouts.snapshots.get(name).ok_or("snapshot not found")?;
+            layout.apply(&mut next);
+        }
+        "delete" => {
+            next.layouts.snapshots.remove(name).ok_or("snapshot not found")?;
+        }
+        _ => return Err("unknown snapshot action".into()),
+    }
+    to_json(apply_settings(app, st, next)?.layouts.snapshots)
 }
 
 async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, String> {
@@ -2398,6 +2919,39 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         "settings" => ui::open(app, "settings", None),
         "pause" | "resume" => set_paused(app, action == "pause"),
         "stats" => return to_json(stats_text(&st)),
+        "theme" => {
+            let source = arg.strip_prefix("install ").ok_or("use: topframe theme install ID|URL")?;
+            return theme_install(app, &st, source).await;
+        }
+        "folder" => return folder_action(app, &st, arg),
+        "snapshot" => return snapshot_action(app, &st, arg),
+        "doctor" => {
+            let start = Instant::now();
+            let report = diagnostics(&st);
+            return to_json(json!({
+                "report":report,"query_us":start.elapsed().as_micros(),"pid":std::process::id(),
+                "peak_resident_bytes": process_rss(),
+                "external_displays":lid::external_displays()
+            }));
+        }
+        "plugin" => {
+            let (sub, rest) = arg.split_once(' ').unwrap_or((arg, ""));
+            let cmd = match sub {
+                "" | "list" => "plugin_list",
+                "gallery" => "plugin_gallery",
+                "install" => "plugin_install",
+                "enable" | "disable" => "plugin_set_enabled",
+                "run" => "plugin_run",
+                "remove" => "plugin_remove",
+                _ => return Err("use: topframe plugin list|install|enable|disable|run|remove".into()),
+            };
+            return plugin_action(st.data_dir.clone(), cmd, json!({"id":rest,"source":rest,"enabled":sub == "enable"})).await;
+        }
+        "mode" => return mode_action(&st, arg),
+        "dvr" => {
+            let minutes = if arg.is_empty() { 1440 } else { arg.parse().map_err(|_| "use: topframe dvr [minutes]")? };
+            return dvr_json(st.data_dir.clone(), minutes).await;
+        }
         "awake" => match arg {
             "off" => awake_set(app, false),
             "toggle" => awake_toggle(app),
@@ -2489,7 +3043,7 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         // Machine-readable state for scripts and the planned agent bridge (1.0): the modes plus a
         // compact system snapshot. Field names are stable and only ever grow.
         "status" => {
-            let snap = lock(&st.snap).clone();
+            let snap = st.snapshot();
             let ping = lock(&st.ping).view();
             let paused = lock(&st.cfg).paused;
             return to_json(json!({
@@ -2579,11 +3133,106 @@ fn quit_target(pid: i64) -> Option<i32> {
 fn url_allowed(action: &str, arg: &str) -> bool {
     match action {
         // Not from a web page: an install-and-restart, or a layout read from a file path.
-        "charge" | "update" | "quit" => false,
+        "charge" | "update" | "quit" | "dvr" | "mcp" | "plugin" | "theme" | "snapshot" => false,
+        "mode" => matches!(arg, "work" | "off" | "status" | "list"),
         "layout" => arg.trim_start_matches("set ").trim_start().starts_with('{') || matches!(arg, "" | "get"),
         "lid" => matches!(arg, "off" | "skip" | "cancel"),
         _ => true,
     }
+}
+
+async fn mcp_call(app: &AppHandle, st: &AppState, name: &str, args: &Value) -> Result<Value, String> {
+    let snap = st.snapshot();
+    match name {
+        "system_snapshot" | "thermal_state" => {
+            if !powerbank_on(st) {
+                st.mcp_detail_until.store(st.now_ms() + 1000, Relaxed);
+                st.wake();
+                for _ in 0..10 {
+                    tokio::time::sleep(Duration::from_millis(30)).await;
+                    if !Arc::ptr_eq(&snap, &st.snapshot()) {
+                        break;
+                    }
+                }
+            }
+            let snap = st.snapshot();
+            if name == "system_snapshot" {
+                let ping = lock(&st.ping).view();
+                return to_json(json!({"snapshot": snap, "ping": ping_json(&ping)}));
+            }
+            to_json(json!({"pressure":snap.thermal,"cpu_temp":snap.cpu_temp,"gpu_temp":snap.gpu_temp,
+                "temperatures":snap.temps,"fans":snap.sensors.as_ref().map(|s| &s.fans)}))
+        }
+        "battery_history" => {
+            let path = st.data_dir.clone();
+            let days = blocking(move || dvr::battery(&path)).await?.map_err(|e| e.to_string())?;
+            to_json(json!({"battery":snap.battery, "cycles":snap.cycles, "history":days}))
+        }
+        "network_summary" => {
+            let ping = lock(&st.ping).view();
+            let now = history::unix_now();
+            let up = lock(&st.outages);
+            to_json(json!({"targets":ping.targets,"dns":ping.dns,"captive":ping.captive,"vpn":snap.vpn,
+                "up_24h":up.up_pct(now,86_400),"up_7d":up.up_pct(now,7*86_400)}))
+        }
+        "agent_sessions" => {
+            let cfg = lock(&st.cfg).clone();
+            let idle = agent_idle(&cfg.awake);
+            if !cfg.agent_history && !cfg.awake.agents && !powerbank_on(st) {
+                let table = blocking(agents::scan).await?;
+                let mut once = agents::Agents::default();
+                once.update(&table, &cfg.awake.agent_names, idle);
+                return to_json(json!({"active":once.view(idle), "recent":[]}));
+            }
+            let rt = lock(&st.awake_rt);
+            to_json(json!({"active":rt.agents.view(idle), "recent":rt.agents.recent().collect::<Vec<_>>()}))
+        }
+        "set_keep_awake" | "set_powerbank" | "set_mode" | "start_timer" => {
+            let token = st.data_dir.join("mcp.token");
+            if !lock(&st.cfg).mcp_writes || !mcp::authorized(&token, args["token"].as_str()) {
+                return Err("Top Frame MCP write access is disabled or the token is invalid".into());
+            }
+            let (tool, input) = (name.to_string(), args["input"].clone());
+            blocking(move || mcp::approve(&tool, &input)).await??;
+            if !lock(&st.cfg).mcp_writes || !mcp::authorized(&token, args["token"].as_str()) {
+                return Err("Top Frame MCP write access was revoked".into());
+            }
+            let input = &args["input"];
+            match name {
+                "set_keep_awake" => awake_set(app, bool_arg(input, "on")?),
+                "set_powerbank" => powerbank_set(app, bool_arg(input, "on")?),
+                "set_mode" => return mode_action(st, str_arg(input, "name")?),
+                _ => timer_start(app, input["secs"].as_u64().ok_or("invalid timer length")?),
+            }
+            Ok(json!({"applied":true}))
+        }
+        _ => Err("unknown MCP tool".into()),
+    }
+}
+
+async fn theme_install(app: &AppHandle, st: &AppState, source: &str) -> Result<Value, String> {
+    let source = source.trim().to_owned();
+    let mut theme = blocking(move || plugins::resolve_theme(&source)).await??;
+    theme["installed_at"] = json!(history::unix_now_ms());
+    let mut next = (**lock(&st.cfg)).clone();
+    next.theme_install = Some(theme);
+    to_json(apply_settings(app, st, next)?.theme_install)
+}
+
+async fn plugin_action(path: PathBuf, cmd: &str, args: Value) -> Result<Value, String> {
+    let cmd = cmd.to_owned();
+    let root = path.join("plugins");
+    blocking(move || match cmd.as_str() {
+        "plugin_list" => plugins::list(&root),
+        "plugin_gallery" => plugins::gallery(),
+        "plugin_install" => plugins::install(&root, str_arg(&args, "source")?),
+        "plugin_set_enabled" => plugins::set_enabled(&root, str_arg(&args, "id")?, bool_arg(&args, "enabled")?),
+        "plugin_run" => plugins::run(&root, str_arg(&args, "id")?),
+        "plugin_set_env" => plugins::set_env(&root, str_arg(&args, "id")?, &args["values"]),
+        "plugin_remove" => plugins::remove(&root, str_arg(&args, "id")?),
+        _ => Err("unknown plugin command".into()),
+    })
+    .await?
 }
 
 /// Every request from the UI process and the command line lands here.
@@ -2591,6 +3240,48 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
     let st = app.state::<AppState>();
     match cmd {
         "ping" => to_json("pong"),
+        "bootstrap" => {
+            let settings = lock(&st.cfg).clone();
+            let dash = Box::pin(dispatch(app, "dash", Value::Null)).await?;
+            to_json(json!({"dash":dash,"settings":settings}))
+        }
+        "plugin_list" | "plugin_gallery" | "plugin_install" | "plugin_set_enabled" | "plugin_run" | "plugin_remove" | "plugin_set_env" => {
+            plugin_action(st.data_dir.clone(), cmd, args).await
+        }
+        "theme_install" => theme_install(app, &st, str_arg(&args, "source")?).await,
+        "mode" => mode_action(&st, args["name"].as_str().unwrap_or("status")),
+        "folder" => folder_action(app, &st, str_arg(&args, "action")?),
+        "snapshot" => snapshot_action(app, &st, str_arg(&args, "action")?),
+        "mcp_token" => {
+            if !lock(&st.cfg).mcp_writes {
+                return Err("enable MCP writes in Top Frame Settings first".into());
+            }
+            std::fs::create_dir_all(&st.data_dir).map_err(|e| e.to_string())?;
+            to_json(mcp::issue_token(&st.data_dir.join("mcp.token")).map_err(|e| e.to_string())?)
+        }
+        "mcp_validate" => to_json(lock(&st.cfg).mcp_writes && mcp::authorized(&st.data_dir.join("mcp.token"), args["token"].as_str())),
+        "mcp_call" => {
+            let name = str_arg(&args, "name")?;
+            let result = mcp_call(app, &st, name, &args["args"]).await;
+            let mut audit = lock(&st.mcp_audit);
+            if audit.len() >= 200 {
+                audit.pop_front();
+            }
+            audit.push_back(mcp::Audit { ts: history::unix_now(), tool: name.chars().take(50).collect(), success: result.is_ok() });
+            result
+        }
+        "mcp_audit" => to_json(&*lock(&st.mcp_audit)),
+        "agent_sessions" => mcp_call(app, &st, "agent_sessions", &Value::Null).await,
+        "settings_defaults" => to_json(Settings::default()),
+        "dvr" => dvr_json(st.data_dir.clone(), args["minutes"].as_u64().unwrap_or(1440)).await,
+        "battery_history" => {
+            let path = st.data_dir.clone();
+            to_json(blocking(move || dvr::battery(&path)).await?.map_err(|e| e.to_string())?)
+        }
+        "disk_history" => {
+            let path = st.data_dir.clone();
+            to_json(blocking(move || dvr::disk_history(&path)).await?.map_err(|e| e.to_string())?)
+        }
         "dash" => {
             debug("dash");
             let (outages, net_up) = {
@@ -2606,15 +3297,20 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             };
             // One statement per lock: guards made inside the struct literal below would live to the
             // end of it, and `lid_view` locks `cfg` again (a self-deadlock that froze the dashboard).
-            let snap = lock(&st.snap).clone();
+            let snap = st.snapshot();
             let ping = lock(&st.ping).view();
-            let paused = lock(&st.cfg).paused;
-            let ping_warn_ms = lock(&st.cfg).ping_warn_ms;
+            let cfg = lock(&st.cfg).clone();
+            let best_ping_target = network_tools::best_target(&ping).map(|p| p.host.clone());
             to_json(Dash {
                 snap,
+                best_ping_target,
+                theme_install: cfg.theme_install.clone(),
                 ping,
-                paused,
-                ping_warn_ms,
+                paused: cfg.paused,
+                ping_warn_ms: cfg.ping_warn_ms,
+                loss_warn_pct: cfg.loss_warn_pct,
+                loss_bad_pct: cfg.loss_bad_pct,
+                battery_low_pct: [cfg.alerts.battery_low, cfg.awake.low_battery].into_iter().find(|n| *n > 0).unwrap_or(20),
                 version: env!("CARGO_PKG_VERSION"),
                 awake: awake_on(&st),
                 awake_left: awake_left(&st),
@@ -2640,8 +3336,90 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         "sys_toggles" => to_json(blocking(system::toggles).await?),
         "net_extra" => {
             let gw = blocking(system::gateway).await?;
-            let snap = lock(&st.snap).clone();
+            let snap = st.snapshot();
             to_json(json!({ "gateway": gw, "vpn": snap.vpn, "thermal": system::thermal_name(snap.thermal), "low_power": snap.low_power }))
+        }
+        "net_connections" => {
+            let pid = args["pid"].as_u64().and_then(|n| u32::try_from(n).ok());
+            to_json(
+                blocking(move || match pid {
+                    Some(pid) => network_tools::connections_for_app(pid),
+                    None => network_tools::connections(None),
+                })
+                .await??,
+            )
+        }
+        "dns_benchmark" => {
+            if st.metered.load(Relaxed) || powerbank_on(&st) {
+                return Err("DNS benchmarks are paused on this connection or in power bank mode".into());
+            }
+            let host = args["host"].as_str().unwrap_or("example.com").to_owned();
+            to_json(blocking(move || network_tools::benchmark_dns(&host)).await??)
+        }
+        "tls_expiry" => {
+            let target = crate::settings::normalize_target(str_arg(&args, "target")?)
+                .filter(|t| lock(&st.cfg).ping_hosts.contains(t))
+                .ok_or("select a configured HTTPS target")?;
+            let url = tauri::Url::parse(&target).map_err(|e| e.to_string())?;
+            if url.scheme() != "https" {
+                return Err("select a configured HTTPS target".into());
+            }
+            let host = url.host_str().ok_or("missing HTTPS host")?.to_owned();
+            let port = url.port().unwrap_or(443);
+            to_json(blocking(move || network_tools::tls_expiry(&host, port)).await??)
+        }
+        "proc_signal" | "proc_renice" => {
+            let pid = args["pid"].as_i64().and_then(quit_target).ok_or("refusing to control that process")? as u32;
+            if cmd == "proc_signal" {
+                let signal = match str_arg(&args, "signal")? {
+                    "term" => libc::SIGTERM,
+                    "kill" => libc::SIGKILL,
+                    "stop" => libc::SIGSTOP,
+                    "cont" => libc::SIGCONT,
+                    _ => return Err("use term, kill, stop or cont".into()),
+                };
+                blocking(move || network_tools::signal_process(pid, signal)).await??;
+            } else {
+                let nice = args["nice"].as_i64().and_then(|n| i32::try_from(n).ok()).ok_or("missing priority")?;
+                blocking(move || network_tools::renice(pid, nice)).await??;
+            }
+            to_json("Process updated")
+        }
+        "copy_spec" => {
+            let snap = st.snapshot();
+            let line = format!(
+                "{} · {} · {} logical cores · {} RAM",
+                snap.host,
+                snap.os,
+                snap.cores.len().max((snap.pcores + snap.ecores) as usize),
+                fmt::gb(snap.mem_total)
+            );
+            if blocking(move || tools::copy_text(&line)).await? {
+                to_json("System specs copied")
+            } else {
+                Err("clipboard unavailable".into())
+            }
+        }
+        "screenshot" => to_json(blocking(|| system_utility("/usr/sbin/screencapture", &["-i", "-c"], "Screen capture finished")).await??),
+        "quicklook_reset" => {
+            to_json(blocking(|| system_utility("/usr/bin/qlmanage", &["-r", "cache"], "Quick Look cache cleared")).await??)
+        }
+        "bluetooth_set" => {
+            let on = bool_arg(&args, "on")?;
+            let blueutil = ["/opt/homebrew/bin/blueutil", "/usr/local/bin/blueutil"]
+                .into_iter()
+                .find(|p| std::path::Path::new(p).is_file())
+                .ok_or("Bluetooth control needs blueutil. You can also switch it in macOS Control Centre.")?;
+            to_json(
+                blocking(move || {
+                    system_utility(
+                        blueutil,
+                        &["--power", if on { "1" } else { "0" }],
+                        if on { "Bluetooth is on" } else { "Bluetooth is off" },
+                    )
+                })
+                .await??,
+            )
         }
         "port_check" => {
             let host = crate::settings::normalize_host(str_arg(&args, "host")?).ok_or("not a host name or address")?;
@@ -2671,24 +3449,22 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         }
         // A CSV or JSON the page made (history, a snapshot) saved to Downloads and shown in Finder.
         "export_file" => {
-            let name = str_arg(&args, "name")?;
-            let ok_name = (1..=80).contains(&name.len())
-                && !name.starts_with('.')
-                && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-                && [".csv", ".json", ".txt"].iter().any(|e| name.ends_with(e));
-            if !ok_name {
-                return Err("not a file name Top Frame writes".into());
-            }
-            let text = str_arg(&args, "text")?;
-            if text.len() > 8 << 20 {
-                return Err("too large".into());
-            }
-            let dir = std::env::var_os("HOME").map(PathBuf::from).ok_or("no home folder")?.join("Downloads");
-            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            let path = dir.join(name);
-            std::fs::write(&path, text).map_err(|e| e.to_string())?;
-            let _ = std::process::Command::new("/usr/bin/open").arg("-R").arg(&path).spawn();
-            to_json(path.display().to_string())
+            let name = str_arg(&args, "name")?.to_owned();
+            let text = str_arg(&args, "text")?.to_owned();
+            to_json(blocking(move || save_export(&name, &text)).await??)
+        }
+        "dvr_export" => {
+            let ts = args["ts"].as_u64().ok_or("missing incident timestamp")?;
+            let span = args["span"].as_u64().unwrap_or(300);
+            let format = args["format"].as_str().unwrap_or("md").to_owned();
+            let dir = st.data_dir.clone();
+            to_json(
+                blocking(move || {
+                    let text = dvr::incident(&dir, history::unix_now(), ts, span, &format)?;
+                    save_export(&format!("topframe-incident-{ts}.{format}"), &text)
+                })
+                .await??,
+            )
         }
         "hotkeys_default" => to_json(
             crate::settings::HOTKEYS.iter().map(|(id, d, what)| json!({ "id": id, "default": d, "what": what })).collect::<Vec<_>>(),
@@ -2703,6 +3479,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         }
         "settings_export" => to_json(serde_json::to_string_pretty(&*lock(&st.cfg)).map_err(|e| e.to_string())?),
         "settings_import" => {
+            let path = st.cfg_path.clone();
+            blocking(move || Settings::backup(&path)).await?.map_err(|e| format!("settings backup failed: {e}"))?;
             let new: Settings = serde_json::from_str(str_arg(&args, "json")?).map_err(|e| format!("not a Top Frame settings file: {e}"))?;
             to_json(apply_settings(app, &st, new)?)
         }
@@ -2710,11 +3488,27 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         // About 20 ms of process table reading: off the two async workers the ping probes time on.
         "procs" => {
             let a = app.clone();
-            to_json(blocking(move || lock(&a.state::<AppState>().procs).get_or_insert_with(stats::Procs::new).top(6)).await?)
+            let rows = blocking(move || {
+                let st = a.state::<AppState>();
+                let mut guard = lock(&st.procs);
+                if guard.is_none() {
+                    *guard = Some(stats::Procs::new()?);
+                }
+                guard.as_mut().map(|p| p.top(6)).ok_or_else(|| "process sampler unavailable".to_string())
+            })
+            .await?;
+            match rows {
+                Ok(rows) => to_json(rows),
+                Err(err) => {
+                    let mut rows = to_json(stats::TopProcs::default())?;
+                    rows["error"] = json!(err);
+                    Ok(rows)
+                }
+            }
         }
         "procs_stop" => {
             *lock(&st.procs) = None;
-            st.trim_in.store(3, Relaxed);
+            st.trim_in.store(1, Relaxed);
             Ok(Value::Null)
         }
         "top_net" => to_json(blocking(tools::top_net).await?),
@@ -2735,7 +3529,12 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let host = str_arg(&args, "host")?.to_string();
             to_json(blocking(move || tools::traceroute(&host)).await??)
         }
-        "speed_test" => to_json(blocking(tools::speed_test).await??),
+        "speed_test" => {
+            if st.metered.load(Relaxed) || powerbank_on(&st) {
+                return Err("speed test paused on this connection or in power bank mode".into());
+            }
+            to_json(blocking(tools::speed_test).await??)
+        }
         "wifi_power" => {
             let on = bool_arg(&args, "on")?;
             blocking(move || tools::wifi_power(on)).await??;
@@ -2807,6 +3606,15 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             Box::pin(dispatch(app, "hide_mode", json!({ "mode": mode }))).await
         }
         // Icons are drawn with AppKit, so on the main thread.
+        "launch_app" => {
+            let id = str_arg(&args, "id")?;
+            if !crate::settings::valid_bundle_id(id) {
+                return Err("invalid app bundle ID".into());
+            }
+            crate::extras::open_app(id);
+            to_json("Opening app")
+        }
+        "running_apps_light" => to_json(on_main(app, || hide::running_apps(false)).await.ok_or("timed out listing running apps")?),
         "running_apps" => {
             let apps = on_main(app, || hide::running_apps(true)).await.ok_or("timed out reading the running apps")?;
             st.trim_in.store(2, Relaxed); // the icons are big, short-lived allocations
@@ -2848,7 +3656,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 st.ui_open.fetch_sub(1, Relaxed);
                 st.closed_at.store(st.now_ms(), Relaxed);
                 *lock(&st.procs) = None;
-                st.trim_in.store(3, Relaxed);
+                st.trim_in.store(1, Relaxed);
             }
             st.wake();
             Ok(Value::Null)
@@ -3028,7 +3836,11 @@ pub fn run() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             let handle = app.handle().clone();
-            let data_dir = handle.path().app_config_dir()?;
+            let data_dir = if let Some(path) = std::env::var_os("TOPFRAME_CONFIG_DIR") {
+                PathBuf::from(path)
+            } else {
+                handle.path().app_config_dir()?
+            };
             let cfg_path = data_dir.join("settings.json");
             let first_run = !cfg_path.exists();
             let mut cfg = Settings::load(&cfg_path);
@@ -3044,7 +3856,7 @@ pub fn run() {
             app.manage(AppState {
                 cfg: Mutex::new(Arc::new(cfg.clone())),
                 cfg_path,
-                snap: Mutex::new(Arc::new(stats::Snapshot::default())),
+                snap: std::sync::RwLock::new(Arc::new(stats::Snapshot::default())),
                 ping: shared,
                 tasks: Mutex::new(tasks),
                 ui_open: AtomicUsize::new(0),
@@ -3066,6 +3878,13 @@ pub fn run() {
                 awake_rt: Mutex::new(AwakeRt::default()),
                 powerbank: AtomicBool::new(false),
                 powerbank_prev: Mutex::new(None),
+                modes: Mutex::default(),
+                mode_effects: Mutex::default(),
+                external_layout: AtomicBool::new(lid::external_displays() > 0),
+                metered: AtomicBool::new(false),
+                folder_index: AtomicUsize::new(0),
+                mcp_audit: Mutex::default(),
+                mcp_detail_until: AtomicU64::new(0),
                 lid: Mutex::new(LidRt::default()),
                 nosleep: Mutex::new(None),
                 helper_starting: AtomicBool::new(false),
@@ -3081,13 +3900,14 @@ pub fn run() {
 
             let parts = build_menu(&handle, &cfg)?;
             let st = handle.state::<AppState>();
-            bar::rebuild(&handle, &mut lock(&st.bar), &cfg, &parts.menu)?;
+            bar::rebuild(&handle, &mut lock(&st.bar), &mode_cfg(&st, Arc::new(cfg.clone())), &parts.menu)?;
+            layouts::sync_tray(&handle, &cfg.layouts, true)?;
             let _ = st.menu.set(parts);
             handle.on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()));
             rpc::serve(handle.clone());
             // The login item stores the app's path: re-point it at this copy, which may have moved.
             let auto = handle.autolaunch();
-            if auto.is_enabled().unwrap_or(false) {
+            if std::env::var_os("TOPFRAME_ISOLATED").is_none() && auto.is_enabled().unwrap_or(false) {
                 #[cfg(target_os = "macos")]
                 relink_login_item(&auto);
                 #[cfg(not(target_os = "macos"))]
@@ -3095,6 +3915,7 @@ pub fn run() {
             }
             spawn_sampler(handle.clone());
             spawn_updater(&handle);
+            spawn_plugins(&handle, st.data_dir.join("plugins"));
             #[cfg(target_os = "macos")]
             if cfg.dock_icon {
                 let _ = handle.set_dock_visibility(true);
@@ -3167,6 +3988,8 @@ pub fn run() {
         // Never quit just because no window is open.
         RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
         RunEvent::Exit => {
+            lock(&app.state::<AppState>().mode_effects).clear();
+            modes::unhide_others();
             ui::close_all(app);
             // Releasing the assertion explicitly is polite; macOS also drops it when we exit.
             hide::deactivate();
@@ -3244,7 +4067,7 @@ mod tests {
     #[test]
     fn reading_an_ended_timer_keeps_it_for_the_finishing_task() {
         let ended = Mutex::new(Instant::now().checked_sub(Duration::from_secs(1)).map(|end| (end, 60)));
-        assert_eq!(timer_left_of(&ended), None);
+        assert_eq!(timer_left_of(&ended), Some((0, 60)));
         assert!(lock(&ended).is_some(), "a sampler tick between the end and the wake-up must not swallow the alert");
         let running = Mutex::new(Some((Instant::now() + Duration::from_secs(90), 120)));
         assert!(matches!(timer_left_of(&running), Some((89..=90, 120))));
@@ -3268,11 +4091,7 @@ mod tests {
 
     #[test]
     fn status_snapshot_is_machine_readable() {
-        let mut s = stats::Snapshot::default();
-        s.cpu = 42.5;
-        s.mem_total = 16 * 1024 * 1024 * 1024;
-        s.uptime = 7200;
-        s.thermal = 1;
+        let s = stats::Snapshot { cpu: 42.5, mem_total: 16 * 1024 * 1024 * 1024, uptime: 7200, thermal: 1, ..Default::default() };
         let v = snapshot_json(&s);
         assert!((v["cpu"].as_f64().unwrap() - 42.5).abs() < 0.001);
         assert_eq!(v["mem_total"].as_u64(), Some(16 * 1024 * 1024 * 1024));

@@ -1,8 +1,7 @@
 # Known bugs — the 1.0 bug backlog
 
-Status as of **0.19.0**. Two deep passes over the tray process (`src-tauri/src/`) and the dashboard UI
-(`ui/`), 31 issues in all. **Nothing here is fixed in 0.19 on purpose** — fix it during 1.0. Each entry gives the
-location, the symptom, a suggested fix, and a confidence mark.
+This is the archive of the 31 issues audited against **0.19.0**. The line numbers refer to that
+version. See [the changelog](../CHANGELOG.md#100) for the changes released in 1.0.
 
 Legend: 🔴 confirmed · 🟡 confirmed but minor / cost · 🟠 edge or robustness · 🟢 needs review / cosmetic
 

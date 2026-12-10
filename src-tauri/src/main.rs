@@ -16,6 +16,7 @@ mod cycles;
 mod dns;
 #[cfg(target_os = "macos")]
 mod dock;
+mod dvr;
 #[cfg(target_os = "macos")]
 mod extras;
 mod fmt;
@@ -23,14 +24,19 @@ mod hide;
 mod history;
 #[cfg(target_os = "macos")]
 mod iokit;
+mod layouts;
 #[cfg(target_os = "macos")]
 mod lid;
 #[cfg(target_os = "macos")]
 mod mach;
+mod mcp;
+mod modes;
 mod mouse;
 #[cfg(target_os = "macos")]
 mod netapps;
+mod network_tools;
 mod ping;
+mod plugins;
 mod rpc;
 #[cfg(target_os = "macos")]
 mod sensors;
@@ -76,7 +82,19 @@ Usage: topframe [COMMAND]
   move <app> visible|hidden|always-hidden
                       put a menu bar app's icon in that section
   update              install the latest release now (also automatic)
+  theme install ID|URL  apply a built-in or validated color theme
+  folder [list|cycle|open NAME]  inspect or open a menu bar folder
+  snapshot [list|save NAME|restore NAME|delete NAME]
+                      manage menu bar layout snapshots
+  doctor              inspect live sampler and config diagnostics
+  plugin [list|install PATH|enable ID|disable ID|run ID|remove ID]
+                      manage sandboxed local plugins
   status              print the current state as JSON
+  mode [name|off|status|list]
+                      inspect or select a runtime mode
+  dvr [minutes]       read local DVR samples
+  mcp [token | --socket PATH]
+                      serve local MCP over stdio or a private socket
   stats               print CPU, memory, disk, network, battery and ping as plain text
   quit                quit the menu bar app
 
@@ -84,7 +102,7 @@ Also: topframe://toggle, topframe://reveal-all, topframe://timer?minutes=25,
       topframe://move?icon=Tailscale&to=hidden ...
 ";
 
-const COMMANDS: [&str; 25] = [
+const COMMANDS: &[&str] = &[
     "toggle",
     "hide",
     "reveal",
@@ -106,6 +124,13 @@ const COMMANDS: [&str; 25] = [
     "move",
     "update",
     "status",
+    "plugin",
+    "folder",
+    "theme",
+    "snapshot",
+    "doctor",
+    "mode",
+    "dvr",
     "stats",
     "quit",
     "help",
@@ -154,6 +179,12 @@ fn main() {
         ),
         #[cfg(target_os = "macos")]
         Some("--charge") => std::process::exit(charge::child_main(&args[2..])),
+        Some("mcp") => {
+            if let Err(e) = mcp::run(&args[2..]) {
+                eprintln!("topframe mcp: {e}");
+                std::process::exit(1);
+            }
+        }
         Some("--help" | "-h") => print!("{HELP}"),
         Some("--version" | "-V") => println!("topframe {}", env!("CARGO_PKG_VERSION")),
         Some(cmd) if COMMANDS.contains(&cmd) => std::process::exit(cli(cmd, (args.len() > 2).then(|| args[2..].join(" ")).as_deref())),

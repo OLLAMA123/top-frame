@@ -8,6 +8,8 @@
   // ------------------------------------------------------------ helpers
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const initialState = window.__INITIAL_STATE__ || {};
+  try { delete window.__INITIAL_STATE__; } catch (_) { window.__INITIAL_STATE__ = null; }
   const el = (tag, cls, text) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -19,6 +21,8 @@
   const tpl = (html) => { const d = document.createElement("div"); d.innerHTML = html.trim(); return d.firstElementChild; };
   const refs = (node) => { const r = {}; $$("[data-r]", node).forEach((n) => (r[n.dataset.r] = n)); return r; };
   const call = async (cmd, args) => {
+    const initialKey = cmd === "settings_get" ? (initialState.settings ? "settings" : "settings_get") : cmd;
+    if ((cmd === "dash" || cmd === "settings_get") && initialState[initialKey]) { const value = initialState[initialKey]; initialState[initialKey] = null; return value; }
     try { return await window.__TAURI__.core.invoke("rpc", { cmd, args: args || null }); } catch (e) { return { __error: String(e) }; }
   };
   /** Commands of the window process itself (not the tray process). */
@@ -58,10 +62,32 @@
     {"id": "snowfall", "name": "Snowfall", "scheme": "light", "c": ["#f3f7fd", "#e6effc", "#2f6fed", "#15803d", "#7c3aed", "#0891b2"]},
     {"id": "evergreen", "name": "Evergreen", "scheme": "dark", "c": ["#07130d", "#122c1e", "#d4af37", "#34d399", "#f9a8d4", "#fb923c"]},
     {"id": "midnight-gold", "name": "Midnight Gold", "scheme": "dark", "c": ["#08080f", "#1a1a28", "#e6b450", "#22c55e", "#fb7185", "#f59e0b"]},
-    {"id": "string-lights", "name": "String Lights", "scheme": "dark", "c": ["#07180f", "#0e2718", "#e5484d", "#34d399", "#fcd34d", "#67e8f9"]}];
+    {"id": "string-lights", "name": "String Lights", "scheme": "dark", "c": ["#07180f", "#0e2718", "#e5484d", "#34d399", "#fcd34d", "#67e8f9"]},
+    { id: "nord-light", name: "Nord Light", scheme: "light", c: ["#e5e9f0", "#fff", "#5e81ac", "#a3be8c", "#b48ead", "#d08770"] },
+    { id: "gruvbox-light", name: "Gruvbox Light", scheme: "light", c: ["#f2e5bc", "#fbf1c7", "#af3a03", "#79740e", "#b16286", "#b57614"] },
+    { id: "synthwave-84", name: "Synthwave ’84", scheme: "dark", c: ["#241b2f", "#342744", "#ff7edb", "#72f1b8", "#b893ff", "#fede5d"] },
+    { id: "kanagawa", name: "Kanagawa", scheme: "dark", c: ["#1f1f28", "#363646", "#7e9cd8", "#76946a", "#957fb8", "#ffa066"] },
+    { id: "everforest", name: "Everforest", scheme: "dark", c: ["#2d353b", "#3d484d", "#a7c080", "#a7c080", "#d699b6", "#e69875"] },
+    { id: "ayu-mirage", name: "Ayu Mirage", scheme: "dark", c: ["#1f2430", "#2d3343", "#ffcc66", "#bae67e", "#d4bfff", "#ffad66"] },
+    { id: "solar-flare", name: "Solar Flare", scheme: "dark", c: ["#18262f", "#29434e", "#f5a623", "#91c36c", "#b39ddb", "#ef5350"] },
+    { id: "oled-pure-black", name: "OLED Pure Black", scheme: "dark", c: ["#000000", "#090909", "#0a84ff", "#30d158", "#bf5af2", "#ff9f0a"] },
+    { id: "matcha", name: "Matcha", scheme: "light", c: ["#e8f0df", "#fff", "#4f8a5b", "#4f8a5b", "#85679c", "#c7793c"] },
+    { id: "blueprint", name: "Blueprint", scheme: "dark", c: ["#102a43", "#1e4b73", "#53b1fd", "#8bd450", "#c792ea", "#ff9e64"] }];
   /** Colour variables a custom theme may set (export writes these, import accepts any --name). */
   const THEME_VARS = ["--bg", "--panel", "--bar", "--fg", "--fg2", "--fg3", "--accent", "--ok", "--warn", "--bad", "--blue", "--cyan", "--teal", "--mint", "--green", "--yellow", "--orange", "--red", "--pink", "--purple", "--indigo", "--gray"];
   const cleanVars = (o) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([k, v]) => /^--[a-z0-9-]{1,40}$/.test(k) && typeof v === "string" && v.length < 200 && !/[;{}<>]/.test(v)));
+  function applyInstalledTheme(record) {
+    if (!record || !record.id) return;
+    const marker = `${record.id}:${record.installed_at || ""}`;
+    if (pref("theme-install", "") === marker) return;
+    const t = THEMES.find((x) => x.id === record.id);
+    if (!t && record.vars) {
+      const vars = cleanVars(record.vars);
+      setPref("customtheme", Object.keys(vars).length ? JSON.stringify(vars) : "");
+      if (record.scheme === "light" || record.scheme === "dark") setPref("appearance", record.scheme);
+    }
+    if (t || record.vars) { setPref("theme", t ? t.id : "system"); setPref("theme-install", marker); applyTheme(); }
+  }
   // ------------------------------------------------------------ Christmas lights (Settings › Appearance)
   // The bulbs of the string that hangs across the top of the window. The wire is drawn by CSS
   // (`.lights::before`, one stretched SVG); the bulbs are placed here, on the same curve, so they
@@ -112,13 +138,16 @@
     let vars = {}; try { vars = cleanVars(JSON.parse(custom || "{}")); } catch (_) { /* a broken custom theme is ignored */ }
     Object.entries(vars).forEach(([k, v]) => st.setProperty(k, v));
     if (/^#[0-9a-f]{6}$/i.test(acc)) st.setProperty("--accent", acc);
-    if (zoom !== "100") st.setProperty("--zoom", Number(zoom) / 100);
+    const textScale = Math.min(2, Math.max(0.9, Number(zoom) / 100 || 1));
+    h.classList.toggle("large-text", textScale >= 1.5);
+    if (textScale !== 1) st.setProperty("--zoom", textScale);
     // A light or dark theme sets the window's appearance, so the stylesheet's dark-mode rules follow it.
     const scheme = th.scheme !== "auto" ? th.scheme : mode === "auto" ? "" : mode;
     st.colorScheme = scheme;
     try { window.__TAURI__.core.invoke("set_theme", { mode: scheme || "auto" }).catch(() => {}); } catch (_) { /* mock */ }
   }
-  addEventListener("storage", (e) => { if (!e.key || /^bw-(theme|appearance|accent|textsize|density|customtheme)$/.test(e.key)) applyTheme(); });
+  function applyMotion() { document.documentElement.dataset.motion = pref("animation", "snappy"); }
+  addEventListener("storage", (e) => { if (!e.key || /^bw-(theme|appearance|accent|textsize|density|customtheme)$/.test(e.key)) applyTheme(); if (!e.key || e.key === "bw-animation") applyMotion(); });
   /** "Alt+Cmd+Comma" → "⌥⌘,". */
   const KEYSYM = { Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Minus: "-", Equal: "=", Backquote: "`", Space: "Space" };
   const accelText = (a) => (!a ? "Off" : a.split("+").map((p) => ({ Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Cmd: "⌘" })[p] || KEYSYM[p] || p.replace(/^(Key|Digit)/, "")).join(""));
@@ -147,20 +176,22 @@
   const tmp = (c, d = 0) => (fahrenheit ? (c * 9) / 5 + 32 : c).toFixed(d) + " °" + (fahrenheit ? "F" : "C");
   const rate = (b) => {
     let v = Math.max(0, b || 0) * (bits ? 8 : 1), i = 0; const base = bits ? 1000 : 1024;
-    while (v >= base && i < 3) { v /= base; i++; }
-    return (i === 0 || v >= 10 ? v.toFixed(0) : v.toFixed(1)) + (bits ? ["b", "Kb", "Mb", "Gb"] : ["B", "K", "M", "G"])[i];
+    while (v >= 999.5 && i < 3) { v /= base; i++; }
+    return (i === 0 || v >= 9.95 ? v.toFixed(0) : v.toFixed(1)) + (bits ? ["b", "Kb", "Mb", "Gb"] : ["B", "K", "M", "G"])[i];
   };
   const toast = (t) => { const e = $("#toast"); if (!e) return; e.textContent = t; e.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("on"), 1300); };
   const size = (b) => { let v = Math.max(0, b || 0), i = 0; while (v >= 1024 && i < 4) { v /= 1024; i++; } return v.toFixed(i > 2 ? 1 : v >= 100 || i === 0 ? 0 : 1) + " " + ["B", "KB", "MB", "GB", "TB"][i]; };
   const gb = (b) => (b / 1073741824).toFixed(1) + " GB";
-  const gbn = (b) => (b / 1073741824).toFixed(b >= 1.07e11 ? 0 : 1);
-  const ms = (v) => (v == null || !isFinite(v) ? "—" : (v < 10 ? v.toFixed(1) : v.toFixed(0)) + " ms");
+  // Values >= 100 GiB drop decimals to keep dashboard cards from overflowing.
+  const ONE_HUNDRED_GIB = 100 * 1024 ** 3;
+  const gbn = (b) => (b / 1024 ** 3).toFixed(b >= ONE_HUNDRED_GIB ? 0 : 1);
+  const ms = (v) => (v == null || !isFinite(v) ? "—" : (v < 9.95 ? v.toFixed(1) : v.toFixed(0)) + " ms");
   // The Wi-Fi band arrives as 2, 5 or 6. "2" is the 2.4 GHz band, never a 2 GHz one.
   const bandText = (b) => (b === 2 ? "2.4 GHz" : b === 5 ? "5 GHz" : b === 6 ? "6 GHz" : "");
   const pct = (v) => Math.round(v || 0) + "%";
-  const uptime = (s) => { const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
-  const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-  const dur = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`);
+  const uptime = (s) => { const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d}d${h ? ` ${h}h` : ""}` : h ? `${h}h${m ? ` ${m}m` : ""}` : `${m}m`; };
+  const mmss = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60, pad = (n) => String(n).padStart(2, "0"); return h ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`; };
+  const dur = (s) => { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60; return h ? `${h}h${m ? ` ${m}m` : ""}` : m ? `${m}m${sec ? ` ${sec}s` : ""}` : `${sec}s`; };
   const clean = (n) => String(n).replace(/\.app$/i, "");
   /** "45" → 45 minutes; "18:30" or "6:30 pm" → minutes until that time (tomorrow if it has passed). 1-1440, else null. */
   function minutesFrom(text, now = new Date()) {
@@ -230,6 +261,7 @@
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.1"/>',
     menubar: '<rect x="2.5" y="4" width="19" height="16" rx="2.6"/><path d="M2.5 8.6h19M6.5 6.3h.1M9.3 6.3h.1"/>',
     activity: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+    plug: '<path d="M8 3v5M16 3v5M6 8h12v3a6 6 0 0 1-6 6v4M4 8h16"/>',
     pin: '<path d="M9 3.5h6l-1 5.5 3.5 3.5v1.5h-11V12.5L10 9z"/><path d="M12 14v6.5"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
     palette: '<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.4-1.2-1.6-1.2-2.8 0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4C21 6.4 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.2" r="1"/>',
@@ -238,7 +270,9 @@
     wrench: '<path d="M15 4a5 5 0 0 0-4.6 6.9L3.5 17.8a1.8 1.8 0 0 0 2.6 2.6l6.9-6.9A5 5 0 0 0 20 9l-3 1.2L14.8 8 16 5z"/>',
     gift: '<rect x="3" y="8.5" width="18" height="12.5" rx="2"/><path d="M2.5 8.5h19v3.6h-19zM12 8.5v12.5M12 8.5S10.7 3.5 8.2 3.5a2.3 2.3 0 0 0 0 5M12 8.5s1.3-5 3.8-5a2.3 2.3 0 0 1 0 5"/>',
   };
-  const icon = (name) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICON[name] || ""}</svg>`;
+  const sprite = document.createElementNS(NS, "svg"); sprite.setAttribute("class", "icon-sprite"); sprite.setAttribute("aria-hidden", "true");
+  sprite.innerHTML = `<defs>${Object.entries(ICON).map(([name, paths]) => `<symbol id="tf-icon-${name}" viewBox="0 0 24 24">${paths}</symbol>`).join("")}</defs>`; document.body.prepend(sprite);
+  const icon = (name) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="#tf-icon-${name}"></use></svg>`;
   const badge = (name, a, b) => `<div class="ib" style="--a:var(${a});--b:var(${b})">${icon(name)}</div>`;
 
   // ------------------------------------------------------------ small components
@@ -276,10 +310,10 @@
         css($(`.arp[data-k=${k}]`, c), "strokeDashoffset", (C[i] * (1 - frac)).toFixed(1));
         if (k === "batt") set($("[data-l=batt]", c), s.battery ? "Battery" : "GPU");
         set($(`[data-v=${k}]`, c), has ? pct(v) : "—");
-        if (has && k !== "batt" && v >= 90) busy.push(label);
+        if (has && k !== "batt" && v >= 90) busy.push(label + " high");
       });
-      if (s.battery && !s.battery.plugged && s.battery.percent <= 20) busy.push("Battery low");
-      const t = d.paused ? ["Paused", "warn"] : busy.length ? [busy.join(" · ") + " high", "bad"] : s.mem_pressure > 1 ? ["Memory tight", "warn"] : ["All good", ""];
+      if (s.battery && !s.battery.on_ac && !s.battery.charging && s.battery.percent <= (d.battery_low_pct ?? 20)) busy.push("Battery low");
+      const t = d.paused ? ["Paused", "warn"] : busy.length ? [busy.join(" · "), "bad"] : s.mem_pressure > 1 ? ["Memory tight", "warn"] : ["All good", ""];
       set(r.verdict, t[0]); r.verdict.className = "chip " + t[1];
     };
     return c;
@@ -293,10 +327,42 @@
     const svg = document.createElementNS(NS, "svg");
     svg.setAttribute("class", "spark"); svg.setAttribute("viewBox", "0 0 180 40"); svg.setAttribute("preserveAspectRatio", "none");
     svg.innerHTML = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".34"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><path class="area" fill="url(#${id})"/><path class="line"/><g class="marks"></g>`;
-    const dot = el("i", "dot"); w.append(svg, dot);
+    const dot = el("i", "dot"), tip = el("span", "spark-tip"); w.append(svg, dot, tip);
     const area = $(".area", svg), line = $(".line", svg), marks = $(".marks", svg);
     const ys = new Map(); let ytop = 0; // y strings by value: the window slides one sample a tick, so most values repeat
-    w.set = (vals, max, small) => {
+    let current = [], currentStamps = [], currentUnit = "", cursor = 0, currentMax, currentSmall;
+    w.tabIndex = 0;
+    w.setAttribute("aria-label", "History chart. Use Left and Right to inspect samples.");
+    tip.setAttribute("aria-live", "polite");
+    const showSample = (i) => {
+      if (!current.length) return;
+      cursor = Math.max(0, Math.min(i, current.length - 1));
+      const pos = 1 - (current.length - 1 - cursor) / (HIST - 1), v = current[cursor];
+      const stamp = currentStamps[cursor] != null ? new Date(currentStamps[cursor]).toLocaleTimeString() : `Sample ${cursor + 1}/${current.length}`;
+      const value = v == null ? "No reply" : currentUnit === "pct" ? pct(v) : currentUnit === "rate" ? rate(v) + "/s" : currentUnit === "ms" ? ms(v) : Number(v).toFixed(1);
+      w.style.setProperty("--hx", (pos * 100) + "%");
+      set(tip, `${stamp} · ${value}`);
+      tip.style.transform = `translateX(${pos > .8 ? "-100%" : "0"})`;
+      w.classList.add("scrubbing");
+    };
+    w.addEventListener("pointermove", (e) => {
+      const r = w.getBoundingClientRect(), x = (e.clientX - r.left) / Math.max(1, r.width);
+      showSample(Math.round((x - 1) * (HIST - 1) + current.length - 1));
+    });
+    w.addEventListener("pointerleave", () => { if (document.activeElement !== w) w.classList.remove("scrubbing"); });
+    w.addEventListener("focus", () => showSample(current.length - 1));
+    w.addEventListener("blur", () => w.classList.remove("scrubbing"));
+    w.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault(); e.stopPropagation();
+        showSample(cursor + (e.key === "ArrowLeft" ? -1 : 1));
+      }
+    });
+    w.set = (vals, max, small, stamps, unit) => {
+      const same = currentMax === max && currentSmall === small && current.length === vals.length && vals.every((v, i) => v === current[i]);
+      current = vals; currentMax = max; currentSmall = small;
+      currentStamps = Array.isArray(stamps) ? stamps : []; currentUnit = unit || "";
+      if (same) return;
       attr(svg, "class", "spark" + (small ? " sm" : ""));
       const W = 180, H = 40, n = vals.length, X = xStrings(n, W);
       let top = max; if (!top) { top = 1; for (const v of vals) if (v > top) top = v; } // null > 1 is false
@@ -338,6 +404,7 @@
 
   // ------------------------------------------------------------ simple view tiles (dashboard + settings)
   const lvl = (v, warn = 70, bad = 90) => (v >= bad ? "bad" : v >= warn ? "warn" : "");
+  const wifiBars = (rssi) => rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : rssi >= -85 ? 1 : 0;
   // Battery estimates are usually under an hour: "47m", not "0h 47m".
   const hm = (m) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`);
   // [id, label, (snapshot, dash) => [value, detail, "" | "warn" | "bad"] or null when there is no data]
@@ -346,12 +413,12 @@
     ["mem", "Memory", (s) => [pct((100 * s.mem_used) / Math.max(1, s.mem_total)), `${gbn(s.mem_used)} of ${gbn(s.mem_total)} GB`, s.mem_pressure >= 3 ? "bad" : s.mem_pressure === 2 ? "warn" : ""]],
     ["gpu", "GPU", (s) => (s.gpu == null ? null : [pct(s.gpu), s.gpu_temp != null ? tmp(s.gpu_temp) : s.gpu_name || "Graphics", lvl(s.gpu)])],
     ["disk", "Disk", (s) => { const p = (100 * s.disk_used) / Math.max(1, s.disk_total); return [pct(p), `${gbn(Math.max(0, s.disk_total - s.disk_used))} GB free`, lvl(p, 85, 95)]; }],
-    ["batt", "Battery", (s) => { const b = s.battery; if (!b) return null; const low = !b.plugged && b.percent <= 10 ? "bad" : !b.plugged && b.percent <= 20 ? "warn" : ""; return [pct(b.percent), b.full ? "Charged" : b.charging ? (b.minutes != null ? hm(b.minutes) + " to full" : "Charging") : b.plugged ? "Plugged in" : b.minutes != null ? hm(b.minutes) + " left" : "On battery", low]; }],
-    ["ping", "Ping", (s, d) => { const t = d.ping.targets[0]; if (!t) return null; return [ms(t.last), t.loss >= 1 ? `${t.loss.toFixed(0)}% loss` : t.host, t.last == null && t.samples ? "bad" : t.loss > 5 || t.last > (d.ping_warn_ms || 200) ? "warn" : ""]; }],
+    ["batt", "Battery", (s, d) => { const b = s.battery; if (!b) return null; const lowBattery = !b.on_ac && !b.charging, threshold = d.battery_low_pct ?? d.alerts?.battery_low ?? 20, low = lowBattery && b.percent <= Math.max(5, Math.floor(threshold / 2)) ? "bad" : lowBattery && b.percent <= threshold ? "warn" : ""; const status = b.full ? "Charged" : b.charging ? (b.minutes != null ? hm(b.minutes) + " to full" : "Charging") : b.plugged && !b.on_ac ? "On battery (plugged)" : b.plugged ? "Plugged in" : b.minutes != null ? hm(b.minutes) + " left" : "On battery"; return [pct(b.percent), status, low]; }],
+    ["ping", "Ping", (s, d) => { const t = d.ping.targets[0]; if (!t) return null; const warn = d.loss_warn_pct ?? 3, bad = d.loss_bad_pct ?? 10; return [ms(t.last), `${t.host} · ${t.loss.toFixed(t.loss > 0 && t.loss < 1 ? 1 : 0)}% loss`, t.last == null && t.samples ? "bad" : t.loss >= bad ? "bad" : t.loss >= warn || t.last > (d.ping_warn_ms || 200) ? "warn" : ""]; }],
     ["down", "Download", (s) => [rate(s.net_down) + "/s", "Today " + size(s.today_down), ""]],
     ["up", "Upload", (s) => [rate(s.net_up) + "/s", "Today " + size(s.today_up), ""]],
     ["temp", "CPU temp", (s) => (s.cpu_temp == null ? null : [tmp(s.cpu_temp), "", lvl(s.cpu_temp, 85, 95)])],
-    ["wifi", "Wi-Fi", (s) => { const w = s.wifi; return w && w.on && w.rssi ? [w.rssi + " dBm", w.ssid || bandText(w.band), w.rssi < -85 ? "bad" : w.rssi < -75 ? "warn" : ""] : null; }],
+    ["wifi", "Wi-Fi", (s) => { const w = s.wifi; if (!w || !w.on || !w.rssi) return null; const n = wifiBars(w.rssi); return [w.rssi + " dBm", w.ssid || bandText(w.band), n <= 1 ? "bad" : n === 2 ? "warn" : ""]; }],
     ["power", "Power", (s) => (s.sensors && s.sensors.system_w != null ? [s.sensors.system_w.toFixed(0) + " W", "Whole Mac", ""] : null)],
     ["fan", "Fans", (s) => { const f = s.sensors && s.sensors.fans; if (!f || !f.length) return null; const r = Math.max(...f.map((x) => x.rpm)); return [r > 0 ? r.toFixed(0) + " rpm" : "Off", f.length > 1 ? f.length + " fans" : "", ""]; }],
     ["load", "Load", (s) => [s.load[0].toFixed(2), "1-minute average", ""]],
@@ -364,7 +431,7 @@
   // ------------------------------------------------------------ popover
   let tab = "ov", procTimer = null, netInit = false, lastDash = null, smart = null, sensorsOpen = false, procsMoreBuilt = false;
   const tools = {}, ov = {};
-  const TABS = ["ov", "net", "proc", "tools"];
+  const TABS = ["ov", "net", "proc", "tools", "dvr", "plugins"];
   const volEls = new Map();
 
   const brandLogo = `<picture class="brand-logo"><source media="(prefers-color-scheme: dark)" srcset="logo-dark.png"><img src="logo.png" alt=""></picture>`;
@@ -373,13 +440,15 @@
     document.body.classList.remove("solid");
     document.documentElement.dataset.m = window.__MATERIAL || ""; // native backdrop: glass | frosted | solid
     root.innerHTML = `<div class="app">
-      <header class="hd">${brandLogo}<div class="ttl"><b>Top Frame</b><span id="sub">Starting…</span></div><button class="status off" id="status" title="Network details (⌘2)"><i></i><span id="status-txt">…</span></button><button class="pinb" id="b-pin" title="Keep the dashboard open (⌘P)" aria-label="Keep the dashboard open" aria-pressed="false">${icon("pin")}</button><button class="pinb" id="b-cmd" title="Commands (⌘K)" aria-label="Commands">${icon("search")}</button></header>
-      <nav class="seg" id="tabs" role="tablist"><i class="thumb"></i>
+      <header class="hd">${brandLogo}<div class="ttl"><b>Top Frame</b><span id="sub">Starting…</span></div><button class="status off" id="status" title="Network details (2)"><i></i><span id="status-txt">…</span></button><button class="pinb" id="b-pin" title="Keep the dashboard open (⌘P)" aria-label="Keep the dashboard open" aria-pressed="false">${icon("pin")}</button><button class="pinb" id="b-cmd" title="Commands (⌘K)" aria-label="Commands">${icon("search")}</button></header>
+      <nav class="seg" id="tabs" role="tablist" aria-label="Dashboard"><i class="thumb"></i>
         <button role="tab" data-t="ov" class="on">${icon("gauge")}Overview</button>
         <button role="tab" data-t="net">${icon("globe")}Network</button>
         <button role="tab" data-t="proc">${icon("list")}Processes</button>
-        <button role="tab" data-t="tools">${icon("sliders")}Tools</button></nav>
-      <main><section class="pane on" id="p-ov"></section><section class="pane" id="p-net"></section><section class="pane" id="p-proc"></section><section class="pane" id="p-tools"></section></main>
+        <button role="tab" data-t="tools">${icon("sliders")}Tools</button>
+        <button role="tab" data-t="dvr">${icon("activity")}DVR</button>
+        <button role="tab" data-t="plugins">${icon("plug")}Plugins</button></nav>
+      <main><section class="pane on" id="p-ov"></section><section class="pane" id="p-net"></section><section class="pane" id="p-proc"></section><section class="pane" id="p-tools"></section><section class="pane" id="p-dvr"></section><section class="pane" id="p-plugins"></section></main>
       <footer class="ft"><button class="btn" id="b-set">${icon("gear")}Settings</button><button class="btn" id="b-pause"></button><span class="sp"></span><button class="btn" id="b-quit">${icon("power")}Quit</button></footer><div class="toast" id="toast"></div></div>`;
     $$("#tabs button").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.t)));
     $("#b-set").addEventListener("click", () => call("open_settings"));
@@ -392,7 +461,11 @@
     $("#b-pause").addEventListener("click", async () => { const s = await call("settings_get"); if (!ok(s)) return toast(errText(s)); const r = await call("settings_set", { settings: { ...s, paused: !s.paused } }); if (!ok(r)) toast(errText(r)); });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" || (e.metaKey && e.key.toLowerCase() === "w")) closeWindow();
-      if (e.metaKey && e.key >= "1" && e.key <= "4") { e.preventDefault(); selectTab(TABS[+e.key - 1]); }
+      if ((e.metaKey && e.key >= "1" && e.key <= "6") || (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && /^[1-6]$/.test(e.key) && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || ""))) { e.preventDefault(); selectTab(TABS[+e.key - 1]); }
+      if (e.metaKey && e.shiftKey && e.key.toLowerCase() === "c") { e.preventDefault(); if (lastDash) copyText(JSON.stringify(lastDash, null, 2)).then((copied) => toast(copied ? "Snapshot copied" : "Could not copy")); }
+      const editable = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "");
+      if (!editable && tab === "proc" && e.key === "/") { e.preventDefault(); tools.procQ?.focus(); }
+      if (!editable && tab === "proc" && ["j", "k"].includes(e.key)) { const rows = $$("#proc-live .proc-row"), i = rows.indexOf(document.activeElement), next = Math.max(0, Math.min(rows.length - 1, i + (e.key === "j" ? 1 : -1))); rows[next]?.focus(); }
       if (e.metaKey && e.key === ",") { e.preventDefault(); call("open_settings"); }
       if (e.metaKey && e.key.toLowerCase() === "p") { e.preventDefault(); $("#b-pin").click(); }
       if (e.metaKey && e.key.toLowerCase() === "k") { e.preventDefault(); palette(); }
@@ -402,7 +475,7 @@
         selectTab(TABS[i]); $(`#tabs button[data-t=${TABS[i]}]`).focus();
       }
     });
-    buildOverview(); buildNetwork(); buildTools();
+    buildOverview(); buildNetwork(); buildTools(); buildMode(); buildAgentAudit(); buildDvr(); buildPlugins();
     selectTab(window.__TAB && TABS.includes(window.__TAB) ? window.__TAB : "ov", true);
   }
 
@@ -416,6 +489,8 @@
       ["globe", "--net-a", "Network", "⌘2", () => selectTab("net")],
       ["list", "--mem-a", "Processes", "⌘3", () => selectTab("proc")],
       ["sliders", "--disk-a", "Tools", "⌘4", () => selectTab("tools")],
+      ["activity", "--net-a", "System DVR", "5", () => selectTab("dvr")],
+      ["plug", "--misc-a", "Plugins", "6", () => selectTab("plugins")],
       [d.paused ? "play" : "pause", "--misc-a", d.paused ? "Resume monitoring" : "Pause monitoring", "⌥⌘P", () => $("#b-pause").click()],
       ["power", "--temp-b", d.awake ? "Stop keeping awake" : "Keep the Mac awake", "⌥⌘A", async () => did(d.awake ? "Sleep allowed" : "Staying awake")(await call("awake_set", { on: !d.awake }))],
       ["clock", "--temp-a", "Timer: 5 minutes", "", async () => did("Timer started")(await call("timer_start", { secs: 300 }))],
@@ -462,7 +537,7 @@
     const app = $(".app"); if (!app || $(".cmdk", app)) return;
     const box = tpl(`<div class="cmdk" role="dialog" aria-label="Commands"><div class="cmdk-p"><div class="cmdk-q">${icon("search")}<input type="text" placeholder="Search commands" aria-label="Search commands" spellcheck="false"><kbd>esc</kbd></div><div class="cmdk-l" role="listbox"></div></div></div>`);
     // Most used first; a search also matches keywords and aliases, and use breaks ties.
-    const freq = cmdFreq(), all = COMMANDS().map((c, i) => [c, i]).sort((a, b) => (freq[b[0][2]] || 0) - (freq[a[0][2]] || 0) || a[1] - b[1]).map(([c]) => c);
+    const freq = cmdFreq(); let all = COMMANDS().map((c, i) => [c, i]).sort((a, b) => (freq[b[0][2]] || 0) - (freq[a[0][2]] || 0) || a[1] - b[1]).map(([c]) => c);
     const q = $("input", box), list = $(".cmdk-l", box);
     let shown = all, sel = 0;
     const score = (t, c) => {
@@ -486,12 +561,31 @@
     const run = (i) => { const c = shown[i]; if (!c) return; close(); cmdUsed(c[2]); c[4](); };
     q.addEventListener("input", () => { sel = 0; draw(); });
     q.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); sel = (sel + (e.key === "ArrowDown" ? 1 : shown.length - 1)) % Math.max(1, shown.length); mark(); }
+      if (["ArrowDown", "ArrowUp", "j", "k"].includes(e.key) && (e.key.startsWith("Arrow") || !q.value)) { e.preventDefault(); sel = (sel + (["ArrowDown", "j"].includes(e.key) ? 1 : shown.length - 1)) % Math.max(1, shown.length); mark(); }
       else if (e.key === "Enter") { e.preventDefault(); run(sel); }
       else if (e.key === "Escape" || (e.metaKey && e.key.toLowerCase() === "k")) { e.preventDefault(); e.stopPropagation(); close(); }
     });
     box.addEventListener("pointerdown", (e) => { if (e.target === box) close(); });
     draw(); app.append(box); q.focus();
+    Promise.all([call("running_apps_light"), call("settings_get")]).then(([installed, cfg]) => {
+      if (!box.isConnected || !ok(cfg)) return;
+      const known = new Map((Array.isArray(installed) ? installed : []).map((item) => [item.id, item.name]));
+      const folders = cfg.layouts?.folders || [];
+      const names = new Map(folders.flatMap((f) => f.apps.map((id) => [id, f.name])));
+      const ids = new Set([...known.keys(), ...names.keys(), ...cfg.hide.visible, ...cfg.hide.always_hidden]);
+      const apps = [...ids].filter((id) => id !== "com.apple.systemuiserver").map((id) => {
+        const folder = names.get(id), sec = SECTION_OF(cfg.hide, id);
+        const title = known.get(id) || id.split(".").pop();
+        return ["menubar", "--cpu-a", title, folder ? "Folder" : SECTION_NAME[sec],
+          async () => { const r = await call("launch_app", { id }); if (!ok(r)) toast(errText(r)); },
+          id + " menu bar app " + (folder || SECTION_NAME[sec])];
+      });
+      const groups = folders.map((folder) => ["menubar", "--cpu-a", folder.name, "Folder",
+        async () => { const r = await call("folder", { action: "open " + folder.name }); if (!ok(r)) toast(errText(r)); },
+        "menu bar folder " + folder.apps.map((id) => known.get(id) || id).join(" ")]);
+      all = [...all, ...groups, ...apps];
+      if (q.value) draw();
+    });
   }
 
   /** The keyboard shortcut cheat sheet (? in the dashboard). */
@@ -516,7 +610,9 @@
   function selectTab(t, instant) {
     const from = TABS.indexOf(tab);
     tab = t;
-    if (t === "tools" && tools.loadApps) { tools.loadApps(); tools.macRefresh(); tools.npRefresh(); }
+    if (t === "tools" && tools.loadApps) { tools.loadApps(); tools.macRefresh(); tools.npRefresh(); loadMode(); loadAgentAudit(); }
+    if (t === "dvr") loadDvr();
+    if (t === "plugins") loadPlugins();
     const i = TABS.indexOf(t);
     $$("#tabs button").forEach((b) => { const on = b.dataset.t === t; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
     const thumb = $("#tabs .thumb");
@@ -574,8 +670,10 @@
     ov.pwr = bodyCard("Power & fans", "power", "--batt-a", "--temp-a", "");
     ov.bt = bodyCard("Bluetooth", "bt", "--net-b", "--cpu-b", "");
     ov.clk = bodyCard("Clocks", "clock", "--misc-a", "--misc-b", "");
+    ov.rings = ringsCard(); ov.rings.dataset.m = "rings";
     // Menu bar module ids, so a click on a menu bar item can open its card.
-    Object.entries({ cpu: ov.cpu, mem: ov.mem, net: ov.net, wifi: ov.wifi, disk: ov.disk, batt: ov.batt, gpu: ov.gpu, temp: ov.sens, "power fan": ov.pwr, bt: ov.bt, clock: ov.clk }).forEach(([k, c]) => (c.dataset.m = k));
+    Object.entries({ cpu: ov.cpu, mem: ov.mem, net: ov.net, wifi: ov.wifi, disk: ov.disk, batt: ov.batt, gpu: ov.gpu, temp: ov.sens, "power fan": ov.pwr, bt: ov.bt, clock: ov.clk }).forEach(([k, c]) => { c.dataset.m = k; c.dataset.orderId = k.split(" ")[0]; c.tabIndex = 0; const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", c)?.append(grip); });
+    ov.rings.dataset.orderId = "rings"; ov.rings.tabIndex = 0; const ringsGrip = el("span", "drag-grip"); ringsGrip.title = "Drag to reorder"; $(".ch", ov.rings).append(ringsGrip);
     // Simple (just the numbers) or Detailed (cards with graphs); Customize picks the tiles and cards.
     ov.view = el("div", "viewbar");
     const vbtn = (v, label) => { const b = el("button", "", label); b.dataset.v = v; b.addEventListener("click", () => { setPref("view", v); if (lastDash) render(lastDash); }); return b; };
@@ -586,8 +684,34 @@
     copy.addEventListener("click", async () => { if (!lastDash) return; toast((await copyText(tileText(lastDash))) ? "Copied" : "Could not copy"); });
     ov.view.append(ov.vseg, el("span", "grow"), copy, cust);
     ov.tiles = el("section", "tiles");
-    ov.rings = ringsCard(); ov.rings.dataset.m = "rings";
     p.append(ov.view, ov.tiles, ov.rings, ov.cpu, ov.mem, ov.net, ov.wifi, ov.disk, ov.batt, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.clk);
+    setupDragOrder(p, ".card[data-order-id]", "card-order");
+  }
+
+  function setupDragOrder(container, selector, key) {
+    const children = () => $$(selector, container);
+    const saveOrder = () => setPref(key, children().map((n) => n.dataset.orderId).join(","));
+    const applySaved = () => { const order = pref(key, "").split(",").filter(Boolean); for (const id of order) { const n = children().find((x) => x.dataset.orderId === id); if (n) container.append(n); } };
+    children().forEach((n) => {
+      if (n.dataset.orderReady) return; n.dataset.orderReady = "1";
+      n.draggable = true; n.dataset.dragId = n.dataset.orderId;
+      n.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/plain", n.dataset.orderId); e.dataTransfer.effectAllowed = "move"; n.classList.add("dragging"); });
+      n.addEventListener("dragend", () => n.classList.remove("dragging"));
+    });
+    if (container.dataset.dragOrderReady) return;
+    container.dataset.dragOrderReady = "1";
+    container.addEventListener("dragover", (e) => { if (e.target.closest(selector)) e.preventDefault(); });
+    container.addEventListener("drop", (e) => {
+      const target = e.target.closest(selector), id = e.dataTransfer.getData("text/plain"), source = children().find((n) => n.dataset.orderId === id);
+      if (!target || !source || target === source) return; e.preventDefault();
+      const r = target.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2; container.insertBefore(source, after ? target.nextSibling : target); saveOrder();
+    });
+    container.addEventListener("keydown", (e) => {
+      const n = e.target.closest(selector); if (!n || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
+      const a = children(), i = a.indexOf(n), dest = i + (e.key === "ArrowUp" ? -1 : 1); if (dest < 0 || dest >= a.length) return;
+      e.preventDefault(); container.insertBefore(n, dest > i ? a[dest].nextSibling : a[dest]); saveOrder(); n.focus();
+    });
+    applySaved();
   }
 
   /** Applies the view preference; true for the simple view. Read every tick: the settings window may change it. */
@@ -604,7 +728,7 @@
     return simple;
   }
 
-  const tileRows = (d) => { const want = pref("tiles", TILE_DEFAULT).split(","); return TILES.filter(([id]) => want.includes(id)).map(([id, label, f]) => [id, label, f(d.snap, d)]).filter((r) => r[2]); };
+  const tileRows = (d) => { const want = pref("tiles", TILE_DEFAULT).split(","), order = pref("tile-order", "").split(","); return TILES.filter(([id]) => want.includes(id)).map(([id, label, f]) => [id, label, f(d.snap, d)]).filter((r) => r[2]).sort((a, b) => { const ai = order.indexOf(a[0]), bi = order.indexOf(b[0]); return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi); }); };
   const tileText = (d) => tileRows(d).map(([, label, [big]]) => `${label} ${big}`).join(" · ");
   // A tile opens the card (or tab) with the details.
   const TILE_CARD = { down: "net", up: "net", load: "cpu", uptime: "cpu", fan: "power" };
@@ -620,10 +744,11 @@
     ov.tiles.classList.toggle("compact", pref("tilesize", "") === "compact");
     swap(ov.tiles, rows.map((r) => r[0]).join() || "-", () => rows.length
       ? rows.map(([id, label]) => {
-        const t = tpl(`<button class="tile"><small></small><b></b><span></span></button>`); t.dataset.id = id; t.firstChild.textContent = label;
+        const t = tpl(`<button class="tile" draggable="true"><small></small><b></b><span></span><i class="drag-grip" aria-hidden="true"></i></button>`); t.dataset.id = id; t.dataset.orderId = id; t.tabIndex = 0; t.firstChild.textContent = label; t.title = "Drag to reorder · click for details";
         t.title = id === "ping" ? "Open the Network tab" : "Show the details"; t.addEventListener("click", () => openTile(id)); return t;
       })
       : [el("div", "sub", "No tiles picked. Use Customize to choose them.")]);
+    if (ov.tiles.children.length && ov.tiles.firstElementChild?.classList.contains("tile")) setupDragOrder(ov.tiles, ".tile[data-order-id]", "tile-order");
     rows.forEach(([, , [big, small, lv]], i) => {
       const t = ov.tiles.children[i]; set(t.children[1], big); set(t.children[2], small || "");
       const cls = "tile" + (lv ? " " + lv : ""); if (t.className !== cls) t.className = cls;
@@ -681,7 +806,7 @@
     const c = ov.cpu, cr = c.r;
     c.ring.set(s.cpu / 100, String(Math.round(s.cpu)), "%", "CPU");
     set(cr.split, `User ${pct(s.cpu_user)} · System ${pct(s.cpu_system)} · Idle ${pct(s.cpu_idle)}`);
-    c.spark.set(s.cpu_hist, 100);
+    c.spark.set(s.cpu_hist, 100, false, s.cpu_hist_times, "pct");
     const load = "Load average 1 / 5 / 15 min: " + s.load.map((v) => v.toFixed(2)).join(" / ");
     set(cr.load, s.load[0].toFixed(2)); if (cr.load.parentElement.title !== load) cr.load.parentElement.title = load;
     set(cr.temp, s.cpu_temp != null ? tmp(s.cpu_temp) : "—"); set(cr.up, s.uptime ? uptime(s.uptime) : "—");
@@ -713,14 +838,14 @@
     set(mr.swap, s.swap_total ? `Swap ${gb(s.swap_used)} of ${gb(s.swap_total)}` : "No swap in use");
     const pr = ["", "Pressure normal", "Pressure rising", "Pressure critical"][s.mem_pressure];
     swap(mr.chip, pr || "", () => (pr ? [chip(pr, s.mem_pressure === 2 ? "warn" : s.mem_pressure === 3 ? "bad" : "")] : []));
-    m.spark.set(s.mem_hist, 100, true);
+    m.spark.set(s.mem_hist, 100, true, s.mem_hist_times, "pct");
   }
 
   function updateNet(s) {
     const n = ov.net, nr = n.r;
     set(nr["if"], s.ifaces.length ? `${s.ifaces[0].name} · ${s.ifaces[0].ips[0]}` : "offline");
     for (const [k, b] of [["down", s.net_down], ["up", s.net_up]]) { const [, v, u] = rate(b).match(/^([\d.]+)(.*)$/); bigUnit(nr[k], v, u + "/s"); }
-    n.sd.set(s.down_hist, 0, true); n.su.set(s.up_hist, 0, true);
+    n.sd.set(s.down_hist, 0, true, s.down_hist_times, "rate"); n.su.set(s.up_hist, 0, true, s.up_hist_times, "rate");
     const usage = [["Today", `↓ ${size(s.today_down)}   ↑ ${size(s.today_up)}`], ["Since launch", `↓ ${size(s.session_down)}   ↑ ${size(s.session_up)}`]];
     swap(nr.kv, usage.join(), () => [kvEl(usage)]);
   }
@@ -739,7 +864,7 @@
     const bt = temps.find((t) => t.label.toLowerCase().includes("battery"));
     set(ov.batt.cv, pct(b.percent));
     const rows = [
-      ["Status", b.full ? "Fully charged" : b.charging ? "Charging" : b.plugged ? "Plugged in" : "On battery"],
+      ["Status", b.full ? "Fully charged" : b.charging ? "Charging" : b.plugged && !b.on_ac ? "On battery (plugged)" : b.plugged ? "Plugged in" : "On battery"],
       b.minutes != null ? [b.charging ? "Time to full" : "Time left", hm(b.minutes)] : null,
       b.watts != null ? [b.charging ? "Charging power" : "Power draw", b.watts.toFixed(1) + " W"] : null,
       b.adapter_watts ? ["Charger", b.adapter_watts + " W"] : null,
@@ -780,7 +905,7 @@
     if (on(ov.batt)) { hide(ov.batt, !s.battery); if (s.battery) updateBatt(s.battery, s.temps, s.cycles); }
     if (on(ov.gpu)) {
       hide(ov.gpu, s.gpu == null);
-      if (s.gpu != null) { set($(".ct", ov.gpu), s.gpu_name || "GPU"); set(ov.gpu.cv, pct(s.gpu)); ov.gpu.spark.set(s.gpu_hist, 100); swap(ov.gpu.extra, s.gpu_temp != null ? tmp(s.gpu_temp) : "", () => (s.gpu_temp != null ? [kvEl([["Temperature", tmp(s.gpu_temp)]])] : [])); }
+      if (s.gpu != null) { set($(".ct", ov.gpu), s.gpu_name || "GPU"); set(ov.gpu.cv, pct(s.gpu)); ov.gpu.spark.set(s.gpu_hist, 100, false, s.gpu_hist_times, "pct"); swap(ov.gpu.extra, s.gpu_temp != null ? tmp(s.gpu_temp) : "", () => (s.gpu_temp != null ? [kvEl([["Temperature", tmp(s.gpu_temp)]])] : [])); }
     }
     if (on(ov.sens)) {
       hide(ov.sens, !s.temps.length);
@@ -817,10 +942,10 @@
   function updateWifi(w) {
     const r = ov.wifi.r, conn = w.on && w.rssi !== 0;
     if (!ov.wifi.sw.disabled) ov.wifi.sw.checked = w.on;
-    const bars = !conn ? 0 : w.rssi >= -55 ? 4 : w.rssi >= -65 ? 3 : w.rssi >= -75 ? 2 : w.rssi >= -85 ? 1 : 0;
+    const bars = !conn ? 0 : wifiBars(w.rssi);
     [...r.sig.children].forEach((b, i) => b.classList.toggle("on", i < bars));
     r.sig.classList.toggle("off", !conn);
-    const q = !conn ? null : bars >= 4 ? ["Excellent", ""] : bars === 3 ? ["Good", ""] : bars === 2 ? ["Fair", "warn"] : ["Weak", "bad"];
+    const q = !conn ? null : bars >= 4 ? ["Excellent", ""] : bars === 3 ? ["Good", ""] : bars === 2 ? ["Fair", "warn"] : bars === 1 ? ["Weak", "bad"] : ["Poor", "bad"];
     const qk = q ? q[0] : "";
     swap(r.q, qk, () => (q ? [chip(q[0], q[1])] : []));
     swap(r.name, !w.on ? "off" : !conn ? "idle" : w.ssid ? "n:" + w.ssid : "a:" + w.name_access, () => (
@@ -903,7 +1028,7 @@
     set(c.cv, t.last == null ? (t.samples ? "lost" : "…") : ms(t.last));
     const q = i === 0 ? quality(t) : null, qk = q ? q.join() : "";
     swap(c.q, qk, () => (q ? [chip(q[0], q[1])] : []));
-    c.sp.set(t.hist);
+    c.sp.set(t.hist, 0, false, t.hist_times, "ms");
     const any = t.loss < 100, m = (v) => ms(any ? v : null);
     const kv = [["Average", m(t.avg)], ["Min / Max", `${m(t.min)} / ${m(t.max)}`], ["Jitter", m(t.jitter)], ["Packet loss", t.loss.toFixed(1) + "%"], t.via_tcp ? ["Measured by", "TCP 443 (ICMP blocked, e.g. by a VPN)"] : null];
     swap(c.kv, kv.filter(Boolean).map((x) => x[1]).join(), () => [kvEl(kv)]);
@@ -989,11 +1114,19 @@
     b.sync();
     return b;
   };
+  const signalBtn = (r, signal, label, danger = false) => btn(label, async () => {
+    if (signal === "kill" && !confirm(`Force-kill ${clean(r.name)} (pid ${r.pid})? Unsaved work may be lost.`)) return;
+    const x = await call("proc_signal", { pid: r.pid, signal }); toast(ok(x) ? `${clean(r.name)}: ${label.toLowerCase()}` : errText(x));
+  }, `mini${danger ? " danger" : ""}`);
+  const reniceControl = (r) => { const w = el("span", "proc-nice"), n = el("input"); n.type = "number"; n.min = -20; n.max = 20; n.value = 0; n.title = "Priority (-20 higher, 20 lower)"; n.setAttribute("aria-label", `Priority for ${r.name}`); const b = btn("Set priority", async () => { const x = await call("proc_renice", { pid: r.pid, nice: Math.max(-20, Math.min(20, Number(n.value) || 0)) }); toast(ok(x) ? `${clean(r.name)} priority updated` : errText(x)); }, "mini"); w.append(n, b); return w; };
 
   async function pollProcs() {
     if (window.__hidden) return; // closed but kept ready: no process table reads nobody sees
     const p = await call("procs");
     if (!ok(p)) return;
+    const host = $("#p-proc");
+    if (p.error) { if (!tools.procErr) { tools.procErr = el("div", "msg err"); host.prepend(tools.procErr); } set(tools.procErr, p.error); }
+    else if (tools.procErr) { tools.procErr.remove(); tools.procErr = null; }
     // Cards are rebuilt only when their set of processes changes; otherwise values are updated in place, so a
     // click on Quit is never lost to a rebuild between mouse down and up, and hover state survives.
     const mk = (title, ico, a, b, rows, f) => {
@@ -1003,10 +1136,10 @@
       c = procCards[title] = card(title, ico, a, b); c.key = key; c.vals = []; c.qbs = [];
       if (!rows.length) { c.append(el("div", "sub", "Nothing to show")); return c; }
       const l = el("div", "list");
-      rows.forEach((r) => { const li = liRow(clean(r.name), f(r)), q = quitBtn(r); li.title = "pid " + r.pid; c.vals.push(li.lastChild); c.qbs.push(q); li.insertBefore(q, li.lastChild); l.append(li); });
+      rows.forEach((r) => { const li = liRow(clean(r.name), f(r)), q = quitBtn(r); li.title = "pid " + r.pid; li.tabIndex = 0; li.classList.add("proc-row"); c.vals.push(li.lastChild); c.qbs.push(q); li.insertBefore(wrapEl("pill proc-actions", q, signalBtn(r, "stop", "Pause"), signalBtn(r, "cont", "Resume"), signalBtn(r, "term", "TERM", true), signalBtn(r, "kill", "KILL", true), reniceControl(r)), li.lastChild); l.append(li); });
       c.append(l); return c;
     };
-    const host = $("#p-proc"); let live = $("#proc-live");
+    let live = $("#proc-live");
     if (!live) {
       live = el("div"); live.id = "proc-live"; live.style.display = "contents"; host.prepend(live);
       const f = el("input"); f.type = "search"; f.className = "find proc-find"; f.placeholder = "Filter by name"; f.setAttribute("aria-label", "Filter processes by name");
@@ -1193,7 +1326,24 @@
       btn("Look up", (b) => busy(b, "Resolving…", async () => { const r = await call("dns_lookup", { host: ntHost.value.trim() }); say(ntMsg, r, ok(r) ? `${r.ips.length} address${r.ips.length === 1 ? "" : "es"} in ${ms(r.ms)}` : ""); ntOut.replaceChildren(...(ok(r) ? r.ips.map((ip) => liRow(ip, "")) : [])); })));
     const ntRow3 = el("div", "pill");
     ntRow3.append(wol, btn("Wake", (b) => busy(b, "Sending…", async () => { const r = await call("wake_on_lan", { mac: wol.value.trim() }); if (ok(r)) setPref("wol", wol.value.trim()); say(ntMsg, r, ok(r) ? r : ""); })));
-    nt.append(wrapEl("pill", ntHost, ntPort), ntRow2, ntOut, el("div", "sub", "Wake-on-LAN sends a magic packet to every device on this network."), ntRow3, ntMsg);
+    const dnsHost = el("input"); dnsHost.value = "example.com"; dnsHost.placeholder = "Host to benchmark"; dnsHost.setAttribute("aria-label", "DNS benchmark host");
+    const dnsRow = el("div", "pill"), dnsOut = el("div", "list");
+    dnsRow.append(dnsHost, btn("Benchmark DNS", async (b) => busy(b, "Testing configured resolvers…", async () => {
+      const rows = await call("dns_benchmark", { host: dnsHost.value.trim() });
+      if (!ok(rows)) { say(ntMsg, rows); return; }
+      const sorted = [...(Array.isArray(rows) ? rows : [])].sort((a, b) => (a.median_ms ?? Infinity) - (b.median_ms ?? Infinity));
+      dnsOut.replaceChildren(...sorted.map((x, i) => {
+        const line = liRow(`${x.resolver || x.key || x.server}${i === 0 ? " · fastest" : ""}`, `${x.median_ms == null ? "No result" : ms(x.median_ms)} median · ${x.samples || 0} samples`);
+        if (i === 0 && x.key) line.append(btn("Use fastest", async () => { const r = await call("dns_set", { key: x.key }); say(ntMsg, r, "Fastest resolver selected"); }, "mini"));
+        return line;
+      })); say(ntMsg, rows, sorted.length ? `Ranked ${sorted.length} resolvers` : "No resolvers tested");
+    })));
+    const tlsUrl = el("input"); tlsUrl.type = "url"; tlsUrl.placeholder = "Configured HTTPS ping target"; tlsUrl.setAttribute("aria-label", "Configured HTTPS target");
+    const tlsRow = el("div", "pill"); tlsRow.append(tlsUrl, btn("Check TLS expiry", async (b) => busy(b, "Checking certificate…", async () => { const r = await call("tls_expiry", { target: tlsUrl.value.trim() }); say(ntMsg, r, ok(r) ? `${r.host}:${r.port} · expires ${new Date(r.expires_unix * 1000).toLocaleDateString()} · ${r.days_remaining} days` : ""); })));
+    call("settings_get").then((s) => { if (ok(s) && Array.isArray(s.ping_hosts)) tlsUrl.value = s.ping_hosts.find((x) => /^https:\/\//i.test(x)) || ""; });
+    nt.append(wrapEl("pill", ntHost, ntPort), ntRow2, ntOut, el("div", "sub", "Wake-on-LAN sends a magic packet to every device on this network."), ntRow3,
+      el("h3", "tool-subhead", "Resolver ranking"), dnsRow, dnsOut, el("h3", "tool-subhead", "TLS certificate"), tlsRow,
+      btn("Show active connections", async (b) => busy(b, "Reading active sockets…", async () => { const r = await call("net_connections"); const rows = ok(r) && Array.isArray(r) ? r : []; ntOut.replaceChildren(...(rows.length ? rows.slice(0, 100).map((x) => liRow(`${x.process} · ${x.pid} · ${x.protocol}`, `${x.local} → ${x.remote}${x.state ? " · " + x.state : ""}`)) : [liRow(ok(r) ? "No active connections" : errText(r), "")])); })), ntMsg);
 
     tools.hide = card("Menu bar icons", "eyeoff", "--gpu-a", "--gpu-b"); tools.hideInfo = el("div", "sub");
     const hRow = el("div", "pill");
@@ -1202,15 +1352,23 @@
     // Find a menu bar app (⌥⌘K): type, then Return or a click reveals its icon and closes the dashboard.
     const hFind = el("input"), hList = el("div", "list applist");
     hFind.type = "search"; hFind.placeholder = "Find a menu bar app  ⌥⌘K"; hFind.className = "find";
-    let appsCache = null, hideCfg = null;
+    let appsCache = null, hideCfg = null, appFolders = [];
     const drawApps = () => {
       if (!appsCache) return;
       const q = hFind.value.trim().toLowerCase();
-      const rows = appsCache.filter((a) => !q || a.name.toLowerCase().includes(q)).slice(0, q ? 40 : 8);
+      const folder = q.startsWith("folder:") ? appFolders.find((f) => f.name.toLowerCase() === q.slice(7)) : null;
+      const scopes = new Map(appFolders.flatMap((f) => f.apps.map((id) => [id, f.name])));
+      const byId = new Map(appsCache.map((a) => [a.id, a]));
+      const rows = folder ? folder.apps.map((id) => byId.get(id) || { id, name: id.split(".").pop() }) :
+        appsCache.filter((a) => !q || [a.id, a.name, scopes.get(a.id)].some((key) => key?.toLowerCase().includes(q))).slice(0, q ? 40 : 8);
       hList.replaceChildren(...rows.map((a) => {
         const sec = hideCfg ? SECTION_OF(hideCfg, a.id) : "hidden", r = el("button", "li approw");
-        r.append(appIcon(a), el("span", "grow", a.name), el("span", "tag " + sec, SECTION_NAME[sec]));
-        r.addEventListener("click", async () => { const x = await call("hide_mode", { mode: sec === "always" ? "all" : "revealed" }); if (ok(x)) closeWindow(); else toast(errText(x)); });
+        const inFolder = scopes.get(a.id);
+        r.append(appIcon(a), el("span", "grow", a.name), el("span", "tag " + sec, inFolder || SECTION_NAME[sec]));
+        r.addEventListener("click", async () => {
+          const x = inFolder || sec === "visible" ? await call("launch_app", { id: a.id }) : await call("hide_mode", { mode: sec === "always" ? "all" : "revealed" });
+          if (ok(x)) closeWindow(); else toast(errText(x));
+        });
         return r;
       }), ...(rows.length ? [] : [el("div", "sub", "No running app matches.")]));
     };
@@ -1221,7 +1379,7 @@
       if (appsCache) return;
       const [a, s] = await Promise.all([call("running_apps"), call("settings_get")]);
       if (ok(a)) appsCache = a.filter((x) => x.id !== "com.apple.systemuiserver");
-      if (ok(s)) hideCfg = s.hide;
+      if (ok(s)) { hideCfg = s.hide; appFolders = s.layouts?.folders || []; }
       drawApps();
     };
     tools.hide.append(tools.hideInfo, hRow, hFind, hList);
@@ -1232,10 +1390,95 @@
       updateBtn(mMsg),
     );
     more.append(mRow, mMsg);
+    const quick = card("Quick actions", "wrench", "--misc-a", "--misc-b"), qMsg = el("div", "msg"), qRow = el("div", "pill");
+    qRow.append(
+      btn("Copy system spec", async () => say(qMsg, await call("copy_spec"), "System spec copied")),
+      btn("Screenshot to clipboard", async () => say(qMsg, await call("screenshot"), "Screen capture finished")),
+      btn("Reset Quick Look", async () => say(qMsg, await call("quicklook_reset"), "Quick Look cache cleared")),
+      btn("Bluetooth on", async () => say(qMsg, await call("bluetooth_set", { on: true }), "Bluetooth is on")),
+      btn("Bluetooth off", async () => say(qMsg, await call("bluetooth_set", { on: false }), "Bluetooth is off"))
+    );
+    quick.append(qRow, qMsg);
     // Everyday controls here; the network tools sit with the rest of the network on its tab.
-    p.append(awake, timer, np, tools.hide, mac, chg, lidC, power, more);
+    p.append(awake, timer, np, tools.hide, mac, chg, lidC, power, more, quick);
     $("#p-net").append(speed, tr, nt);
   }
+
+  function buildMode() {
+    const p = $("#p-tools"), c = card("Runtime mode", "sliders", "--misc-a", "--misc-b");
+    const sel = el("select"), msg = el("div", "sub", "Normal monitoring");
+    [["", "Normal"], ["gaming", "Gaming"], ["work", "Work"], ["meeting", "Meeting"], ["battery-saver", "Battery Saver"], ["cooldown", "Cooldown"]].forEach(([v, label]) => { const o = el("option", "", label); o.value = v; sel.append(o); });
+    sel.setAttribute("aria-label", "Runtime mode");
+    sel.addEventListener("change", async () => { sel.disabled = true; const r = await call("mode", sel.value ? { name: sel.value } : { name: "off" }); sel.disabled = false; if (!ok(r)) { toast(errText(r)); return; } drawMode(r); });
+    const drawMode = (r) => { if (!ok(r)) return; const active = r.requested || ""; sel.value = active.replaceAll("_", "-"); msg.textContent = active ? `${r.effective || active} · ${r.cost || "normal"} monitoring${r.pending ? " · change pending" : ""}` : "Normal monitoring"; };
+    c.append(wrapEl("pill", sel, btn("Undo automatic switch", async () => { const r = await call("mode", { name: "undo" }); if (ok(r)) drawMode(r); else toast(errText(r)); })), msg);
+    p.prepend(c); tools.mode = { sel, msg, draw: drawMode };
+  }
+  async function loadMode() { if (!tools.mode) return; const r = await call("mode"); if (ok(r)) tools.mode.draw(r); }
+
+  function buildAgentAudit() {
+    const p = $("#p-tools"), agents = card("Agent sessions", "cpu", "--cpu-a", "--cpu-b"), audit = card("Local MCP activity", "activity", "--net-a", "--net-b");
+    const agentList = el("div", "list"), auditList = el("div", "list");
+    agents.append(el("div", "sub", "Recent sessions, resource peaks and thermal flags"), agentList); audit.append(el("div", "sub", "Recent local tool calls"), auditList); p.append(agents, audit);
+    tools.agentCards = { agentList, auditList };
+  }
+  async function loadAgentAudit() {
+    if (!tools.agentCards) return;
+    const [sessions, log] = await Promise.all([call("agent_sessions"), call("mcp_audit")]);
+    const rows = ok(sessions) ? [...(sessions.active || []), ...(sessions.recent || [])].slice(0, 12) : [];
+    tools.agentCards.agentList.replaceChildren(...(rows.length ? rows.map((s) => { const duration = s.duration_secs == null ? "active" : dur(s.duration_secs); const peaks = `CPU ${pct(s.peak_cpu_pct)} · GPU ${pct(s.peak_system_gpu_pct)}`; const flags = s.thermal_throttling_observed ? " · thermal throttling" : ""; return liRow(`${s.name}${s.working ? " · working" : ""}${flags}`, `${duration} · ${peaks}`); }) : [liRow(ok(sessions) ? "No recent agent sessions" : errText(sessions), "")]));
+    const calls = ok(log) && Array.isArray(log) ? log.slice(-12).reverse() : [];
+    tools.agentCards.auditList.replaceChildren(...(calls.length ? calls.map((x) => liRow(new Date(x.ts).toLocaleTimeString() + " · " + x.tool, x.success ? "OK" : "Failed")) : [liRow(ok(log) ? "No tool calls recorded" : errText(log), "")]));
+  }
+
+  let dvrRows = [], dvrIndex = 0, historyLoaded = false;
+  function buildDvr() {
+    const p = $("#p-dvr"), c = card("System history · 24 hours", "activity", "--net-a", "--net-b");
+    const summary = el("div", "sub", "Loading local history…"), track = el("div", "dvr-track"), range = el("input"), details = el("div"), actions = el("div", "pill"), msg = el("div", "msg");
+    range.type = "range"; range.min = 0; range.max = 0; range.value = 0; range.setAttribute("aria-label", "History time");
+    range.addEventListener("input", () => { dvrIndex = Number(range.value); drawDvrPoint(); });
+    const procName = (entry) => { const v = Array.isArray(entry) ? entry[0] : entry; return v?.name ? `${v.name}${v.pid ? ` · ${v.pid}` : ""}` : typeof v === "string" ? v : "—"; };
+    const point = (r) => { if (!r) return; const stamp = new Date(r.ts * 1000).toLocaleString(), top = r.top || {}; details.replaceChildren(kvEl([["Time", stamp], ["CPU", pct(r.cpu)], ["GPU", r.gpu == null ? "—" : pct(r.gpu)], ["Memory", r.mem == null ? "—" : gbn(r.mem) + " GB"], ["Disk read / write", `${rate(r.read)}/s · ${rate(r.write)}/s`], ["Network down / up", `${rate(r.down)}/s · ${rate(r.up)}/s`], ["Battery", r.battery == null ? "—" : pct(r.battery)], ["Temperature", r.temp == null ? "—" : tmp(r.temp)], ["Power · system / adapter", `${r.system_watts == null ? "—" : r.system_watts.toFixed(1) + " W"} · ${r.charger_watts == null ? "—" : r.charger_watts.toFixed(1) + " W"}`], ["Top CPU / memory / disk", `${procName(top.cpu)} · ${procName(top.mem)} · ${procName(top.disk)}`], ["Events", (r.marks || []).join(", ") || "None"]])); set(summary, stamp); };
+    const drawDvrPoint = () => point(dvrRows[dvrIndex]);
+    const exportSpan = el("select"), exportFormat = el("select");
+    exportSpan.setAttribute("aria-label", "Incident report window");
+    exportFormat.setAttribute("aria-label", "Incident report format");
+    [[300, "±5 minutes"], [0, "Selected sample"], [900, "±15 minutes"], [3600, "±1 hour"]].forEach(([v, label]) => { const o = el("option", "", label); o.value = v; exportSpan.append(o); });
+    [["md", "Markdown"], ["json", "JSON"]].forEach(([v, label]) => { const o = el("option", "", label); o.value = v; exportFormat.append(o); });
+    const exportBtn = btn("Export incident report", async () => {
+      const r = dvrRows[dvrIndex]; if (!r) return;
+      const out = await call("dvr_export", { ts: r.ts, span: Number(exportSpan.value), format: exportFormat.value });
+      say(msg, out, "Incident report exported");
+    }, "primary");
+    actions.append(btn("Refresh", () => loadDvr(true)), exportSpan, exportFormat, exportBtn);
+    c.append(summary, track, range, details, actions, msg); p.append(c);
+    const batteryCard = card("Battery health · months", "batt", "--batt-a", "--mem-b"), diskCard = card("SSD health · days", "disk", "--disk-a", "--disk-b"), powerCard = card("System power · 24 hours", "bolt", "--misc-a", "--misc-b");
+    batteryCard.append(el("div", "sub", "Health capacity and cycle trend"), el("div", "history-chart")); diskCard.append(el("div", "sub", "SMART wear and written data"), el("div", "history-chart")); powerCard.append(el("div", "sub", "System watts by sample"), el("div", "history-chart")); p.append(batteryCard, diskCard, powerCard);
+    tools.dvr = { c, track, range, summary, drawDvrPoint, batteryCard, diskCard, powerCard };
+  }
+  function historyChart(c, rows, field, unit) {
+    const chart = $(".history-chart", c); if (!chart) return;
+    const values = (rows || []).filter((x) => Number.isFinite(x[field]));
+    if (!values.length) { chart.replaceChildren(el("div", "sub", "No history available")); return; }
+    const max = Math.max(1, ...values.map((x) => x[field]));
+    chart.replaceChildren(...values.slice(-120).map((x) => { const b = el("i", "history-mark"); b.style.setProperty("--v", Math.max(4, 100 * x[field] / max) + "%"); b.title = `${x.date || ""} · ${x[field]}${unit}`; return b; }));
+    c.querySelectorAll(".history-detail").forEach((n) => n.remove());
+    const last = values.at(-1), detail = el("div", "sub history-detail"); detail.textContent = `${last.date || "Latest"} · ${last[field]}${unit}${last.cycles != null ? ` · ${last.cycles} cycles` : ""}${last.written_delta != null ? ` · ${size(last.written_delta)} written` : ""}`;
+    chart.after(detail);
+  }
+  async function loadDvr(force = false) {
+    if (!tools.dvr || (dvrRows.length && !force && historyLoaded)) return;
+    const [r, battery, disk] = await Promise.all([call("dvr", { minutes: 1440 }), call("battery_history"), call("disk_history")]); if (!ok(r)) { set(tools.dvr.summary, errText(r)); return; }
+    dvrRows = Array.isArray(r) ? r : r.records || []; dvrIndex = Math.max(0, dvrRows.length - 1);
+    tools.dvr.range.max = Math.max(0, dvrRows.length - 1); tools.dvr.range.value = dvrIndex;
+    const n = Math.min(96, dvrRows.length), marks = Array.from({ length: n }, (_, j) => { const i = n < 2 ? 0 : Math.round(j * (dvrRows.length - 1) / (n - 1)), x = dvrRows[i], b = el("button", "dvr-mark"); b.type = "button"; b.title = `${new Date(x.ts * 1000).toLocaleTimeString()} · CPU ${Math.round(x.cpu)}%${x.marks?.length ? " · " + x.marks.join(", ") : ""}`; b.setAttribute("aria-label", b.title); b.style.setProperty("--v", Math.max(5, Math.min(100, x.cpu || 0)) + "%"); b.classList.toggle("marked", !!x.marks?.length); b.addEventListener("click", () => { dvrIndex = i; tools.dvr.range.value = i; tools.dvr.drawDvrPoint(); }); return b; });
+    tools.dvr.track.replaceChildren(...marks);
+    if (dvrRows.length) tools.dvr.drawDvrPoint(); else set(tools.dvr.summary, "No history recorded yet.");
+    historyChart(tools.dvr.batteryCard, ok(battery) ? battery : [], "health", "%"); historyChart(tools.dvr.diskCard, ok(disk) ? disk : [], "wear_used_pct", "%"); historyChart(tools.dvr.powerCard, dvrRows, "system_watts", " W"); historyLoaded = true;
+  }
+
+  async function loadPlugins() { if (!tools.plugin || tools.plugin.loaded) return; tools.plugin.loaded = true; if (window.TopFramePlugins?.render) await window.TopFramePlugins.render(tools.plugin, call); else tools.plugin.textContent = "Plugin interface unavailable."; }
+  function buildPlugins() { const p = $("#p-plugins"); tools.plugin = el("div", "plugin-panel"); p.append(tools.plugin); }
 
   // ------------------------------------------------------------ menu bar apps (shared by the dashboard and settings)
   const SECTION_OF = (H, id) => (H.visible.includes(id) ? "visible" : H.always_hidden.includes(id) ? "always" : "hidden");
@@ -1264,13 +1507,14 @@
   const lidKey = (v) => [v.supported, v.armed, v.skip_next, v.pending_left != null].join();
 
   function render(d) {
+    applyInstalledTheme(d.theme_install);
     lastDash = d;
     const p = d.ping, first = p.targets.find((t) => t.last != null), state = p.captive.state, s = d.snap;
     let cls = "off", txt = "No data";
     if (d.paused) { cls = "off"; txt = "Paused"; }
     else if (state === "offline" || (p.targets.length && !first && p.targets[0].samples > 0)) { cls = "bad"; txt = "Offline"; }
     else if (state === "portal") { cls = "warn"; txt = "Sign-in needed"; }
-    else if (first) { cls = first.loss > 5 ? "warn" : ""; txt = ms(first.last); }
+    else if (first) { const warn = d.loss_warn_pct ?? 3, bad = d.loss_bad_pct ?? 10; cls = first.loss >= bad ? "bad" : first.loss >= warn ? "warn" : ""; txt = ms(first.last); }
     const st = $("#status"), sc = "status " + cls; if (st.className !== sc) st.className = sc;
     set($("#status-txt"), txt);
     set($("#sub"), d.paused ? "Monitoring paused" : `${s.host || "This Mac"}${s.uptime ? " · up " + uptime(s.uptime) : ""}`);
@@ -1339,7 +1583,7 @@
   ];
   /** Marks a group or row as advanced: shown only with "Show advanced settings". */
   const adv = (n) => { n.classList.add("adv"); return n; };
-  let S = null, saveTimer = null, ctxData = {};
+  let S = null, DEFAULTS = null, saveTimer = null, ctxData = {};
 
   // Switches the menu bar, the CLI and the dashboard also flip. Unless this page changed one,
   // the live value wins: an older copy here must not switch Pause or Hide back on a save.
@@ -1363,9 +1607,22 @@
   // Closing within the 250 ms wait must not lose the change.
   addEventListener("pagehide", () => { if (saveTimer) { clearTimeout(saveTimer); call("settings_set", { settings: S }); } });
   function flash(t) { const f = $("#saved"); if (!f) return; f.textContent = t; f.classList.add("on"); clearTimeout(flash.t); flash.t = setTimeout(() => f.classList.remove("on"), 1600); }
+  function settingPath(o, k) {
+    const visit = (v, path, seen = new Set()) => {
+      if (!v || typeof v !== "object" || seen.has(v)) return null;
+      if (v === o) return [...path, k];
+      seen.add(v);
+      for (const [key, child] of Object.entries(v)) { const found = visit(child, [...path, key], seen); if (found) return found; }
+      return null;
+    };
+    return visit(S, []);
+  }
   function row(title, sub, control) {
     const r = el("div", "set"), t = el("div", "t", title);
     if (sub) t.append(el("small", "", sub));
+    const isChangedSetting = control?._settingPath && (() => { const d = control._settingPath.reduce((v, k) => v?.[k], DEFAULTS); const current = control._settingPath.reduce((v, k) => v?.[k], S); return d !== undefined && JSON.stringify(d) !== JSON.stringify(current); })();
+    const isChangedPref = control?._prefKey && pref(control._prefKey, control._prefDefault) !== control._prefDefault;
+    if (isChangedSetting || isChangedPref) { r.classList.add("modified"); t.append(el("span", "modified-mark", "Modified")); }
     r.append(t); if (control) r.append(control); return r;
   }
   function toggle(get, setv) { const i = checkbox("sw", get()); i.addEventListener("change", () => { setv(i.checked); save(); }); return i; }
@@ -1379,10 +1636,10 @@
     i.addEventListener("change", () => { const v = Math.round(Math.min(max, Math.max(min, Number(i.value) || 0))); i.value = v; setv(v); save(); }); w.append(i); if (suffix) w.append(el("span", "mut small", " " + suffix)); return w;
   }
   // Bind a control to obj[key]: the setting key names are the ones the tray process stores.
-  const onoff = (o, k) => toggle(() => o[k], (v) => (o[k] = v));
-  const choose = (opts, o, k, d) => select(opts, () => (d === undefined ? o[k] : o[k] || d), (v) => (o[k] = v));
-  const prefSelect = (opts, k, d) => select(opts, () => pref(k, d), (v) => setPref(k, v)); // view preferences live in web storage
-  const amount = (o, k, min, max, suffix) => number(() => o[k], (v) => (o[k] = v), min, max, suffix);
+  const onoff = (o, k) => { const c = toggle(() => o[k], (v) => (o[k] = v)); c._settingPath = settingPath(o, k); return c; };
+  const choose = (opts, o, k, d) => { const c = select(opts, () => (d === undefined ? o[k] : o[k] || d), (v) => (o[k] = v)); c._settingPath = settingPath(o, k); return c; };
+  const prefSelect = (opts, k, d) => { const c = select(opts, () => pref(k, d), (v) => setPref(k, v)); c._prefKey = k; c._prefDefault = d; return c; }; // view preferences live in web storage
+  const amount = (o, k, min, max, suffix) => { const c = number(() => o[k], (v) => (o[k] = v), min, max, suffix); c._settingPath = settingPath(o, k); return c; };
   function text(get, setv, ph) { const i = el("input"); i.type = "text"; i.value = get(); i.placeholder = ph || ""; i.addEventListener("change", () => { setv(i.value); save(); }); return i; }
   const group = (title, ...rows) => { const c = el("section", "group"); if (title) c.append(el("h2", "", title)); c.append(...rows); return c; };
   const note = (t, err) => el("div", "msg" + (err ? " err" : ""), t);
@@ -1407,9 +1664,11 @@
         row("Dashboard style", "Simple shows only percentages and values, like a status board. Also on the Overview tab", viewSel),
         row("Tile size", "Compact fits three tiles per row", prefSelect([["", "Large"], ["compact", "Compact"]], "tilesize", "")),
         tiles, cards, note("Click a tile to see its details. Cards with no data on this Mac (no GPU, no battery…) stay hidden either way.")),
+      group("History", row("Record local system history", "Stores 10-second samples on this Mac. Off by default; uses local disk while enabled.", onoff(S, "dvr_enabled")), row("Track agent sessions", "Local session timeline and resource peaks", onoff(S, "agent_history")), row("Memory leak window", "0 disables trend alerts; 1–24 hours of process history", amount(S, "leak_hours", 0, 24, "h"))),
       group("Units",
         row("Temperature", null, prefSelect([["c", "Celsius"], ["f", "Fahrenheit"]], "temp", "c")),
         row("Network speeds", null, prefSelect([["bytes", "Bytes (MB/s)"], ["bits", "Bits (Mbit/s)"]], "units", "bytes"))),
+      group("Motion", (() => { const c = prefSelect([["off", "Off"], ["snappy", "Snappy"], ["expressive", "Expressive"]], "animation", "snappy"); c.addEventListener("change", () => applyMotion()); return row("Animation speed", "Reduce motion in the dashboard and settings", c); })()),
       adv(group("Memory",
         row("Keep the dashboard ready after closing", "Reopening within this time is instant; after it, all its memory is freed. Off is lightest", select([[0, "Off"], [5, "5 s"], [15, "15 s"], [30, "30 s"], [60, "1 min"]], () => S.ui_keep_s ?? 5, (v) => (S.ui_keep_s = v))))),
     ];
@@ -1518,6 +1777,7 @@
         row("Network outage", "Every host stopped answering, and when it is back", onoff(A, "outage")), row("Captive portal", null, onoff(A, "captive")),
         rule("Data used today above", "Download and upload together, once a day. 0 = off", "data_gb", "GB", 0, 10000),
         row("Wi-Fi network changed", null, onoff(A, "wifi_change")), row("VPN connected or disconnected", null, onoff(A, "vpn"))),
+      group("Automatic modes", note("Automatic switches are reversible and off until enabled."), row("Meeting mode", "Switch when camera or microphone is active", onoff(S.mode_auto, "meeting")), row("Battery Saver", "Switch when unplugged", onoff(S.mode_auto, "battery")), row("Thermal Cooldown", "Switch at serious or critical thermal pressure", onoff(S.mode_auto, "thermal"))),
     ];
   }
 
@@ -1545,8 +1805,9 @@
 
   function hideGroups() {
     const { hide, apps } = ctxData, H = S.hide;
-    if (!ok(hide)) return [group(null, note("Could not read the hide status."))];
-    if (!hide.supported) return [group("Not available", row("Needs macOS 27 or later", "macOS 27 hides menu bar items per app through a system mechanism that older versions do not have.", null))];
+    const folderEditor = window.TopFrameLayouts?.editor(S, apps || [], save);
+    if (!ok(hide)) return [group(null, note("Could not read the hide status.")), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
+    if (!hide.supported) return [group("Not available", row("Needs macOS 27 or later", "macOS 27 hides menu bar items per app through a system mechanism that older versions do not have.", null)), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
     const out = [group("Hiding",
       note(hide.note),
       row("Hide menu bar icons", "Hidden apps come back on reveal. Visible apps never hide.", onoff(H, "enabled")),
@@ -1589,6 +1850,7 @@
       const r2 = adv(el("div", "set col")); r2.append(el("div", "t", "System items that stay visible"), sys);
       out.push(group("Layout", r1, r2));
     }
+    if (folderEditor) out.push(group("Folders & layouts", folderEditor));
     const now = el("div", "pill");
     [["hidden", "Hide now"], ["revealed", "Reveal"], ["all", "Reveal all"]].forEach(([m, label]) => now.append(btn(label, async () => { const r = await call("hide_mode", { mode: m }); flash(ok(r) ? "Done" : errText(r)); })));
     out.push(group("Now", row("Right now", null, now)));
@@ -1761,9 +2023,10 @@
     login.addEventListener("change", async () => { const r = await call("autostart_set", { on: login.checked }); if (r && r.__error) { login.checked = !login.checked; flash("Could not change login item"); } else flash("Saved"); });
     const out = [];
     if (window.__WELCOME) {
-      const w = tpl(`<div class="hero-card"><div><h2>Welcome to Top Frame</h2><p>Your Mac, at a glance, in about 21 MB.</p><ol><li>CPU, memory and ping now live in your menu bar, top right.</li><li>Click any of them for the dashboard, right-click for the menu.</li><li>Nothing there? Allow Top Frame under <b>System Settings › Menu Bar</b>.</li></ol><div class="pill" data-r="act"></div></div></div>`);
+      const w = tpl(`<div class="hero-card"><div><h2>Welcome to Top Frame</h2><p>Your Mac, at a glance, in about 21 MB.</p><ol><li>CPU, memory and ping now live in your menu bar, top right.</li><li>Click any of them for the dashboard, right-click for the menu.</li><li>Allow Top Frame under <b>System Settings › Menu Bar</b> if items are hidden.</li></ol><p>Wi-Fi names need optional Location Services access. Experimental icon hiding can be enabled later in Settings › Hide icons.</p><div class="pill" data-r="act"></div><div class="msg" data-r="setup-msg"></div></div></div>`);
       const act = $("[data-r=act]", w);
-      act.append(btn("Open Menu Bar settings", () => call("open_menubar_settings")), btn("Got it", async () => { const r = await call("settings_set", { settings: S }); if (ok(r)) closeWindow(); else flash(errText(r)); }, "primary"));
+      const setupMsg = $(`[data-r=setup-msg]`, w);
+      act.append(btn("Open Menu Bar settings", () => call("open_menubar_settings")), btn("Optional: allow Wi-Fi name", async () => { const r = await call("wifi_name_access"); setupMsg.textContent = r === "asked" ? "Answer the macOS permission prompt." : r === "settings" ? "Enable Top Frame in Location Services." : ok(r) ? "Wi-Fi name access is ready." : errText(r); }), btn("Got it", async () => { const r = await call("settings_set", { settings: S }); if (ok(r)) closeWindow(); else flash(errText(r)); }, "primary"));
       out.push(w);
     }
     out.push(
@@ -1783,7 +2046,7 @@
   const ACCENTS = ["#0a84ff", "#5e5ce6", "#bf5af2", "#ff375f", "#ff453a", "#ff9f0a", "#ffd60a", "#30d158", "#64d2ff"];
   function appearanceGroups() {
     // Like prefSelect, but applies at once (and skips the settings save: these live in web storage).
-    const look = (opts, k, d) => { const s = el("select"); opts.forEach(([v, l]) => { const o = el("option", "", l); o.value = v; s.append(o); }); s.value = pref(k, d); s.addEventListener("change", () => { setPref(k, s.value); applyTheme(); flash("Saved"); }); return s; };
+    const look = (opts, k, d) => { const s = el("select"); opts.forEach(([v, l]) => { const o = el("option", "", l); o.value = v; s.append(o); }); s.value = pref(k, d); s._prefKey = k; s._prefDefault = d; s.addEventListener("change", () => { setPref(k, s.value); applyTheme(); flash("Saved"); }); return s; };
     const gal = el("div", "themes");
     const drawGal = () => gal.replaceChildren(...THEMES.map((t) => {
       const b = tpl(`<button class="theme-card"><div class="sw4"><i></i><i></i><i></i></div><div class="dots"><b></b><b></b><b></b></div><span></span><small></small></button>`);
@@ -1820,12 +2083,29 @@
       }, "primary"),
       btn("Clear", () => { setPref("customtheme", ""); ta.value = ""; applyTheme(); msg.className = "msg"; msg.textContent = "Back to the theme's colours"; }));
     cw.append(ta, bar2, msg);
+    const gallery = el("div", "set col"), galleryHead = wrapEl("pill", el("div", "t", "Theme gallery"), btn("Browse themes", async () => {
+      gallery.replaceChildren(el("div", "sub", "Loading gallery…"));
+      const result = await call("plugin_gallery");
+      if (!ok(result)) { gallery.replaceChildren(el("div", "msg err", errText(result))); return; }
+      const themes = Array.isArray(result.themes) ? result.themes : [];
+      if (!themes.length) { gallery.replaceChildren(el("div", "sub", "No additional themes available.")); return; }
+      gallery.replaceChildren(...themes.map((theme) => {
+        const line = wrapEl("gallery-item", el("span", "", theme.name || theme.id), btn("Install", async () => {
+          const installed = await call("theme_install", { source: theme.id });
+          if (!ok(installed)) { flash(errText(installed)); return; }
+          const record = installed.theme_install || installed;
+          applyInstalledTheme(record); drawGal(); flash("Theme installed");
+        }, "mini")); return line;
+      }));
+    }, "mini"));
+    gallery.append(el("div", "sub", "Install curated themes or validated HTTPS colour schemes."));
     return [
       group("Theme", galRow, note("Themes colour the dashboard and this window. The menu bar keeps macOS's own look; its colours come from the Status style and the system.")),
+      group("Theme gallery", galleryHead, gallery),
       group("Look",
         row("Appearance", "For System, Graphite and High Contrast; the other themes are light or dark by design", look([["auto", "Follow the Mac"], ["light", "Light"], ["dark", "Dark"]], "appearance", "auto")),
         (() => { const w = el("div", "set col"); w.append(el("div", "t", "Accent colour"), sw); return w; })(),
-        row("Text size", null, look([["90", "Smaller"], ["100", "Default"], ["110", "Larger"], ["125", "Largest"]], "textsize", "100")),
+        row("Text size", null, look([["90", "Smaller"], ["100", "Default"], ["110", "Larger"], ["125", "125%"], ["150", "150%"], ["200", "200%"]], "textsize", "100")),
         row("Density", "Compact fits more cards on screen", look([["", "Comfortable"], ["compact", "Compact"]], "density", "")),
         row("Christmas lights", "A string of twinkling bulbs across the top of the window. The String Lights theme is built for it", (() => { const i = checkbox("sw", pref("lights", "") === "on"); i.addEventListener("change", () => { setPref("lights", i.checked ? "on" : ""); applyTheme(); flash(i.checked ? "Lights on" : "Lights off"); }); return i; })())),
       adv(group("Custom theme", note("Any of the theme's colour variables, as JSON. They apply on top of the theme you picked."), cw)),
@@ -1853,7 +2133,7 @@
       return row(h.what, null, wrapEl("pill", b, btn("Default", () => { delete S.hotkeys[h.id]; save(); draw(); }, "mini")));
     });
     const keys = el("div", "keys"), w = el("div", "set col");
-    [["⌘1 – ⌘4", "Dashboard tabs"], ["⌘K", "Command palette"], ["?", "Shortcut list"], ["⌘P", "Keep the dashboard open"], ["⌘,", "Settings"], ["⌘F", "Search settings"]].forEach(([k, t]) => keys.append(el("kbd", "", k), el("span", "", t)));
+    [["1 – 6", "Dashboard tabs"], ["⌘K", "Command palette"], ["⌘⇧C", "Copy snapshot"], ["/", "Filter processes"], ["j / k", "Move through lists"], ["?", "Shortcut list"], ["⌘P", "Keep the dashboard open"], ["⌘,", "Settings"], ["⌘F", "Search settings"]].forEach(([k, t]) => keys.append(el("kbd", "", k), el("span", "", t)));
     w.append(keys);
     return [
       group("Anywhere on the Mac", note("Click a shortcut, then press the new keys. Delete switches it off, Esc cancels. One another app already uses is skipped."), ...rows),
@@ -1888,12 +2168,29 @@
 
   const BUILDERS = { general: generalGroups, appearance: appearanceGroups, keys: keyGroups, dashboard: dashboardGroups, menubar: menuBarGroups, ping: pingGroups, alerts: alertsGroups, awake: awakeGroups, powerbank: powerbankGroups, lid: lidGroups, hide: hideGroups, about: aboutGroups };
 
+  const SECTION_FIELDS = {
+    general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks"], dashboard: ["dvr_enabled", "agent_history", "leak_hours", "ui_keep_s"],
+    menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds"],
+    alerts: ["alerts", "mode_auto"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip"],
+    awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts"], lid: ["lid"], keys: ["hotkeys"], appearance: [] , about: []
+  };
+  const sectionPrefKeys = { dashboard: ["view", "tilesize", "tiles", "cards", "card-order", "tile-order", "units", "temp"], appearance: ["theme", "appearance", "accent", "textsize", "density", "customtheme", "animation"] };
+  function resetSection(id, refresh) {
+    if (!DEFAULTS) return;
+    (SECTION_FIELDS[id] || []).forEach((key) => { if (key in DEFAULTS) S[key] = JSON.parse(JSON.stringify(DEFAULTS[key])); });
+    const defaults = { view: "detailed", tilesize: "", tiles: TILE_DEFAULT, cards: "", "card-order": "", "tile-order": "", units: "bytes", temp: "c", theme: "system", appearance: "auto", accent: "", textsize: "100", density: "", customtheme: "", animation: "snappy" };
+    (sectionPrefKeys[id] || []).forEach((key) => setPref(key, defaults[key]));
+    if (refresh) saveNow().then(() => refresh());
+  }
+
   async function buildSettings() {
     document.body.classList.add("solid", "settings-body");
     S = await call("settings_get");
     if (!ok(S)) { root.textContent = "Could not load settings: " + errText(S); return; }
-    S.clocks = S.clocks || []; S.widgets = S.widgets || {}; base = snapLive(S);
-    const [auto, hide, dash, hotkeys] = await Promise.all([call("autostart_get"), call("hide_status"), call("dash"), call("hotkeys_default")]);
+    applyInstalledTheme(S.theme_install);
+    S.clocks = S.clocks || []; S.widgets = S.widgets || {}; S.mode_auto = S.mode_auto || { meeting: false, battery: false, thermal: false }; S.layouts = S.layouts || { folders: [], snapshots: {}, internal: "", external: "" }; base = snapLive(S);
+    const [defs, auto, hide, dash, hotkeys] = await Promise.all([call("settings_defaults"), call("autostart_get"), call("hide_status"), call("dash"), call("hotkeys_default")]);
+    DEFAULTS = ok(defs) ? defs : null;
     const appsR = ok(hide) && hide.supported ? await call("running_apps") : null, apps = ok(appsR) ? appsR : null;
     ctxData = { auto, hide, apps, hotkeys: ok(hotkeys) ? hotkeys : [], version: ok(dash) ? dash.version : "" };
 
@@ -1905,7 +2202,11 @@
       const [, title, , , lead] = SECTIONS.find((s) => s[0] === id);
       $$(".nav", shell).forEach((n) => n.classList.toggle("on", n.dataset.id === id));
       r.content.classList.remove("q"); // cards rise in again (not while typing a search)
-      r.content.replaceChildren(el("h1", "", title), el("p", "lead", lead), ...BUILDERS[id]());
+      const groups = BUILDERS[id]();
+      const heading = wrapEl("settings-heading", el("h1", "", title), btn("Reset section", () => resetSection(id, () => show(id)), "mini"));
+      r.content.replaceChildren(heading, el("p", "lead", lead), ...groups);
+      const changed = !!$$(".modified", r.content).length;
+      const nav = $(`.nav[data-id=${id}]`, shell); if (nav) { nav.classList.toggle("changed", changed); nav.title = changed ? "Has settings changed from defaults" : title; }
       r.content.scrollTop = 0;
       try { sessionStorage.setItem("bw-section", id); } catch (_) { /* private mode */ }
     };
@@ -1956,6 +2257,8 @@
     let sent = false; const go = () => { if (!sent) { sent = true; native("popover_ready"); } };
     requestAnimationFrame(() => requestAnimationFrame(go)); setTimeout(go, 30);
   };
+  let renderFrame = 0, pendingDash = null;
+  const scheduleRender = (d) => { pendingDash = d; if (renderFrame) return; renderFrame = requestAnimationFrame(() => { renderFrame = 0; const next = pendingDash; pendingDash = null; if (next) render(next); }); };
   async function tick() {
     if (window.__hidden || tick.busy) return; // kept ready after closing: no work until shown again
     tick.busy = true;
@@ -1970,7 +2273,7 @@
     const s = await clocksCache;
     d.clocks = ok(s) ? s.clocks || [] : [];
     if (smart == null) { smart = ""; call("smart").then((r) => { if (ok(r) && r) smart = r; }); }
-    render(d);
+    scheduleRender(d);
     if (window.__FOCUS && !focusModule.done) { focusModule.done = true; focusModule(window.__FOCUS); }
     shown();
   }
@@ -1981,7 +2284,7 @@
     await tickOnce(); // straight away, even if an older tick is still waiting for its answer
     const a = $(".app"); if (a) { a.style.animation = "none"; void a.offsetWidth; a.style.animation = ""; } // materialise again
   };
-  applyTheme();
+  applyTheme(); applyMotion();
   if (VIEW === "settings") buildSettings();
   else { buildPopover(); tick(); setInterval(tick, 1000); }
 })();

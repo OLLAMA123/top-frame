@@ -128,7 +128,7 @@ impl Tracker {
         if self.state.first_seen == 0 {
             self.state.first_seen = now;
         }
-        let on_ac = b.plugged && b.amperage_ma.unwrap_or(0) > -100;
+        let on_ac = b.on_ac;
         let day = crate::history::local_date(now);
 
         if self.state.last_seen == 0 || self.fresh {
@@ -320,6 +320,7 @@ mod tests {
             percent: 80.0,
             plugged: on_ac,
             amperage_ma: Some(if on_ac { 0 } else { -2000 }),
+            on_ac,
             design_mah: Some(4629),
             design_cycles: Some(1000),
             cycles: Some(64),

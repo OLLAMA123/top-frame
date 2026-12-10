@@ -26,5 +26,14 @@ jobs:
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets -- -D warnings
       - name: Tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
       - name: UI syntax
-        run: node --check ui/app.js && node --check ui/mock.js
+        run: for file in ui/*.js; do node --check "$file" || exit; done
+      - name: Dashboard regression tests
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install chromium
+          npm run test:ui

@@ -34,6 +34,7 @@ pub struct Target {
     pub host: String,
     /// `None` = lost probe. Capped at the configured loss window.
     pub window: VecDeque<Option<f32>>,
+    times: VecDeque<u64>,
     /// Results of the extra probe bursts (`true` = answered) when loss is measured actively.
     pub burst: VecDeque<bool>,
     /// ICMP is blocked (some VPNs, ProtonVPN) and the probes fell back to TCP port 443.
@@ -50,10 +51,18 @@ fn push_capped<T>(q: &mut VecDeque<T>, cap: usize, v: T) {
 
 impl Target {
     fn new(host: String, cap: usize) -> Self {
-        Self { host, window: VecDeque::with_capacity(cap), burst: VecDeque::new(), via_tcp: false, cap }
+        Self {
+            host,
+            window: VecDeque::with_capacity(cap),
+            times: VecDeque::with_capacity(cap),
+            burst: VecDeque::new(),
+            via_tcp: false,
+            cap,
+        }
     }
     fn push(&mut self, v: Option<f32>) {
         push_capped(&mut self.window, self.cap, v);
+        push_capped(&mut self.times, self.cap, crate::history::unix_now_ms());
     }
     fn push_burst(&mut self, ok: bool) {
         push_capped(&mut self.burst, self.cap, ok);
@@ -96,6 +105,7 @@ pub struct Summary {
     pub loss: f32,
     pub samples: usize,
     pub hist: Vec<Option<f32>>,
+    pub hist_times: Vec<u64>,
     /// Measured over TCP port 443 because ICMP gets no answer.
     pub via_tcp: bool,
 }
@@ -126,7 +136,12 @@ pub fn summarize(host: &str, window: &VecDeque<Option<f32>>) -> Summary {
         s.max = ok.iter().copied().fold(0.0, f32::max);
         s.avg = ok.iter().sum::<f32>() / ok.len() as f32;
         if ok.len() > 1 {
-            s.jitter = ok.windows(2).map(|w| (w[1] - w[0]).abs()).sum::<f32>() / (ok.len() - 1) as f32;
+            // Adjacent successful samples only; a lost probe breaks the sequence.
+            let deltas: Vec<f32> =
+                window.iter().zip(window.iter().skip(1)).filter_map(|(a, b)| Some((b.as_ref()? - a.as_ref()?).abs())).collect();
+            if !deltas.is_empty() {
+                s.jitter = deltas.iter().sum::<f32>() / deltas.len() as f32;
+            }
         }
     }
     s
@@ -147,7 +162,11 @@ impl Shared {
             targets: self
                 .targets
                 .iter()
-                .map(|t| Summary { via_tcp: t.via_tcp, ..summarize_with(&t.host, &t.window, self.loss_active.then_some(&t.burst)) })
+                .map(|t| Summary {
+                    via_tcp: t.via_tcp,
+                    hist_times: t.times.iter().rev().take(SPARK).rev().copied().collect(),
+                    ..summarize_with(&t.host, &t.window, self.loss_active.then_some(&t.burst))
+                })
                 .collect(),
             dns: self.dns.clone(),
             captive: self.captive.clone(),
@@ -503,7 +522,7 @@ mod tests {
         let s = summarize("h", &win(&[Some(10.0), Some(20.0), None, Some(30.0)]));
         assert_eq!((s.min, s.avg, s.max), (10.0, 20.0, 30.0));
         assert_eq!(s.loss, 25.0);
-        assert_eq!(s.jitter, 10.0);
+        assert_eq!(s.jitter, 10.0); // loss breaks adjacency; only 10→20 contributes
         assert_eq!(s.last, Some(30.0));
     }
 

@@ -1,7 +1,13 @@
 //! User settings: one small JSON file, sanitized on every load and save.
 
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, io, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::{self, Write},
+    os::unix::fs::OpenOptionsExt,
+    path::Path,
+};
 
 /// Modules that can appear in the menu bar, in the order the settings list them.
 pub const MODULES: [&str; 18] = [
@@ -13,7 +19,7 @@ pub const MODULES: [&str; 18] = [
 pub const STYLES: [&str; 8] = ["auto", "bars", "line", "gauge", "ring", "pie", "text", "status"];
 pub const CHEVRON_STYLES: [&str; 9] = ["chevron", "arrow", "dots", "eye", "line", "circle", "grid", "panel", "twodots"];
 /// Global shortcuts that can be changed: (id, default accelerator, what it does).
-pub const HOTKEYS: [(&str, &str, &str); 7] = [
+pub const HOTKEYS: [(&str, &str, &str); 8] = [
     ("toggle", "Alt+Cmd+Comma", "Reveal or hide menu bar icons"),
     ("reveal_all", "Ctrl+Alt+Cmd+Comma", "Reveal every icon"),
     ("dashboard", "Alt+Cmd+Period", "Open the dashboard"),
@@ -21,10 +27,12 @@ pub const HOTKEYS: [(&str, &str, &str); 7] = [
     ("awake", "Alt+Cmd+KeyA", "Keep awake on or off"),
     ("pause", "Alt+Cmd+KeyP", "Pause or resume monitoring"),
     ("timer", "", "Start or stop a 25 minute focus timer"),
+    ("folder_cycle", "", "Cycle menu bar folders"),
 ];
 /// Tray menu entries that can be left out (Dimble's right-click menu card).
 pub const MENU_ITEMS: [&str; 10] = ["stats", "copy", "numbers", "hide", "awake", "powerbank", "lid", "timer", "pause", "sparkline"];
 /// Dashboard backdrop: opaque (small), classic blur or real Liquid Glass (macOS 26+); the two translucent ones need a transparent page, which costs GPU memory.
+pub const ALERT_SOUNDS: &[&str] = &["Basso", "Glass", "Ping", "Pop", "Sosumi", "Submarine", "Tink"];
 pub const MATERIALS: [&str; 1] = ["solid"];
 /// What closing the lid does while the lid action is armed (Lidkill's modes). `nuke` halts
 /// without flushing the disk cache: closest to pulling the power, and it can lose data.
@@ -350,6 +358,7 @@ pub struct AlertSettings {
     pub thermal: bool,
     /// A break reminder after this many minutes at the Mac; 0 is off.
     pub break_min: u32,
+    pub bluetooth_low: bool,
 }
 
 impl Default for AlertSettings {
@@ -378,6 +387,7 @@ impl Default for AlertSettings {
             vpn: false,
             thermal: true,
             break_min: 0,
+            bluetooth_low: false,
         }
     }
 }
@@ -446,6 +456,18 @@ pub struct Settings {
     pub clock_12h: bool,
     /// The timer plays a sound when it ends.
     pub timer_sound: bool,
+    pub mode_auto: crate::modes::SettingsAuto,
+    pub dvr_enabled: bool,
+    pub agent_history: bool,
+    pub leak_hours: u32,
+    pub mcp_writes: bool,
+    pub theme_install: Option<serde_json::Value>,
+    pub layouts: crate::layouts::Layouts,
+    pub bar_templates: BTreeMap<String, String>,
+    pub bar_thresholds: bool,
+    pub alert_sounds: BTreeMap<String, String>,
+    pub metered_wifi: Vec<String>,
+    pub app_quotas_mb: BTreeMap<String, u64>,
 }
 
 impl Default for Settings {
@@ -489,6 +511,18 @@ impl Default for Settings {
             sep_opacity: 30,
             clock_12h: false,
             timer_sound: true,
+            mode_auto: crate::modes::SettingsAuto::default(),
+            dvr_enabled: false,
+            agent_history: false,
+            leak_hours: 0,
+            mcp_writes: false,
+            theme_install: None,
+            layouts: crate::layouts::Layouts::default(),
+            bar_templates: BTreeMap::new(),
+            bar_thresholds: false,
+            alert_sounds: BTreeMap::new(),
+            metered_wifi: Vec::new(),
+            app_quotas_mb: BTreeMap::new(),
         }
     }
 }
@@ -596,7 +630,7 @@ pub fn valid_module(m: &str) -> bool {
         || m.strip_prefix("sc:").is_some_and(|n| (1..=64).contains(&n.chars().count()) && !n.chars().any(char::is_control))
 }
 
-fn valid_bundle_id(s: &str) -> bool {
+pub(crate) fn valid_bundle_id(s: &str) -> bool {
     !s.is_empty() && s.len() <= 255 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
 }
 
@@ -626,8 +660,7 @@ impl Settings {
         self.powerbank.min_battery = self.powerbank.min_battery.min(90);
         // The same "off, or 50-110 °C" as the keep-awake limit. Without the floor, a value from the
         // UI's 0-110 spinner that is below 50 made power bank mode stop on the very first tick.
-        self.powerbank.max_temp_c =
-            if self.powerbank.max_temp_c == 0 { 0 } else { self.powerbank.max_temp_c.clamp(50, 110) };
+        self.powerbank.max_temp_c = if self.powerbank.max_temp_c == 0 { 0 } else { self.powerbank.max_temp_c.clamp(50, 110) };
         self.lid.sanitize();
         one_of(&mut self.material, &MATERIALS, "solid");
         self.widgets.retain(|m, s| MODULES.contains(&m.as_str()) && STYLES.contains(&s.as_str()) && s != "auto");
@@ -671,12 +704,43 @@ impl Settings {
         a.cooldown_min = a.cooldown_min.clamp(1, 1440);
         a.restart_days = a.restart_days.min(365);
         a.quiet_from = a.quiet_from.min(23);
-        a.quiet_to = a.quiet_to.min(23);
+        a.quiet_to = a.quiet_to.min(24);
         a.data_gb = a.data_gb.min(10_000);
         a.swap_gb = a.swap_gb.min(512);
         a.battery_charged = a.battery_charged.min(100);
         a.break_min = if a.break_min == 0 { 0 } else { a.break_min.clamp(10, 240) };
 
+        self.layouts.sanitize();
+        if let Some(theme) = self.theme_install.take() {
+            let parsed = if theme["builtIn"] == true {
+                theme["id"]
+                    .as_str()
+                    .filter(|s| s.len() <= 32 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+                    .map(|id| serde_json::json!({"id":id,"builtIn":true}))
+            } else {
+                crate::plugins::sanitize_theme(&theme).ok()
+            };
+            self.theme_install = parsed.map(|mut clean| {
+                clean["installed_at"] = serde_json::json!(theme["installed_at"].as_u64().unwrap_or(0));
+                clean
+            });
+        }
+        self.leak_hours = self.leak_hours.min(24);
+        self.bar_templates
+            .retain(|k, v| MODULES.contains(&k.as_str()) && !v.is_empty() && v.chars().count() <= 80 && v.chars().all(|c| !c.is_control()));
+        self.alert_sounds.retain(|k, v| {
+            matches!(k.as_str(), "thermal" | "battery" | "network" | "timer" | "pomodoro")
+                && (v == "Silent" || ALERT_SOUNDS.contains(&v.as_str()))
+        });
+        self.metered_wifi.retain(|s| !s.is_empty() && s.len() <= 64 && s.chars().all(|c| !c.is_control()));
+        dedupe(&mut self.metered_wifi);
+        self.metered_wifi.truncate(32);
+        self.app_quotas_mb.retain(|name, cap| {
+            !name.is_empty() && name.len() <= 128 && name.chars().all(|c| !c.is_control()) && (1..=100_000_000).contains(cap)
+        });
+        while self.app_quotas_mb.len() > 64 {
+            self.app_quotas_mb.pop_last();
+        }
         let h = &mut self.hide;
         h.auto_rehide_s = h.auto_rehide_s.min(3600);
         h.hover_delay_ms = h.hover_delay_ms.clamp(100, 2000);
@@ -712,6 +776,39 @@ impl Settings {
         s
     }
 
+    /// Keep five versioned backups of the exact config before replacement.
+    pub fn backup(path: &Path) -> io::Result<()> {
+        static BACKUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = BACKUP.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(parent) = path.parent() else { return Ok(()) };
+        let bytes = match fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let dir = parent.join("settings-backups");
+        fs::create_dir_all(&dir)?;
+        let now = chrono::Local::now().format("%Y%m%d-%H%M%S%.9f");
+        let dest = dir.join(format!("settings-{now}.json"));
+        let staging = dest.with_extension("pending");
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&staging)?;
+        if let Err(e) = file.write_all(&bytes).and_then(|_| file.sync_all()).and_then(|_| fs::rename(&staging, &dest)) {
+            let _ = fs::remove_file(&staging);
+            return Err(e);
+        }
+        let mut files = fs::read_dir(dir)?
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| p.file_name().and_then(|x| x.to_str()).is_some_and(|x| x.starts_with("settings-") && x.ends_with(".json")))
+            .collect::<Vec<_>>();
+        files.sort_unstable();
+        let excess = files.len().saturating_sub(5);
+        for old in files.into_iter().take(excess) {
+            fs::remove_file(old)?;
+        }
+        Ok(())
+    }
+
     /// Atomic write (temp file + rename) so a crash cannot leave half a file.
     pub fn save(&self, path: &Path) -> io::Result<()> {
         if let Some(dir) = path.parent() {
@@ -742,6 +839,23 @@ mod tests {
         assert!(serde_json::from_str::<Settings>(&fs::read_to_string(&path).unwrap()).is_ok());
         assert!(!fs::read_dir(&dir).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn backup_keeps_five_unmodified_copies() {
+        let dir = std::env::temp_dir().join(format!("topframe-backups-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for n in 0..7 {
+            fs::write(&path, n.to_string()).unwrap();
+            Settings::backup(&path).unwrap();
+        }
+        let mut saved: Vec<_> =
+            fs::read_dir(dir.join("settings-backups")).unwrap().map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap()).collect();
+        saved.sort();
+        assert_eq!(saved, ["2", "3", "4", "5", "6"]);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

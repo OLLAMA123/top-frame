@@ -21,7 +21,10 @@ const POP_MIN: (f64, f64) = (380.0, 520.0);
 
 /// Where the dashboard's size (logical px, "WxH") is kept between opens once you resize it.
 fn pop_size_file(app: &AppHandle) -> Option<std::path::PathBuf> {
-    app.path().app_config_dir().ok().map(|d| d.join("popover_size"))
+    std::env::var_os("TOPFRAME_CONFIG_DIR")
+        .map(std::path::PathBuf::from)
+        .or_else(|| app.path().app_config_dir().ok())
+        .map(|d| d.join("popover_size"))
 }
 
 fn parse_pop_size(s: &str) -> Option<(f64, f64)> {
@@ -110,7 +113,7 @@ fn open_with(app: &AppHandle, kind: &'static str, anchor: Option<Rect>, welcome:
         cmd.arg("--focus").arg(f);
     }
     if kind == "popover" {
-        cmd.arg("--keep").arg(lock(&st.cfg).ui_keep_s.to_string());
+        cmd.arg("--keep").arg(st.effective_cfg().ui_keep_s.to_string());
     }
     if let Some(r) = anchor.or_else(|| bar::anchor(&lock(&st.bar))) {
         let [x, y, w, h] = anchor_arr(r);
@@ -411,6 +414,13 @@ pub fn run_child(kind: &str, anchor: Option<[f64; 4]>, welcome: bool, focus: Opt
         .enable_all()
         .build()
         .expect("tokio runtime");
+    let initial = rt.block_on(async {
+        tokio::time::timeout(Duration::from_millis(150), rpc::call("bootstrap", Value::Null))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or(Value::Null)
+    });
     tauri::async_runtime::set(rt.handle().clone());
     let popover = kind == "popover";
     let tauri_app = tauri::Builder::default()
@@ -420,7 +430,7 @@ pub fn run_child(kind: &str, anchor: Option<[f64; 4]>, welcome: bool, focus: Opt
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let label = if popover { "popover" } else { "settings" };
             let script = format!(
-                "window.__VIEW='{label}';{}{}{}",
+                "window.__VIEW='{label}';window.__INITIAL_STATE__={initial};{}{}{}",
                 if welcome { "window.__WELCOME=true;" } else { "" },
                 focus.as_deref().map(|f| format!("window.__FOCUS='{f}';")).unwrap_or_default(),
                 // Always opaque: Liquid Glass and the frosted blur were removed in 0.9 (about 200 MB more graphics memory while open).

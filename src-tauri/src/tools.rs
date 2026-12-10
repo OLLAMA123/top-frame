@@ -283,12 +283,44 @@ pub fn wifi_power(on: bool) -> Result<(), String> {
     }
 }
 
-/// `1.2.10` > `1.2.9`; a leading `v` and trailing `-beta` are ignored.
+/// SemVer core and pre-release ordering; build metadata does not affect precedence.
 pub fn is_newer(latest: &str, current: &str) -> bool {
-    let nums = |s: &str| -> Vec<u64> {
-        s.trim_start_matches('v').split(['-', '+']).next().unwrap_or("").split('.').filter_map(|p| p.parse().ok()).collect()
-    };
-    nums(latest) > nums(current)
+    fn key(s: &str) -> Option<(Vec<u64>, Option<Vec<String>>)> {
+        let s = s.trim().trim_start_matches('v').split('+').next()?;
+        let (core, pre) = s.split_once('-').map_or((s, None), |(c, p)| (c, Some(p)));
+        let mut nums: Vec<u64> = core.split('.').map(str::parse).collect::<Result<_, _>>().ok()?;
+        if nums.is_empty() {
+            return None;
+        }
+        while nums.last() == Some(&0) && nums.len() > 1 {
+            nums.pop();
+        }
+        Some((nums, pre.map(|p| p.split('.').map(str::to_string).collect())))
+    }
+    let (Some((a, ap)), Some((b, bp))) = (key(latest), key(current)) else { return false };
+    use std::cmp::Ordering;
+    match a.cmp(&b) {
+        Ordering::Greater => true,
+        Ordering::Less => false,
+        Ordering::Equal => match (ap, bp) {
+            (None, Some(_)) => true,
+            (Some(_), None) | (None, None) => false,
+            (Some(a), Some(b)) => {
+                for (x, y) in a.iter().zip(&b) {
+                    let c = match (x.parse::<u64>(), y.parse::<u64>()) {
+                        (Ok(x), Ok(y)) => x.cmp(&y),
+                        (Ok(_), Err(_)) => Ordering::Less,
+                        (Err(_), Ok(_)) => Ordering::Greater,
+                        _ => x.cmp(y),
+                    };
+                    if c != Ordering::Equal {
+                        return c == Ordering::Greater;
+                    }
+                }
+                a.len() > b.len()
+            }
+        },
+    }
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -424,7 +456,7 @@ fn keep_rollback(bundle: &std::path::Path, version: &str) {
 /// date. Nothing is touched unless the download matches the release's SHA-256, passes
 /// `codesign --verify`, and matches the app ID and promised version; the old app is put back if the
 /// swap fails half way.
-pub fn update_bundle(bundle: &std::path::Path, current: &str) -> Result<Option<String>, String> {
+pub fn update_bundle(bundle: &std::path::Path, current: &str, cfg_path: &std::path::Path) -> Result<Option<String>, String> {
     use std::fs;
     // If the API is rate-limited (403), the redirect still gives the tag and the known release
     // naming gives the download URLs, so updating never depends on the rate-limited API.
@@ -501,6 +533,7 @@ pub fn update_bundle(bundle: &std::path::Path, current: &str) -> Result<Option<S
         if !ok("/usr/bin/ditto", &[new_s, staged.to_str().ok_or("unsupported app location")?]) {
             return Err(format!("cannot write to {} (install Top Frame somewhere you can write, like Applications)", parent.display()));
         }
+        crate::settings::Settings::backup(cfg_path).map_err(|e| format!("settings backup failed: {e}"))?;
         keep_rollback(bundle, current);
         fs::rename(bundle, &old).map_err(|e| e.to_string())?;
         if let Err(e) = fs::rename(&staged, bundle) {
@@ -861,7 +894,7 @@ mod tests {
             r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>io.github.ollama123.barwatch</string></dict></plist>"#,
         )
         .unwrap();
-        let r = update_bundle(&app, "0.0.1");
+        let r = update_bundle(&app, "0.0.1", &dir.join("settings.json"));
         println!("{r:?}");
         let tag = r.unwrap().expect("a newer release");
         let ver = plist_value(&app.join("Contents/Info.plist"), "CFBundleShortVersionString").unwrap();
@@ -1010,6 +1043,9 @@ mod tests {
         assert!(is_newer("1.10.0", "1.9.0"));
         assert!(!is_newer("0.1.0", "0.1.0"));
         assert!(!is_newer("v0.1.0-beta", "0.1.0"));
+        assert!(is_newer("0.20.0", "0.20.0-beta.2"));
+        assert!(is_newer("0.20.0-beta.2", "0.20.0-beta.1"));
+        assert!(!is_newer("1.2", "1.2.0"));
     }
 
     #[test]
@@ -1030,5 +1066,4 @@ mod tests {
             "https://github.com/OLLAMA123/top-frame/releases/download/v0.19.1/Top-Frame-0.19.1-macOS.zip"
         );
     }
-
 }

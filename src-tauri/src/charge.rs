@@ -107,11 +107,15 @@ mod mcl {
             }
             Ok::<(), String>(())
         })?;
-        let now = info()?;
-        if now.limit != to {
-            return Err(format!("macOS kept the limit at {}%", now.limit));
+        let mut now = info()?;
+        for _ in 0..5 {
+            if now.limit == to {
+                return Ok(now);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            now = info()?;
         }
-        Ok(now)
+        Err(format!("macOS kept the limit at {}%", now.limit))
     }
 
     /// Charges to 100% once (for a trip); macOS goes back to the limit afterwards.

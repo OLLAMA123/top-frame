@@ -3,7 +3,7 @@
 //! The tray process never loads a web view. The dashboard and settings run in a second
 //! process of the same binary (`--ui`) that exits when its window closes, so all WebKit
 //! memory goes back to the OS. The UI process asks the tray process for data over a Unix
-//! socket in the per-user temp directory (mode 0600), one JSON request per connection.
+//! socket in the per-user temp directory (mode 0600), framed as newline-delimited JSON.
 
 use serde_json::{json, Value};
 use std::{io, os::unix::fs::PermissionsExt, path::PathBuf, time::Duration};
@@ -23,12 +23,12 @@ pub fn socket_path() -> PathBuf {
 
 /// True when another tray process already answers on the socket (single-instance guard).
 pub fn another_instance_running() -> bool {
-    use std::io::{Read, Write};
+    use std::io::{BufRead, BufReader, Write};
     let Ok(mut s) = std::os::unix::net::UnixStream::connect(socket_path()) else { return false };
     let _ = s.set_read_timeout(Some(Duration::from_millis(400)));
     let _ = s.set_write_timeout(Some(Duration::from_millis(400)));
     let mut buf = String::new();
-    s.write_all(b"{\"cmd\":\"ping\"}\n").is_ok() && s.read_to_string(&mut buf).is_ok() && buf.contains("pong")
+    s.write_all(b"{\"cmd\":\"ping\"}\n").is_ok() && BufReader::new(s).read_line(&mut buf).is_ok() && buf.contains("pong")
 }
 
 /// Starts the server. Requests are answered by `crate::app::dispatch`.
@@ -57,18 +57,30 @@ pub fn serve(app: AppHandle) {
 
 async fn handle(app: AppHandle, stream: UnixStream) -> io::Result<()> {
     let (read, mut write) = stream.into_split();
+    let mut read = BufReader::new(read);
     let mut line = String::new();
-    timeout(Duration::from_secs(5), BufReader::new(read.take(MAX_REQUEST)).read_line(&mut line))
-        .await
-        .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
-    let reply = match serde_json::from_str::<Value>(&line) {
-        Ok(req) => match crate::app::dispatch(&app, req["cmd"].as_str().unwrap_or(""), req["args"].clone()).await {
-            Ok(v) => json!({ "ok": v }),
-            Err(e) => json!({ "err": e }),
-        },
-        Err(_) => json!({ "err": "malformed request" }),
-    };
-    write.write_all(format!("{reply}\n").as_bytes()).await
+    loop {
+        line.clear();
+        let n = timeout(Duration::from_secs(90), (&mut read).take(MAX_REQUEST).read_line(&mut line))
+            .await
+            .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+        if n == 0 {
+            return Ok(());
+        }
+        if !line.ends_with('\n') {
+            return Err(io::Error::other("request exceeded size limit or ended mid-frame"));
+        }
+        let reply = match serde_json::from_str::<Value>(&line) {
+            Ok(req) => match crate::app::dispatch(&app, req["cmd"].as_str().unwrap_or(""), req["args"].clone()).await {
+                Ok(v) => json!({ "ok": v }),
+                Err(e) => json!({ "err": e }),
+            },
+            Err(_) => json!({ "err": "malformed request" }),
+        };
+        timeout(Duration::from_secs(5), write.write_all(format!("{reply}\n").as_bytes()))
+            .await
+            .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+    }
 }
 
 fn parse_reply(line: &str) -> Result<Value, String> {
@@ -90,21 +102,51 @@ pub fn call_blocking(cmd: &str, args: Value) -> Result<Value, String> {
     parse_reply(&line)
 }
 
-/// Client side, used by the UI process.
+type Wire = BufReader<UnixStream>;
+static FAST: tokio::sync::Mutex<Option<Wire>> = tokio::sync::Mutex::const_new(None);
+
+async fn connect() -> io::Result<Wire> {
+    timeout(Duration::from_secs(3), UnixStream::connect(socket_path()))
+        .await
+        .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?
+        .map(BufReader::new)
+}
+
+async fn exchange(stream: &mut Wire, req: &Value, seconds: u64) -> io::Result<String> {
+    stream.get_mut().write_all(format!("{req}\n").as_bytes()).await?;
+    let mut line = String::new();
+    timeout(Duration::from_secs(seconds), stream.read_line(&mut line)).await.map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+    if line.is_empty() {
+        return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+    }
+    Ok(line)
+}
+
+/// Reuse one connection for frequent read-only requests. Mutations use their own connection,
+/// never get retried, and do not block dashboard refreshes behind a system dialog.
 pub async fn call(cmd: &str, args: Value) -> Result<Value, String> {
     let io_err = |e: io::Error| format!("cannot reach the Top Frame menu bar process: {e}");
-    let mut stream = timeout(Duration::from_secs(3), UnixStream::connect(socket_path()))
-        .await
-        .map_err(|_| "the Top Frame menu bar process is not responding".to_string())?
-        .map_err(io_err)?;
     let req = json!({ "cmd": cmd, "args": args });
-    stream.write_all(format!("{req}\n").as_bytes()).await.map_err(io_err)?;
-    let mut line = String::new();
-    // Generous: changing DNS waits for the administrator password dialog.
-    timeout(Duration::from_secs(180), BufReader::new(stream).read_line(&mut line))
-        .await
-        .map_err(|_| "timed out waiting for the menu bar process".to_string())?
-        .map_err(io_err)?;
+    if matches!(cmd, "dash" | "settings_get" | "bootstrap") {
+        let mut fast = FAST.lock().await;
+        // Hold the connection locally during the round trip so cancellation cannot leave an
+        // unread response for another request.
+        let mut stream = match fast.take() {
+            Some(stream) => stream,
+            None => connect().await.map_err(io_err)?,
+        };
+        let line = match exchange(&mut stream, &req, 3).await {
+            Ok(line) => line,
+            Err(_) => {
+                stream = connect().await.map_err(io_err)?;
+                exchange(&mut stream, &req, 3).await.map_err(io_err)?
+            }
+        };
+        *fast = Some(stream);
+        return parse_reply(&line);
+    }
+    let mut stream = connect().await.map_err(io_err)?;
+    let line = exchange(&mut stream, &req, 180).await.map_err(io_err)?;
     parse_reply(&line)
 }
 

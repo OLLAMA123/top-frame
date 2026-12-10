@@ -11,6 +11,10 @@ pub fn unix_now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
+pub fn unix_now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
 /// Local calendar date, `YYYY-MM-DD`.
 pub fn local_date(unix: u64) -> String {
     // SAFETY: localtime_r fills a caller-owned struct; both pointers are valid.
@@ -142,6 +146,10 @@ fn all_down(v: &ping::View) -> bool {
 impl Outages {
     pub fn load(path: &Path) -> Self {
         let mut log: Vec<Outage> = load_json(path);
+        let excess = log.len().saturating_sub(MAX_OUTAGES);
+        if excess > 0 {
+            log.drain(..excess);
+        }
         // An outage that was open when the app stopped has no known end: close it at its start.
         log.iter_mut().for_each(|o| o.end = o.end.or(Some(o.start)));
         Self { log }
@@ -164,6 +172,9 @@ impl Outages {
 
     pub fn observe(&mut self, now: u64, v: &ping::View) -> Option<Event> {
         if !self.ongoing() && all_down(v) {
+            while self.log.len() >= MAX_OUTAGES {
+                self.log.remove(0);
+            }
             self.log.push(Outage { start: now, end: None });
             return Some(Event::Started);
         }
@@ -253,6 +264,14 @@ mod tests {
         assert_eq!(o.up_pct(100_000, 1000), 100.0);
         o.log.push(Outage { start: 1000, end: None }); // still down
         assert!((o.up_pct(1100, 1000) - 85.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn outage_log_never_exceeds_limit_on_insert() {
+        let mut o = Outages { log: (0..MAX_OUTAGES).map(|i| Outage { start: i as u64, end: Some(i as u64 + 1) }).collect() };
+        assert_eq!(o.observe(100, &view(&[None, None, None])), Some(Event::Started));
+        assert_eq!(o.log.len(), MAX_OUTAGES);
+        assert_eq!(o.log.first().unwrap().start, 1);
     }
 
     #[test]

@@ -109,6 +109,22 @@ pub struct Battery {
     pub sys_mw: Option<u64>,
 }
 
+pub const AC_DISCHARGE_MA: i32 = -100;
+pub fn is_on_ac(plugged: bool, amperage_ma: i32) -> bool {
+    plugged && amperage_ma > AC_DISCHARGE_MA
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ac_discharge_boundary_is_shared() {
+        assert!(is_on_ac(true, -99));
+        assert!(!is_on_ac(true, AC_DISCHARGE_MA));
+        assert!(!is_on_ac(false, 500));
+    }
+}
+
 fn parse_battery(p: &Props) -> Option<Battery> {
     let cur = p.int("CurrentCapacity")?;
     let max = p.int("MaxCapacity").filter(|m| *m > 0).unwrap_or(100);
@@ -118,7 +134,7 @@ fn parse_battery(p: &Props) -> Option<Battery> {
     let design = cap("DesignCapacity");
     // macOS "Maximum Capacity" is AppleRawMaxCapacity / DesignCapacity (Nominal reads ~2 pts high).
     let raw_max = cap("AppleRawMaxCapacity").or_else(|| cap("FullChargeCapacity")).or_else(|| cap("NominalChargeCapacity"));
-    let minutes = p.int("TimeRemaining").filter(|m| (0..65535).contains(m)).map(|m| m as u32);
+    let minutes = p.int("TimeRemaining").filter(|m| (1..65535).contains(m)).map(|m| m as u32);
     let ma = p.int("InstantAmperage").filter(|v| *v != 0).or_else(|| p.int("Amperage")).unwrap_or(0) as i32;
     let watts = match (p.int("Voltage"), p.int("Amperage")) {
         (Some(mv), Some(ma)) => Some((mv as f64 * ma as f64 / 1e6).abs() as f32),
@@ -142,7 +158,7 @@ fn parse_battery(p: &Props) -> Option<Battery> {
         adapter_watts: p.dict("AdapterDetails").and_then(|a| a.int("Watts")).and_then(|w| u32::try_from(w).ok()).filter(|w| *w > 0),
         minutes,
         amperage_ma: Some(ma),
-        on_ac: plugged && ma > -100,
+        on_ac: is_on_ac(plugged, ma),
         design_mah: design.and_then(|v| u32::try_from(v).ok()),
         design_cycles: p.int("DesignCycleCount9C").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0),
         acc_energy: counter("AccumulatedSystemEnergyConsumed"),

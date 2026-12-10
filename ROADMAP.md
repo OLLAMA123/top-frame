@@ -1,6 +1,6 @@
 # Roadmap
 
-Top Frame stays small on purpose: one menu bar process, about 20 MB of memory while idle, no web view
+Top Frame stays small on purpose: one menu bar process, about 19–22 MB of memory while idle, no web view
 until the dashboard opens, and no account or telemetry.
 
 > These are candidates, not commitments. Last updated: 2026-12-09 (0.19.0).

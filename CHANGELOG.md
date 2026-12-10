@@ -1,58 +1,218 @@
 # Changelog
 
-Every release, newest first. The history is consolidated into **two major releases** plus a
-pre-1.0 prehistory; the granular per-version notes for 0.1.0–0.20.0 are in
-[docs/CHANGELOG-ARCHIVE.md](docs/CHANGELOG-ARCHIVE.md).
+Every release, newest first. The history is consolidated into **two major releases** plus the
+pre-1.0 prehistory.
 
 ## 2.0.0
 
-**The platform (0.18 – 0.20)**
+**The platform (0.18 – 0.20).** Menu bar folders, a plugin runtime and gallery, runtime modes, a local
+MCP bridge, and a full docs and trust overhaul.
 
-Top Frame became a platform: folders, plugins, modes and a local MCP bridge, plus a full docs and
-trust overhaul.
+### New
 
-- **Release numbering:** 2.0 is the 0.18–0.20 line. A premature 1.0.0 was rolled back into 0.20 and is
-  folded in here.
-- **Menu bar folders:** named folders with native menus, templates or threshold markers, and saved
-  layouts, applied manually or when an external display connects.
-- **Plugins and themes:** local xbar-style packages or the checksum-verified gallery; scripts start
-  disabled, run in a restricted process group, and expose run health; ten new built-in themes.
-- **Modes:** Gaming, Work, Meeting, Battery Saver and Cooldown, with optional automatic switching and
-  an undo window; power bank and an armed lid action take precedence.
-- **Local history and MCP:** an opt-in 24-hour DVR, incident export, battery and disk history, agent
-  resource tracking, and a local MCP bridge with five read tools by default; writes need a token and
-  approval on the Mac.
-- **Network and processes:** compare monitoring targets, inspect active connections, benchmark DNS,
+- **Menu bar folders.** Drag icons into named folders ("AI", "Work", "VPN", "Media") with native
+  menus; show a folder as an icon, a count or a dot; hover to peek.
+- **Layout snapshots.** Save and restore the menu bar layout by hand, or apply one automatically when
+  an external display connects.
+- **Threshold markers.** Let a folder's icon show a threshold state, not just membership.
+- **Plugins.** Install local xbar-style packages, or choose from the checksum-verified gallery.
+  Scripts start disabled, run in a restricted process group, expose run health and per-plugin
+  environment settings.
+- **Ten new built-in themes**, on top of the existing set.
+- **Modes.** Gaming, Work, Meeting, Battery Saver and Cooldown, each a named bundle of settings
+  applied at runtime and restored on exit; optional automatic switching with an undo window. Power
+  bank and an armed lid action take precedence.
+- **Local history (DVR).** Opt in to a 24-hour record of CPU, GPU, memory, disk, network, battery and
+  temperatures, with incident export, battery and disk history, and agent resource tracking.
+- **MCP bridge.** A local MCP server with five read tools by default; writes need a separate toggle, a
+  bearer token and approval on the Mac.
+- **Network and processes.** Compare monitoring targets, inspect active connections, benchmark DNS,
   check certificate expiry on HTTPS targets, and manage the priority and signals of eligible
-  processes; metered Wi-Fi rules, per-app quotas and Bluetooth battery alerts.
-- **Dashboard:** keyboard navigation, sortable cards and tiles, settings diffs and section reset,
+  processes. Metered Wi-Fi rules, per-app quotas and Bluetooth battery alerts.
+- **Dashboard.** Keyboard navigation, sortable cards and tiles, settings diffs and section reset,
   configurable alerts, reduced motion, and timestamped chart scrubbing.
-- **Docs and trust:** a flagship README, `docs/COMPARISON.md`, `docs/SECURITY_ARCHITECTURE.md`, the
-  1.0 brief and bug backlog, a `topframe status` JSON snapshot, and an update check that survives
-  GitHub's rate limit.
+- **CLI groundwork.** `topframe status` returns a machine-readable JSON snapshot: CPU, memory, disk,
+  network, battery, Wi-Fi, VPN, thermal and the first ping target.
+
+### Fixes
+
+- **The dashboard Ping tile used a hardcoded threshold.** It had a fixed 150 ms amber limit while the
+  menu bar used `ping_warn_ms` (200 by default), so a 160-200 ms ping went amber on the dashboard but
+  not in the menu bar. The tile now uses the configured threshold.
+- **"Check for updates" failed behind GitHub's rate limit.** The check used the GitHub API, which
+  allows 60 requests an hour per IP and returns 403 when they are spent; that was shown as "no public
+  release found (or offline)" even when a release existed. The check now follows the
+  `releases/latest` redirect, which is not rate-limited, and the installer builds the download URLs
+  from the tag, so checking and installing both work while the API refuses.
+- **Configured warning levels** were not always honoured; they are now.
+- **Timer expiry** could leave a finished timer visible; it now clears correctly.
+- **Midnight quiet hours** could end a minute early; fixed.
+- **Battery and charge-limit edge cases** around the limit and "charge to full once" fixed.
+- **Signed SMC readings** were decoded as unsigned for some types; fixed.
+- **Outage caps** could hold one entry over the limit; fixed.
+- **Version ordering** treated a beta and its final release as equal; fixed.
+- **Menu-bar hit testing** was wrong on secondary displays; it is now display-aware.
+- **Settings backups** now roll over before an import, and app updates keep the backup.
+- **The changelog order** was fixed so releases read newest-first.
 
 ## 1.0.0
 
-**The monitor, refined (0.14 – 0.17)**
+**The monitor, refined (0.14 – 0.17).** Rings, a command palette, a resizable dashboard, power bank,
+native charge limit, themes and the Christmas lights.
 
-The app grew up: rings, a command palette, a resizable dashboard, power bank, and themes.
+### New
 
-- Activity Rings with a one-word verdict, a command palette (⌘K), and a resizable dashboard with
-  spring motion and Apple's system colours.
-- Power bank mode, and the native macOS charge limit.
-- 18 themes, then four Christmas themes and the String Lights theme with twinkling, toggleable
-  Christmas lights.
-- Pomodoro, Mac toolbox, Now Playing, network tools, and new alerts.
+- **Activity Rings.** An "At a glance" card shows CPU, memory, disk and battery (or GPU) as Apple
+  Watch-style rings, with a one-word verdict such as "All good" or "CPU high".
+- **Command palette (⌘K).** Jump to any tab or Settings section, pause, keep the Mac awake, start or
+  stop a timer, hide or reveal icons, run a speed test, flush DNS, copy stats or quit.
+- **A resizable dashboard** from any edge, up to the whole screen; wide windows lay cards out in
+  columns, and the size is remembered.
+- **Apple's system colours** for every module, and **spring motion** for the dashboard, cards, tabs and
+  switches. Reduce Motion, Reduce Transparency and Increase Contrast are respected.
+- **Power bank mode.** Charge a phone from a Mac sitting lid-closed in a bag: keeps the USB ports
+  powered, sleeps the screen, turns on Low Power Mode, quiets Top Frame, and stops at a battery floor
+  or a CPU-temperature limit. The lid action is held off while it runs.
+- **Native charge limit.** Stop at 80-95% through macOS's own charge limit, holding while asleep and
+  while Top Frame is closed; "charge to 100% once" for a trip.
+- **18 themes** in Settings › Appearance, then follow-the-Mac or forced Light/Dark, an accent colour,
+  text size (90-125%), a compact density and custom JSON themes. A `Theme: …` command for each.
+- **Menu bar:** a **Pie** style and a PingBar-style **Status dot**; **Date**, **Today**, **Load
+  average** and a **Privacy** indicator (● CAM / MIC only while in use); separator opacity, a 12-hour
+  clock, three more chevron styles, and menu rows you can pick (including a Ping graph and Loss).
+- **Hiding icons:** middle click reveals everything; hide again after 1 s or 2 s; every global
+  shortcut re-recordable or switchable off in Settings › Shortcuts.
+- **Keep awake:** new triggers for calls (camera or mic in use), audio playback, and a weekly schedule.
+- **Alerts:** quiet hours, a daily data cap, swap above N GB, battery charged to N%, Wi-Fi network
+  change, VPN connect/disconnect, thermal throttling, and a break reminder.
+- **Tools:** Pomodoro (work/break rounds), a Mac toolbox (Dark Mode, desktop icons, hidden files,
+  Finder/Dock restart, screen saver, mute mic, eject disks, Time Machine), Now Playing (Music/Spotify),
+  port check, DNS lookup, Wake-on-LAN, thermal state and Low Power Mode, a process filter, palette
+  aliases, a `?` shortcut cheat sheet, CSV/JSON export, and a beta update channel.
+- **CLI:** `topframe pomodoro`, `topframe search <text>`, `topframe separator add|remove`.
+- **Four Christmas themes** (Candy Cane, Snowfall, Evergreen, Midnight Gold), then the **String
+  Lights** theme with **twinkling, toggleable Christmas lights** and every palette written out in
+  `docs/THEMES.md`.
+
+### Fixes
+
+- **Reveal could not bring third-party menu bar icons back** (#30). macOS 27 does not re-place an
+  app's icon when a new hiding assertion allows it again; a reveal now releases the assertion and
+  re-hides only the Always Hidden apps a moment later.
+- **Battery health disagreed with macOS.** It now uses the raw maximum capacity and is capped at 100%
+  (#17).
+- **The login item went stale after an update or rename.** It is reloaded so launchd starts the new
+  copy (#24).
+- **`topframe://` and `barwatch://` links did nothing.** The URL schemes were never registered with
+  macOS; they now open the app.
+- **Power bank mode skipped its overheat guard while quiet.** A closed Mac in a bag had no CPU
+  temperature cutoff; it now samples the CPU temperature even while quiet and stops at 85 °C by
+  default.
+- **The Welcome sheet closed when saving failed.** It now shows the error and stays open.
+- **A saved theme that no longer exists** (or a mistyped id) left the gallery with nothing selected;
+  it now falls back to System.
+- **The dashboard's Pause button failed silently.** It now reports the settings error.
+- **The UI requested a missing favicon** and logged a 404 on every load; removed.
+- **The "time for a restart" alert never fired with the window closed.** It read an `uptime` that was
+  only filled in while a dashboard was open, so it always saw 0. `uptime` is now read every tick.
+- **The power bank heat limit had no lower bound.** The spinner offered 0-110 °C and only the top was
+  clamped, so 1-49 °C ended the session on its first tick. It now uses the same "off, or 50-110 °C"
+  rule as the keep-awake limit.
+- **The Wi-Fi band said "2 GHz".** The band arrives as 2, 5 or 6; it is now labelled **2.4 GHz** in the
+  tile, the card and the speed test.
+- **The battery estimate read "0h 47m".** Anything under an hour printed a `0h`; it now reads `47m`.
+- **The Wi-Fi tile went amber where the Wi-Fi card said "Weak".** The tile now uses the card's own
+  thresholds.
+- **The usage chart read "Last 1 days"** on a fresh install; that row is now only shown when there is
+  more than one day to total.
+- **Exports were dated in UTC.** `topframe-usage-…csv` and `topframe-snapshot-…json` took their date
+  from `toISOString()`, so an evening export west of Greenwich was named with tomorrow's date. They
+  use the local date now.
+- **Changing Temperature or Network speed units did nothing until you reopened the window.** They are
+  re-read every tick now.
+
+### Performance
+
+- The dashboard opens about 6x faster (2.2 s to 0.36 s), the window process uses two worker threads,
+  its footprint fell from about 31 MB to 23 MB, an IOReport subscription that leaked on every open is
+  released, and SMART status is read once an hour instead of on every open.
+- The dashboard costs about half as much CPU while open (one sampling tick 35 ms to 17 ms; Wi-Fi read
+  every 3 s, temperatures every 5 s), and a menu bar tick takes a median 0.17 ms instead of 1.34 ms.
+- Less work after closing the dashboard on the Processes tab, and world clocks show up when the
+  dashboard comes back.
 
 ## Before 1.0
 
-**0.1 – 0.13**
+**0.1 – 0.13.** One menu bar app that replaced Dimble, PingBar and Stats, then grew into a monitor.
 
-The prehistory: one menu bar app that replaced Dimble, PingBar and Stats, then turned into a monitor.
+### New
 
-- Merged icon hiding, system stats and ping/DNS into one app; menu bar widgets and a dashboard.
-- Keep awake, lid action with a one-password helper, and liquid-glass looks.
-- Layout editor, AI-agent keep-awake, charge limit, sensors, and a long performance pass.
-- Activity data, themes and icons; the dashboard opened about 6x faster and memory fell.
+- **0.1:** the first release merged icon hiding, system stats (CPU, memory, GPU, disks, network,
+  battery, sensors, Bluetooth, clocks, top processes) and ping/DNS with captive-portal detection.
+- **0.2:** compact menu bar widgets drawn natively, a redesigned dashboard, and a Settings sidebar.
+- **0.3:** the Liquid Glass look and optional see-through material; keep awake with timers and
+  triggers.
+- **0.4:** the lid action (power off/restart on lid close) with a one-password root helper and a hook
+  script.
+- **0.5:** the helper became a LaunchDaemon (password once, ever); Dimble-parity layout editor,
+  middle click, type-to-find; HTTP(S) probes; faster dashboard; physical-footprint memory.
+- **0.6:** automatic updates; the Wi-Fi memory leak fixed; the keep awake menu bar module; data usage;
+  shortcuts on every Mac.
+- **0.7:** the app was renamed **Top Frame**.
+- **0.8:** AI-agent keep-awake, more triggers, charge limit, per-app data usage, the speed test.
+- **0.8.1:** ping over TCP 443 for VPNs that block ICMP.
+- **0.9:** sensors like Stats (fans, power, voltages, currents, clocks), Dimble extras, and lid
+  extras (cut power, Lid Page, preview, test, report).
+- **0.10:** Simple view and Numbers only; keep awake password fixed; simpler settings and dashboard.
+- **0.11:** about 40% less menu bar CPU; tiles open their details; compact tiles; copy; keep awake and
+  the timer accept any length or a clock time.
+- **0.12:** battery cycle care with avoided-cycle estimates.
+- **0.13:** new icons; the dashboard opens about 6x faster; pin, Settings search, network reliability,
+  the restart reminder, session extension, pause anywhere, and Copy Stats.
 
-Per-version notes: [docs/CHANGELOG-ARCHIVE.md](docs/CHANGELOG-ARCHIVE.md).
+### Fixes
+
+- **0.13.0:** changing the Lid Action from the menu while the menu was updating could freeze the menu
+  bar; a lid preview countdown could replace a real one and the Lid Page stayed open; a save from an
+  open Settings window could switch Pause, Hide, text-only or lid options back to an old value, and
+  closing Settings within a quarter second lost the last change; a corrupt settings file was silently
+  replaced by defaults (now kept as `settings.json.bad`) and two saves could clobber each other; CPU
+  and alerts could read 100% after a pause or sleep; Bluetooth devices disappeared four ticks out of
+  five and the first Processes list showed lifetime totals; starting a timer said "Could not start"
+  and a timed session said "process stopped"; the "agent finished" notification never fired for a
+  quiet agent; custom DNS stayed queued and was not restored after portal → offline → online; a host
+  like `httpbin.org` was treated as a web URL, one bad UTF-8 byte blanked a reading, and a failed
+  `nettop` was booked as a burst; `barwatch://` links could quit the app or point `layout` at device
+  files; disk rows with the same name overwrote each other, a ping target with no answers showed
+  "0.0 ms", and the Lid report copy and find-app row now say when they fail; the release workflow
+  refuses a mismatched tag and the installer reports a missing asset.
+- **0.13.1:** the Network card showed only the unit ("M/s"), never the number; the Settings sidebar
+  icons sat in a corner and the sidebar scrolled sideways.
+- **0.11.4:** a CPU or memory value could read "-0%"; latencies of 9.95-9.99 ms read "10.0ms" and a
+  missing value read "NaNms"; a second outage inside the cooldown said "down" but never "back"; a TCP
+  fallback host that went down was connected to twice per probe; the "Timer finished" notification
+  could be lost; a process named "PID" dropped rows; the Processes list was rebuilt every 2 s and a
+  click on Quit could miss.
+- **0.11.1 security:** `barwatch://` links could arm the lid action or change the charge limit (now
+  refused); installing the power helper copied files from a temp folder while the password dialog
+  waited (files now travel inside the admin command); quitting a process cast the pid through 32 bits
+  (a crafted 4294967295 became -1, signalling every process you own); a host starting with `-` was
+  passed to `traceroute` as an option.
+- **0.11.1 fixes:** hiding or revealing from the dashboard flashed every hidden icon; the "Mac is
+  running hot" alert never fired unless the Temperature module or the keep-awake heat limit was set;
+  the dashboard's disk rates spiked on open; the timer said "0 minutes are up".
+- **0.10.0:** menu bar icons could vanish because click-away fired on clicks inside another app's
+  menu; keeping awake with the lid closed asked for a password every session; "Find a menu bar app"
+  was blank; the tray now hands memory back right after a process or icon read.
+- **0.9.1:** with Hide on, Top Frame looked like it never started; it now places its items first and
+  hides two seconds later.
+- **0.7.1:** the dashboard never loaded its data (it locked settings twice and froze); the Wi-Fi module
+  only got data while the dashboard was open and showed 4 bars when disconnected; the Wi-Fi name
+  needed Location Services and was never asked for; settings silently dropped later changes; a manual
+  keep-awake stop restarted a second later; status chips were drawn with the wrong style; the
+  dashboard always opened on the main display.
+- **0.6.0:** every Wi-Fi reading leaked CoreWLAN request objects (82 in 24 s, then none) and the app
+  kept growing.
+- **0.4.0:** the Wi-Fi keep-awake trigger only worked while the dashboard was open.
+- **0.3.0:** the dashboard waited for its first frame before showing; first-run welcome; the release
+  pipeline builds a styled universal DMG.

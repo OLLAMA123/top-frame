@@ -21,8 +21,6 @@ until the dashboard opens, and no account or telemetry.
 | **1.0.0** | The monitor, refined (0.14–0.17): Activity Rings, command palette, resizable dashboard, power bank, native charge limit, themes and Christmas lights. |
 | **Before 1.0** | 0.1–0.13: the one-app start (Dimble + PingBar + Stats), layout editor, AI-agent keep-awake, sensors, and the performance pass. |
 
-Per-version notes for every release are in [docs/CHANGELOG-ARCHIVE.md](docs/CHANGELOG-ARCHIVE.md).
-
 ## 3.0 — Next: the platform, refined  🚀
 
 The platform shipped in **2.0** (folders, plugins, modes, the MCP bridge). 3.0 is the next major:

@@ -1,34 +1,82 @@
 name: Release
 
-# Builds a universal (Apple Silicon + Intel) app bundle, packs it into a styled disk image and
-# publishes it as a GitHub release. Run it from the Actions tab ("Run workflow") or push a tag
-# like v0.2.0. The release is named after the version in src-tauri/tauri.conf.json.
+# Build both architectures in parallel, then sign and package one universal app.
+# Push a version tag or run this workflow manually. Turn off publish to verify packages only.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release and update the Homebrew cask
+        type: boolean
+        default: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  build:
     runs-on: macos-latest
+    strategy:
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          save-if: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm ci
+
+      - name: Build the app binary
+        env:
+          TARGET: ${{ matrix.target }}
+        run: npx tauri build --target "$TARGET" --no-bundle -- --locked
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: barwatch-${{ matrix.target }}
+          path: src-tauri/target/${{ matrix.target }}/release/barwatch
+          if-no-files-found: error
+          retention-days: 3
+
+  release:
+    needs: build
+    runs-on: macos-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       - run: npm ci
 
-      - name: Build the app (universal, ad-hoc signed)
-        run: npx tauri build --target universal-apple-darwin --bundles app
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: barwatch-*-apple-darwin
+          path: binaries
+
+      - name: Bundle the universal app and sign it
+        run: |
+          out=src-tauri/target/universal-apple-darwin/release
+          mkdir -p "$out"
+          lipo -create binaries/barwatch-aarch64-apple-darwin/barwatch \
+            binaries/barwatch-x86_64-apple-darwin/barwatch -output "$out/barwatch"
+          chmod +x "$out/barwatch"
+          npx tauri bundle --target universal-apple-darwin --bundles app
 
       - name: Verify the app
         run: |
@@ -67,6 +115,7 @@ jobs:
           (cd dist && shasum -a 256 -c SHA256SUMS.txt)
 
       - name: Publish the release
+        if: github.ref_type == 'tag' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -97,6 +146,7 @@ jobs:
           fi
 
       - name: Update the Homebrew cask
+        if: github.ref_type == 'tag' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

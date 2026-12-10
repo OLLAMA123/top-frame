@@ -1,7 +1,7 @@
 {
   "name": "top-frame",
   "private": true,
-  "version": "1.0.0",
+  "version": "0.20.0",
   "description": "Top Frame — one tiny native macOS menu bar app: hide icons, monitor every stat, watch your network.",
   "license": "GPL-3.0-or-later",
   "author": "Top Frame contributors",

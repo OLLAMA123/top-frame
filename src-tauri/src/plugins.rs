@@ -23,8 +23,8 @@ use tauri::{
 
 const MAX_TREE: u64 = 8 * 1024 * 1024;
 const OUTPUT_LIMIT: usize = 32 * 1024;
-const GALLERY_INDEX_URL: &str = "https://raw.githubusercontent.com/OLLAMA123/top-frame/v1.0.0/gallery/index.json";
-const GALLERY_INDEX_SHA256: &str = "53ccf64c384f3e7bfa12ed147a906b7064b9283d43985b39d644ae5e2366c246";
+const GALLERY_INDEX_URL: &str = "https://raw.githubusercontent.com/OLLAMA123/top-frame/v0.20.0/gallery/index.json";
+const GALLERY_INDEX_SHA256: &str = "9acfc3d03ae33dac17291c0189057dd5953334079375479ddef3f9d9f411a22f";
 const EMBEDDED_GALLERY: &[u8] = include_bytes!("../../gallery/index.json");
 static TEMP_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -264,7 +264,7 @@ fn validate_gallery(bytes: &[u8]) -> Result<Value, String> {
             return Err("gallery contains invalid or duplicate plugin id".into());
         }
         let url = p["downloadUrl"].as_str().ok_or("gallery plugin is missing download URL")?;
-        let prefix = "https://raw.githubusercontent.com/OLLAMA123/top-frame/v1.0.0/gallery/plugins/";
+        let prefix = "https://raw.githubusercontent.com/OLLAMA123/top-frame/v0.20.0/gallery/plugins/";
         let file = url.strip_prefix(prefix).ok_or("gallery plugin URL is outside pinned release path")?;
         if file.is_empty() || file.contains('/') || file.contains(['?', '#', '%', '\\']) {
             return Err("invalid gallery plugin filename".into());

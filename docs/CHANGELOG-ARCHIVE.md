@@ -2,6 +2,29 @@
 
 Every release, newest first. The same notes are on the [Releases](https://github.com/OLLAMA123/top-frame/releases) page.
 
+## 0.20.0
+
+- **Release numbering:** 0.20.0 supersedes the premature 1.0.0 release. If you already installed
+  1.0.0, replace the app with this build to return to the 0.x release track. Your settings carry over.
+- **Menu bar:** create named folders with native menus, show templates or threshold markers, and save
+  and restore layouts manually or when an external display connects.
+- **Plugins and themes:** install local xbar-style packages or choose from the checksum-verified
+  gallery. Scripts start disabled, run under a restricted process group, and expose run health and
+  per-plugin environment settings. Includes ten new built-in themes.
+- **Modes and monitoring:** switch between Gaming, Work, Meeting, Battery Saver, and Cooldown. Optional
+  automatic modes offer an undo window. Power Bank and an armed lid action take precedence.
+- **Local history and MCP:** opt in to a 24-hour DVR, incident export, battery and disk history, and
+  agent resource tracking. The local MCP bridge defaults to five read tools. Writes require separate
+  enablement, a bearer token, and approval on the Mac.
+- **Network and processes:** compare monitoring targets, inspect active connections, benchmark DNS,
+  check certificate expiry on configured HTTPS targets, and manage the priority and signals of
+  eligible processes. Added metered Wi-Fi rules, per-app quotas, and Bluetooth battery alerts.
+- **Dashboard:** keyboard navigation, sortable cards and tiles, settings diffs and section reset,
+  configurable alerts, reduced motion, and timestamped chart scrubbing.
+- **Reliability:** fixed configured warning levels, timer expiry, midnight quiet hours, battery and
+  charge-limit edge cases, signed SMC readings, outage caps, version ordering, and display-aware
+  menu-bar hit testing. Settings backups roll over before import and app updates.
+
 ## 0.19.1
 
 - **"Check for updates" no longer fails behind GitHub's rate limit.** The check asked the GitHub API,

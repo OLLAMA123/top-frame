@@ -17,7 +17,7 @@ until the dashboard opens, and no account or telemetry.
 
 | Release | What |
 | --- | --- |
-| **0.19.1** | The platform era (0.10–0.19): Simple view, Activity Rings, 23 themes, Christmas lights, power bank, charge limit, speed test, and the docs overhaul. |
+| **0.20.0** | The platform era (0.10–0.20): menu bar folders, plugins + gallery, modes, a local MCP bridge, Simple view, Activity Rings, 23 themes, Christmas lights, power bank, charge limit, speed test, and the docs overhaul. |
 | **0.9.1** | The monitor era (0.5–0.9): layout editor, keep-awake triggers, AI-agent aware, charge limit, sensors, lid extras. |
 | **0.4.0** | The one-app era (0.1–0.4): Dimble + PingBar + Stats in one app, dashboard, keep awake, lid action. |
 
@@ -27,6 +27,9 @@ Per-version notes for every release are in [docs/CHANGELOG-ARCHIVE.md](docs/CHAN
 
 **The biggest update ever.** 1.0 is not "more settings" — it is the release where other people can
 build on Top Frame, and it makes the Mac's menu bar a first-class surface.
+
+Much of it shipped in **0.20.0** (folders, plugins, modes, the MCP bridge); 1.0 is the GA polish and
+the remaining pieces.
 
 The full spec — features, acceptance criteria, phases and the quality bar — is the **build brief**:
 **[docs/1.0-BRIEF.md](docs/1.0-BRIEF.md)** (paste-ready as a prompt for Claude/Cursor).

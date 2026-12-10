@@ -1,26 +1,35 @@
 # Changelog
 
 Every release, newest first. The history is consolidated into **three big eras**; the granular
-per-version notes for 0.1.0–0.19.1 are kept in
+per-version notes for 0.1.0–0.20.0 are kept in
 [docs/CHANGELOG-ARCHIVE.md](docs/CHANGELOG-ARCHIVE.md).
 
-## 0.19.1 — The platform era (0.10 – 0.19)
+## 0.20.0 — The platform era (0.10 – 0.20)
 
-Dozens of small releases became one app: a fast dashboard, themes, tools, and a menu bar you can shape.
+The app became a platform: folders, plugins, modes and a local MCP bridge, on top of everything from
+the 0.10–0.19 releases.
 
-- **Dashboard:** Simple view with number tiles, compact tiles, copy-as-text, a resizable window,
-  Activity Rings, sparklines, and a command palette (⌘K).
-- **Themes:** 23 themes, accent colour, text size, custom themes, and twinkling **Christmas lights**
-  (toggleable) including the **String Lights** theme.
-- **Power:** power bank mode, native charge limit, lid action with presets, hook script and helper.
-- **Network:** per-app data usage, speed test, DNS presets, captive portal, ping over TCP when ICMP is
-  blocked, outage log.
-- **System:** battery cycle care, sensors, power/fans, clocks, Bluetooth batteries, privacy indicator.
-- **Menu bar:** nine chevron styles, icon spacing, layout editor, Date / Today / Load / Privacy modules.
-- **Tools:** Pomodoro, Mac toolbox, Now Playing, port check, DNS lookup, Wake-on-LAN.
-- **Performance:** the two-process design kept the tray at about 21 MB with no web view at idle.
-- **Docs:** a flagship README, `docs/COMPARISON.md`, `docs/SECURITY_ARCHITECTURE.md`, the 1.0 brief,
-  and a `topframe status` JSON snapshot as 1.0 groundwork.
+- **Release numbering:** 0.20.0 supersedes the premature 1.0.0 release. If you installed 1.0.0,
+  replace it with this build to return to the 0.x track; your settings carry over.
+- **Menu bar folders:** drag icons into named folders with native menus; show templates or threshold
+  markers; save and restore layouts manually or when an external display connects.
+- **Plugins and themes:** install local xbar-style packages or the checksum-verified gallery; scripts
+  start disabled, run in a restricted process group, and expose run health; ten new built-in themes.
+- **Modes:** Gaming, Work, Meeting, Battery Saver and Cooldown, with optional automatic switching and
+  an undo window; power bank and an armed lid action take precedence.
+- **Local history and MCP:** an opt-in 24-hour DVR, incident export, battery and disk history and agent
+  resource tracking; a local MCP bridge with five read tools by default, writes gated by a token and
+  approval on the Mac.
+- **Network and processes:** compare monitoring targets, inspect active connections, benchmark DNS,
+  check certificate expiry on HTTPS targets, and manage the priority and signals of eligible
+  processes; metered Wi-Fi rules, per-app quotas and Bluetooth battery alerts.
+- **Dashboard:** keyboard navigation, sortable cards and tiles, settings diffs and section reset,
+  configurable alerts, reduced motion, and timestamped chart scrubbing.
+- **From 0.10–0.19:** Simple view and Activity Rings, 23 themes plus twinkling Christmas lights, power
+  bank, native charge limit, speed test, sensors, and the two-process design at about 21 MB idle.
+- **Reliability:** fixed configured warning levels, timer expiry, midnight quiet hours, battery and
+  charge-limit edge cases, signed SMC readings, outage caps, version ordering and display-aware
+  menu-bar hit testing.
 
 ## 0.9.1 — The monitor era (0.5 – 0.9)
 

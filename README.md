@@ -9,7 +9,7 @@
 
 <p align="center">
   <b>Your whole menu bar, in one tiny native app.</b><br>
-  Hide menu bar icons, watch every stat, and see your network — free, open source, and about 21 MB idle.
+  Hide menu bar icons, watch every stat, and see your network — free, open source, and about 19–22 MB idle.
 </p>
 
 <p align="center">
@@ -17,7 +17,7 @@
   <img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-green">
   <img alt="macOS 12+" src="https://img.shields.io/badge/macOS-12%2B-blue">
   <img alt="Universal: Apple silicon and Intel" src="https://img.shields.io/badge/universal-arm64%20%2B%20x86__64-8e8e93">
-  <img alt="About 21 MB of RAM while idle" src="https://img.shields.io/badge/RAM-about%2021%20MB%20idle-a284ff">
+  <img alt="About 19–22 MB of RAM while idle" src="https://img.shields.io/badge/RAM-19--22%20MB%20idle-a284ff">
   <a href="https://github.com/OLLAMA123/top-frame/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/OLLAMA123/top-frame/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/OLLAMA123/top-frame/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/OLLAMA123/top-frame/total?color=30d158"></a>
   <a href="https://github.com/OLLAMA123/top-frame/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/OLLAMA123/top-frame?color=ff9f0a"></a>
@@ -45,10 +45,22 @@
 
 ---
 
+## Top Frame 1.0
+
+Create menu bar folders and display-triggered layout snapshots under **Settings → Hide Icons**.
+Use **Tools → Modes** or `topframe mode` for temporary monitoring and power presets. The **Plugins**
+tab manages [locally installed and verified gallery scripts](docs/PLUGINS.md), and the **DVR** tab shows recorded
+system history once enabled in Settings.
+
+The local bridge is available through `topframe mcp`. The default five tools read machine status
+over stdio. Optional writes require the Settings toggle, a token from `topframe mcp token` provided
+in `TOPFRAME_MCP_TOKEN`, and a confirmation on the Mac for every write. See [Modes](docs/MODES.md)
+and [the release notes](CHANGELOG.md#100).
+
 ## Why Top Frame
 
 - **One app instead of four.** The calm menu bar of Dimble, the network and DNS view of PingBar and the system monitor of Stats, plus keep-awake, a charge limit and a lid action.
-- **Tiny by design.** About **21 MB** of memory while idle, no web view until you open the dashboard, and the dashboard is a separate process that exits when you close it.
+- **Tiny by design.** About **19–22 MB** of memory while idle, no web view until you open the dashboard, and the dashboard is a separate process that exits when you close it.
 - **Private.** No account, no telemetry. Everything stays on your Mac; the few outbound requests are listed under [Privacy & security](#privacy--security).
 - **Free and open.** GPL-3.0-or-later. It reimplements ideas from other open-source apps in Rust — see [Credits](#license--credits).
 
@@ -117,12 +129,12 @@ Top Frame is deliberately small. The menu bar process never loads a web view; it
 
 | | Measured on an M3 Max, macOS 27.2 |
 |---|---|
-| **Tray process, idle** | **21–22 MB**, 9 threads |
+| **Tray process, idle** | **19–22 MB**, 9 threads |
 | **Web views at idle** | **0** |
 | **Dashboard** | separate process, about 23 MB while open, gone when closed |
 | **CPU** | about 2% of one core with three live graph items; about 0.3% with one text item |
 
-- **Sampling is selective.** Sensors, Wi-Fi, Bluetooth and the process table are read only while the dashboard is open. History lives in fixed-size ring buffers, and the heap is trimmed back to the OS after start-up and every close.
+- **Sampling is selective.** Sensors, Wi-Fi, Bluetooth and process data are sampled when a dashboard, menu module, alert or recording requests them. History lives in fixed-size ring buffers, and the heap is trimmed back to the OS after start-up and every close.
 - **Graphs are plain Rust.** Status items are 36 px template images drawn without a font, image or chart library, redrawn at most every 6 s.
 
 Details and the measurement method: [docs/RAM.md](docs/RAM.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -249,7 +261,7 @@ Top Frame is a free alternative to Bartender, Ice, iStat Menus, Stats, Amphetami
 | | Bartender + iStat + Amphetamine + AlDente | Top Frame |
 |---|---|---|
 | **Cost** | ~$35+ in licences | **Free, GPL-3.0 open source** |
-| **Memory** | ~250+ MB across four apps | **About 21 MB idle** |
+| **Memory** | ~250+ MB across four apps | **About 19–22 MB idle** |
 | **Privacy** | Separate accounts and telemetry settings | **Zero telemetry, no account** |
 | **Menu bar hiding** | Mature, animated | Experimental (macOS 27), per app |
 
@@ -314,7 +326,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITECT
 
 **Is Top Frame a Bartender or Ice alternative?** For hiding icons, yes. It also replaces a system monitor (Stats / iStat Menus), a ping and DNS monitor (PingBar), a keep-awake app (Amphetamine) and a charge limiter (AlDente).
 
-**How much memory and battery does it use?** About 21 MB and roughly 2% of one core with three live graphs in the menu bar. The dashboard is a separate process that exits when you close it. See [docs/RAM.md](docs/RAM.md).
+**How much memory and battery does it use?** About 19–22 MB with the dashboard closed in the release-candidate measurements. The dashboard is a separate process that exits when you close it. See [docs/RAM.md](docs/RAM.md).
 
 **Does it work on Apple Silicon and Intel?** Yes, every release is a universal app. Monitoring works on macOS 12 and later; hiding icons needs macOS 27.
 

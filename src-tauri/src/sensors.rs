@@ -134,10 +134,10 @@ fn decode(kind: u32, size: u32, b: &[u8; 32]) -> Option<f32> {
         b"sp78" => be16 as i16 as f32 / 256.0,
         b"sp87" => be16 as i16 as f32 / 128.0,
         b"sp96" => be16 as i16 as f32 / 64.0,
-        b"sp5a" => be16 as f32 / 1024.0,
-        b"sp4b" => be16 as f32 / 2048.0,
-        b"sp3c" => be16 as f32 / 4096.0,
-        b"sp1e" => be16 as f32 / 16384.0,
+        b"sp5a" => be16 as i16 as f32 / 1024.0,
+        b"sp4b" => be16 as i16 as f32 / 2048.0,
+        b"sp3c" => be16 as i16 as f32 / 4096.0,
+        b"sp1e" => be16 as i16 as f32 / 16384.0,
         b"spb4" => be16 as i16 as f32 / 16.0,
         _ => return None,
     })
@@ -479,6 +479,10 @@ mod tests {
             Some(45.5)
         );
         assert_eq!(decode(fourcc("ch8*"), 4, &b), None);
+        for (kind, denom) in [("sp5a", 1024.0), ("sp4b", 2048.0), ("sp3c", 4096.0), ("sp1e", 16384.0)] {
+            b[..2].copy_from_slice(&[0xff, 0x00]);
+            assert_eq!(decode(fourcc(kind), 2, &b), Some(-256.0 / denom), "{kind}");
+        }
         assert_eq!(std::mem::size_of::<KeyData>(), 80, "AppleSMC expects 80 bytes");
     }
 

@@ -32,12 +32,52 @@ pub fn in_bar(p: (f64, f64), z: &Zone) -> bool {
 pub enum Event {
     Entered,
     Left,
-    /// Click below the menu bar, in Quartz coordinates (origin top left of the main display).
+    /// Click below the menu bar, in Quartz global coordinates (origin top left).
     ClickAway(f64, f64),
     /// Middle button pressed in the menu bar.
     MiddleClick,
-    /// Left click in the menu bar, in Quartz coordinates (origin top left of the main display).
-    BarClick(f64, f64),
+    /// Left click with Quartz global point and the Quartz frame of the display under the pointer.
+    BarClick(f64, f64, [f64; 4]),
+}
+
+#[cfg(target_os = "macos")]
+pub fn quartz_screen(p: (f64, f64)) -> [f64; 4] {
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Point {
+        x: f64,
+        y: f64,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Size {
+        width: f64,
+        height: f64,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Rect {
+        origin: Point,
+        size: Size,
+    }
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGGetDisplaysWithPoint(point: Point, max: u32, displays: *mut u32, count: *mut u32) -> i32;
+        fn CGDisplayBounds(display: u32) -> Rect;
+    }
+    let (mut id, mut count) = (0u32, 0u32);
+    // SAFETY: one-element output buffer and a finite Quartz location.
+    if unsafe { CGGetDisplaysWithPoint(Point { x: p.0, y: p.1 }, 1, &mut id, &mut count) } != 0 || count == 0 {
+        return [0.0; 4];
+    }
+    // SAFETY: `id` was returned by CGGetDisplaysWithPoint.
+    let r = unsafe { CGDisplayBounds(id) };
+    [r.origin.x, r.origin.y, r.size.width, r.size.height]
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn quartz_screen(_: (f64, f64)) -> [f64; 4] {
+    [0.0; 4]
 }
 
 /// Whether a click at Quartz point `p` landed on an ordinary window or the desktop. Clicks in a
@@ -49,11 +89,23 @@ pub fn plain_click(p: (f64, f64), windows: &[(i64, [f64; 4])]) -> bool {
 
 /// Whether a menu bar click at Quartz point `p` hit empty space: no status item under it, and
 /// no menu opened by it (checked a moment later by the caller, as app menus open on click).
-pub fn empty_space(p: (f64, f64), windows: &[(i64, [f64; 4])]) -> bool {
+#[cfg(test)]
+fn empty_space(p: (f64, f64), windows: &[(i64, [f64; 4])]) -> bool {
+    empty_space_internal(p, windows, None)
+}
+
+pub fn empty_space_on_screen(p: (f64, f64), windows: &[(i64, [f64; 4])], screen: [f64; 4]) -> bool {
+    empty_space_internal(p, windows, Some(screen))
+}
+
+fn empty_space_internal(p: (f64, f64), windows: &[(i64, [f64; 4])], screen: Option<[f64; 4]>) -> bool {
     const STATUS: i64 = 25; // kCGStatusWindowLevel
     const POPUP_MENU: i64 = 101; // kCGPopUpMenuWindowLevel
     let on_item = windows.iter().any(|(l, [x, y, w, h])| *l == STATUS && p.0 >= *x && p.0 <= x + w && p.1 >= *y && p.1 <= y + h);
-    !on_item && !windows.iter().any(|(l, _)| *l == POPUP_MENU)
+    let popup = windows.iter().any(|(l, [x, y, w, h])| {
+        *l == POPUP_MENU && screen.is_none_or(|[sx, sy, sw, sh]| *x < sx + sw && *x + *w > sx && *y < sy + sh && *y + *h > sy)
+    });
+    !on_item && !popup
 }
 
 #[cfg(target_os = "macos")]
@@ -80,6 +132,14 @@ mod imp {
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
         fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> CFArrayRef;
+        fn CGEventGetLocation(event: *mut std::ffi::c_void) -> CGPoint;
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct CGPoint {
+        x: f64,
+        y: f64,
     }
 
     /// (layer, [x, y, w, h]) of every on-screen window. Needs no Screen Recording permission:
@@ -148,8 +208,7 @@ mod imp {
             let p = NSEvent::mouseLocation();
             let (zs, p) = (zones(mtm), (p.x, p.y));
             let kind = ev.r#type();
-            // Quartz y grows downwards from the top of the main display.
-            let main_h = || zs.iter().find(|z| z.x == 0.0 && z.y == 0.0).map_or(0.0, |z| z.h);
+            // NSEvent mouseLocation and Zone both use Quartz global coordinates (bottom-left origin).
             if kind == NSEventType::MouseMoved {
                 let inside = zs.iter().any(|z| in_trigger_zone(p, z, 0.45));
                 if INSIDE.with(|i| i.replace(inside)) != inside {
@@ -159,10 +218,20 @@ mod imp {
                 if kind == NSEventType::OtherMouseDown && ev.buttonNumber() == 2 {
                     on_event(Event::MiddleClick);
                 } else if kind == NSEventType::LeftMouseDown {
-                    on_event(Event::BarClick(p.0, main_h() - p.1));
+                    let cg: *mut std::ffi::c_void = unsafe { objc2::msg_send![ev, CGEvent] };
+                    if !cg.is_null() {
+                        // SAFETY: `cg` is the live CGEvent associated with `ev` for this callback.
+                        let q = unsafe { CGEventGetLocation(cg) };
+                        on_event(Event::BarClick(q.x, q.y, quartz_screen((q.x, q.y))));
+                    }
                 }
             } else if kind != NSEventType::OtherMouseDown && zs.iter().any(|z| below_bar(p, z)) {
-                on_event(Event::ClickAway(p.0, main_h() - p.1));
+                let cg: *mut std::ffi::c_void = unsafe { objc2::msg_send![ev, CGEvent] };
+                if !cg.is_null() {
+                    // SAFETY: `cg` is the live CGEvent associated with `ev` for this callback.
+                    let q = unsafe { CGEventGetLocation(cg) };
+                    on_event(Event::ClickAway(q.x, q.y));
+                }
             }
         });
         let mut mask = NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown | NSEventMask::OtherMouseDown;
@@ -218,6 +287,8 @@ mod tests {
         assert!(empty_space((700.0, 10.0), &[item]));
         assert!(!empty_space((910.0, 10.0), &[item]), "on a status item");
         assert!(!empty_space((700.0, 10.0), &[item, (101, [0.0, 24.0, 200.0, 300.0])]), "a menu opened");
+        assert!(empty_space_on_screen((1700.0, 10.0), &[(101, [0.0, 24.0, 200.0, 300.0])], [1000.0, 0.0, 1000.0, 800.0]));
+        assert!(!empty_space_on_screen((1700.0, 10.0), &[(101, [1500.0, 24.0, 200.0, 300.0])], [1000.0, 0.0, 1000.0, 800.0]));
         assert!(in_bar((500.0, 790.0), &Z) && !in_bar((500.0, 700.0), &Z));
     }
 

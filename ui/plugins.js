@@ -1,0 +1,79 @@
+"use strict";
+(() => {
+  const el = (tag, cls, value) => { const n = document.createElement(tag); if (cls) n.className = cls; if (value != null) n.textContent = value; return n; };
+  const button = (label, action, danger = false) => { const b = el("button", danger ? "btn danger" : "btn", label); b.type = "button"; b.addEventListener("click", action); return b; };
+  const callOk = (v) => v != null && !v.__error;
+  const err = (v) => v && v.__error ? v.__error : "Request failed";
+  async function render(container, call) {
+    container.replaceChildren();
+    const heading = el("div", "plugin-head");
+    const intro = el("p", "muted", "Install xbar or SwiftBar plugins from a local folder. Plugins stay off until enabled; each run requires an explicit click.");
+    const refresh = button("Refresh", load);
+    const browse = button("Gallery", loadGallery);
+    const installRow = el("div", "plugin-install");
+    const path = el("input", "input"); path.type = "text"; path.placeholder = "Local plugin folder path"; path.setAttribute("aria-label", "Local plugin folder path");
+    const install = button("Install", async () => {
+      message.textContent = "Installing…";
+      const r = await call("plugin_install", { source: path.value.trim() });
+      if (!callOk(r)) { message.textContent = err(r); message.className = "msg err"; return; }
+      path.value = ""; message.textContent = `${r.name} installed disabled`; message.className = "msg"; await load();
+    });
+    installRow.append(path, install); heading.append(el("h2", "", "Plugins"), browse, refresh); container.append(heading, intro, installRow);
+    const message = el("p", "msg"); container.append(message);
+    const gallery = el("section", "plugin-gallery"); gallery.hidden = true; container.append(gallery);
+    const cards = el("div", "plugin-list"); container.append(cards);
+    async function load() {
+      cards.replaceChildren(el("p", "muted", "Loading plugins…"));
+      const r = await call("plugin_list");
+      if (!callOk(r) || !Array.isArray(r)) { cards.replaceChildren(el("p", "msg err", err(r))); return; }
+      if (!r.length) { cards.replaceChildren(el("p", "muted", "No plugins installed")); return; }
+      cards.replaceChildren(...r.map(card));
+    }
+    async function loadGallery() {
+      gallery.hidden = false; gallery.replaceChildren(el("p", "muted", "Verifying pinned gallery index…"));
+      const data = await call("plugin_gallery");
+      if (!callOk(data)) { gallery.replaceChildren(el("p", "msg err", err(data))); return; }
+      const plugins = el("div", "gallery-group"); plugins.append(el("h3", "", "Plugins"));
+      (data.plugins || []).forEach((entry) => {
+        const row = el("article", "gallery-item"), copy = el("div", "gallery-copy");
+        copy.append(el("strong", "", entry.name), el("p", "", entry.description || ""), el("small", "", `License: ${entry.license} · SHA-256 verified`));
+        row.append(copy, button("Install disabled", async () => { const r = await call("plugin_install", { source: entry.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = `${entry.name} installed disabled`; load(); } }));
+        plugins.append(row);
+      });
+      const themes = el("div", "gallery-group"); themes.append(el("h3", "", "Themes"));
+      (data.themes || []).forEach((theme) => {
+        const row = el("article", "gallery-item"), copy = el("div", "gallery-copy");
+        copy.append(el("strong", "", theme.name), el("small", "", `License: ${theme.license} · ${theme.builtIn ? "Built in" : "Verified JSON"}`));
+        row.append(copy, button("Use theme", () => { try { localStorage.setItem("bw-theme", theme.id); location.reload(); } catch (_) { message.className = "msg err"; message.textContent = "Could not save theme preference"; } }));
+        themes.append(row);
+      });
+      gallery.replaceChildren(plugins, themes);
+    }
+    function card(plugin) {
+      const item = el("article", "plugin-card");
+      const top = el("div", "plugin-card-top"), title = el("div", "plugin-title");
+      title.append(el("strong", "", plugin.name || plugin.id), el("small", "", `${plugin.id} · ${plugin.refreshSeconds}s refresh · ${plugin.timeoutSeconds}s timeout`));
+      const toggle = el("input", ""); toggle.type = "checkbox"; toggle.checked = !!plugin.enabled; toggle.setAttribute("aria-label", `Enable ${plugin.name}`);
+      toggle.addEventListener("change", async () => { const r = await call("plugin_set_enabled", { id: plugin.id, enabled: toggle.checked }); if (!callOk(r)) { toggle.checked = !toggle.checked; message.className = "msg err"; message.textContent = err(r); } else load(); });
+      const label = el("label", "plugin-toggle"); label.append(toggle, document.createTextNode("Enabled")); top.append(title,label); item.append(top);
+      const meta = [];
+      if (plugin.render) meta.push(`Display: ${plugin.render}`);
+      meta.push(plugin.permissions && plugin.permissions.network ? "Network permission granted" : "Network blocked");
+      item.append(el("p", "plugin-meta", meta.join(" · ")));
+      if (plugin.lastRunMs) item.append(el("p", "plugin-meta", `Last run ${new Date(plugin.lastRunMs).toLocaleString()} · ${plugin.durationMs || 0} ms · exit ${plugin.exitCode == null ? "timeout" : plugin.exitCode}${plugin.paused ? " · paused" : ""}`));
+      if (plugin.stderr) { const details = el("details", "plugin-error"); details.append(el("summary", "", "Last stderr"), el("pre", "", plugin.stderr)); item.append(details); }
+      if (["dashboard", "both"].includes(plugin.render) && Array.isArray(plugin.items) && plugin.items.length) { const preview = el("div", "plugin-output"); plugin.items.forEach((line) => preview.append(line.separator ? el("hr") : el("div", "", line.title || ""))); item.append(preview); }
+      if (Array.isArray(plugin.envKeys) && plugin.envKeys.length) {
+        const details = el("details", "plugin-env"); details.append(el("summary", "", "Environment variables"));
+        const fields = el("div", "plugin-env-fields"), values = {};
+        plugin.envKeys.forEach((key) => { const label = el("label", "", key), input = el("input", "input"); input.type = "password"; input.autocomplete = "new-password"; input.placeholder = "Leave blank to keep saved value"; input.setAttribute("aria-label", key); label.append(input); fields.append(label); values[key] = input; });
+        details.append(fields, button("Save environment", async () => { const env = Object.fromEntries(Object.entries(values).filter(([,input]) => input.value !== "").map(([key,input]) => [key,input.value])); const r = await call("plugin_set_env", { id: plugin.id, values: env }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = "Environment saved"; Object.values(values).forEach((input) => { input.value = ""; }); } })); item.append(details);
+      }
+      const actions = el("div", "plugin-actions");
+      actions.append(button("Run now", async () => { message.className = "msg"; message.textContent = `Running ${plugin.name}…`; const r = await call("plugin_run", { id: plugin.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { const out = r.output || "Plugin ran with no output"; message.textContent = out.slice(0, 2000); load(); } }), button("Remove", async () => { const r = await call("plugin_remove", { id: plugin.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.textContent = `${plugin.name} removed`; load(); } }, true));
+      item.append(actions); return item;
+    }
+    await load();
+  }
+  window.TopFramePlugins = Object.freeze({ render });
+})();

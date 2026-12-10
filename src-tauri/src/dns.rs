@@ -12,6 +12,8 @@ pub const PRESETS: &[(&str, &[&str])] = &[
     ("cloudflare", &["1.1.1.1", "1.0.0.1"]),
     ("google", &["8.8.8.8", "8.8.4.4"]),
     ("quad9", &["9.9.9.9", "149.112.112.112"]),
+    ("nextdns", &["45.90.28.0", "45.90.30.0"]),
+    ("adguard", &["94.140.14.14", "94.140.15.15"]),
     ("114dns", &["114.114.114.114", "114.114.115.115"]),
     // Local encrypted DNS proxy (https://github.com/DNSCrypt/dnscrypt-proxy).
     ("dnscrypt-proxy", &["127.0.0.1"]),

@@ -6,7 +6,6 @@
 use crate::{cycles, history, mach, wifi::Wifi};
 use serde::Serialize;
 use std::{
-    collections::VecDeque,
     path::{Path, PathBuf},
     sync::Arc,
     time::Instant,
@@ -70,18 +69,41 @@ pub struct Sensors {
 /// Samples kept per sparkline.
 pub const HIST: usize = 90;
 
-#[derive(Default)]
-struct Ring(VecDeque<f32>);
+struct Ring {
+    memory: [f32; HIST],
+    times: [u64; HIST],
+    next: usize,
+    len: usize,
+}
+
+impl Default for Ring {
+    fn default() -> Self {
+        Self { memory: [0.0; HIST], times: [0; HIST], next: 0, len: 0 }
+    }
+}
 
 impl Ring {
-    fn push(&mut self, v: f32) {
-        if self.0.len() == HIST {
-            self.0.pop_front();
-        }
-        self.0.push_back(v);
+    fn push(&mut self, value: f32, when: u64) {
+        self.memory[self.next] = value;
+        self.times[self.next] = when;
+        self.next = (self.next + 1) % HIST;
+        self.len = (self.len + 1).min(HIST);
     }
-    fn to_vec(&self) -> Vec<f32> {
-        self.0.iter().copied().collect()
+
+    fn snapshot(&self, enabled: bool) -> Arc<[f32]> {
+        if !enabled || self.len == 0 {
+            return Arc::default();
+        }
+        let start = (self.next + HIST - self.len) % HIST;
+        (0..self.len).map(|i| self.memory[(start + i) % HIST]).collect()
+    }
+
+    fn timestamps(&self, enabled: bool) -> Arc<[u64]> {
+        if !enabled || self.len == 0 {
+            return Arc::default();
+        }
+        let start = (self.next + HIST - self.len) % HIST;
+        (0..self.len).map(|i| self.times[(start + i) % HIST]).collect()
     }
 }
 
@@ -120,7 +142,8 @@ pub struct Snapshot {
     pub pcores: u32,
     pub ecores: u32,
     pub load: [f64; 3],
-    pub cpu_hist: Vec<f32>,
+    pub cpu_hist: Arc<[f32]>,
+    pub hist_times: Arc<[u64]>,
     pub mem_used: u64,
     pub mem_total: u64,
     pub mem_app: u64,
@@ -132,10 +155,11 @@ pub struct Snapshot {
     pub swap_total: u64,
     /// 0 unknown, 1 normal, 2 warning, 3 critical.
     pub mem_pressure: u8,
-    pub mem_hist: Vec<f32>,
+    pub mem_hist: Arc<[f32]>,
     pub gpu: Option<f32>,
     pub gpu_name: Option<String>,
-    pub gpu_hist: Vec<f32>,
+    pub gpu_hist: Arc<[f32]>,
+    pub gpu_hist_times: Arc<[u64]>,
     pub disk_used: u64,
     pub disk_total: u64,
     pub disk_read: f64,
@@ -143,8 +167,8 @@ pub struct Snapshot {
     pub disks: Vec<Vol>,
     pub net_down: f64,
     pub net_up: f64,
-    pub down_hist: Vec<f32>,
-    pub up_hist: Vec<f32>,
+    pub down_hist: Arc<[f32]>,
+    pub up_hist: Arc<[f32]>,
     pub session_down: u64,
     pub session_up: u64,
     pub today_down: u64,
@@ -176,7 +200,11 @@ pub struct Snapshot {
 #[derive(Default)]
 pub struct Want {
     pub gpu: bool,
+    pub charts: [bool; 5],
+    pub quiet: bool,
     pub battery: bool,
+    /// Bluetooth peripheral battery levels for low-battery notifications.
+    pub bluetooth: bool,
     pub temps: bool,
     /// Wi-Fi name, for the keep-awake network trigger.
     pub wifi: bool,
@@ -189,6 +217,8 @@ pub struct Want {
     /// Disk space for the Disk module or the free-space alert. Reading it asks macOS's
     /// purgeable-space service (CacheDelete), so it is skipped when nothing shows it.
     pub disk: bool,
+    /// One disk I/O rate sample for the system DVR; does not read purgeable-space data.
+    pub disk_io: bool,
     /// Network interfaces (and so the VPN state) for the VPN alert.
     pub ifaces: bool,
 }
@@ -196,6 +226,7 @@ pub struct Want {
 pub struct Sampler {
     sys: System,
     net_bytes: mach::NetBytes,
+    net_quiet: bool,
     disks: Disks,
     gpus: Option<Gpus>,
     host: String,
@@ -217,6 +248,7 @@ pub struct Sampler {
     ticks: Option<mach::Ticks>,
     /// Read every 5th detail tick; the ones between reuse it instead of showing none.
     bt: Vec<iokit::Device>,
+    bt_at: Option<Instant>,
     load: mach::CpuLoad,
     perf: (u32, u32),
     session: (u64, u64),
@@ -236,6 +268,8 @@ pub struct Sampler {
     net_apps_at: Option<Instant>,
     /// Interface bytes since the last per-app reading.
     net_apps_bytes: u64,
+    #[cfg(target_os = "macos")]
+    quota_monitor: crate::netapps::QuotaMonitor,
 }
 
 #[cfg(target_os = "macos")]
@@ -358,14 +392,14 @@ impl Sampler {
             .with_cpu(CpuRefreshKind::nothing().with_usage())
             .with_memory(MemoryRefreshKind::nothing().with_ram().with_swap());
         let sys = System::new_with_specifics(kind).expect("sysinfo System");
-        let mut disks = Disks::new().expect("sysinfo Disks");
-        disks.refresh_specifics(true, DiskRefreshKind::nothing().with_storage().with_io_usage());
+        let disks = Disks::new().expect("sysinfo Disks");
         // Read once so the first tick counts from now, as sysinfo's own first read did.
         let mut net_bytes = mach::NetBytes::default();
         net_bytes.delta(counts_for_traffic);
         Self {
             sys,
             net_bytes,
+            net_quiet: false,
             disks,
             gpus: None,
             host: System::host_name().unwrap_or_default(),
@@ -384,6 +418,7 @@ impl Sampler {
             vols: vec![],
             ticks: mach::cpu_ticks(),
             bt: Vec::new(),
+            bt_at: None,
             load: mach::CpuLoad::default(),
             perf: mach::perf_cores(),
             session: (0, 0),
@@ -400,7 +435,19 @@ impl Sampler {
             net_apps: crate::netapps::Tracker::default(),
             net_apps_at: None,
             net_apps_bytes: 0,
+            #[cfg(target_os = "macos")]
+            quota_monitor: crate::netapps::QuotaMonitor::default(),
         }
+    }
+
+    /// Current day's persisted per-app totals; absolute totals prevent repeated ticks from
+    /// counting the same sampled bytes more than once and retain activity from startup time.
+    #[cfg(target_os = "macos")]
+    pub fn quota_alerts(&mut self, date: &str, limits: &std::collections::HashMap<String, u64>) -> Vec<crate::netapps::QuotaAlert> {
+        if self.usage.date != date {
+            return Vec::new();
+        }
+        self.quota_monitor.evaluate_totals(date, &self.usage.apps, limits)
     }
 
     pub fn tick(&mut self, want: &Want) -> Arc<Snapshot> {
@@ -430,7 +477,15 @@ impl Sampler {
             self.sys.refresh_cpu_usage();
         }
 
-        let (down, up) = self.net_bytes.delta(counts_for_traffic);
+        let (down, up) = if want.quiet {
+            if !self.net_quiet {
+                self.net_bytes = mach::NetBytes::default();
+            }
+            (0, 0)
+        } else {
+            self.net_bytes.delta(counts_for_traffic)
+        };
+        self.net_quiet = want.quiet;
         self.session = (self.session.0 + down, self.session.1 + up);
         let new_day = self.usage.add(&history::local_date(history::unix_now()), down, up);
         #[cfg(target_os = "macos")]
@@ -460,10 +515,10 @@ impl Sampler {
         let (down, up) = (down as f64 / dt, up as f64 / dt);
 
         // Free space costs about 25 ms (it asks macOS's purgeable-space service): when the dashboard
-        // opens, then every 15 ticks while shown, every 150 otherwise (the menu's disk row). The
+        // opens, then every 15 ticks while disk data is requested. The
         // dashboard's read / write rates are about 1 ms, so they are read every tick there.
-        let space = want.detail && !self.detail || (want.detail || want.disk) && self.n % 15 == 1 || self.n % 150 == 1;
-        if space || want.detail {
+        let space = (want.detail || want.disk) && (self.disk.1 == 0 || self.n % 15 == 1 || want.detail && !self.detail);
+        if space || want.detail || want.disk_io {
             let kind = if space { DiskRefreshKind::nothing().with_storage() } else { DiskRefreshKind::nothing() };
             self.disks.refresh_specifics(true, kind.with_io_usage());
             if space {
@@ -507,12 +562,13 @@ impl Sampler {
         let mem_total = self.sys.total_memory();
         // Activity Monitor's "Memory Used" when the Mach numbers are available.
         let mem_used = mem.map_or_else(|| self.sys.used_memory(), |m| m.used().min(mem_total));
-        self.cpu_h.push(cpu);
-        self.mem_h.push(100.0 * mem_used as f32 / mem_total.max(1) as f32);
-        self.down_h.push(down as f32);
-        self.up_h.push(up as f32);
+        let when = history::unix_now_ms();
+        self.cpu_h.push(cpu, when);
+        self.mem_h.push(100.0 * mem_used as f32 / mem_total.max(1) as f32, when);
+        self.down_h.push(down as f32, when);
+        self.up_h.push(up as f32, when);
         if let Some(g) = gpu {
-            self.gpu_h.push(g);
+            self.gpu_h.push(g, when);
         }
 
         let m = mem.unwrap_or_default();
@@ -525,7 +581,8 @@ impl Sampler {
             cpu_idle: self.load.idle,
             pcores: self.perf.0,
             ecores: self.perf.1,
-            cpu_hist: self.cpu_h.to_vec(),
+            cpu_hist: self.cpu_h.snapshot(want.detail || want.charts[0]),
+            hist_times: self.cpu_h.timestamps(want.detail),
             mem_used,
             mem_total,
             mem_app: m.app,
@@ -536,18 +593,19 @@ impl Sampler {
             swap_used: self.sys.used_swap(),
             swap_total: self.sys.total_swap(),
             mem_pressure: mem_pressure(),
-            mem_hist: self.mem_h.to_vec(),
+            mem_hist: self.mem_h.snapshot(want.detail || want.charts[1]),
             gpu,
             gpu_name,
-            gpu_hist: self.gpu_h.to_vec(),
+            gpu_hist: self.gpu_h.snapshot(want.detail || want.charts[2]),
+            gpu_hist_times: self.gpu_h.timestamps(want.detail),
             disk_used: self.disk.0,
             disk_total: self.disk.1,
             disk_read: self.disk_io.0,
             disk_write: self.disk_io.1,
             net_down: down,
             net_up: up,
-            down_hist: self.down_h.to_vec(),
-            up_hist: self.up_h.to_vec(),
+            down_hist: self.down_h.snapshot(want.detail || want.charts[3]),
+            up_hist: self.up_h.snapshot(want.detail || want.charts[4]),
             session_down: self.session.0,
             session_up: self.session.1,
             today_down: self.usage.down,
@@ -624,9 +682,15 @@ impl Sampler {
             s.cores =
                 if self.load.cores.is_empty() { self.sys.cpus().iter().map(|c| c.usage()).collect() } else { self.load.cores.clone() };
             s.disks = self.vols.clone();
-            if self.n % 5 == 1 {
-                self.bt = iokit::bluetooth();
-            }
+        }
+        if want.detail || want.bluetooth {
+            s.bluetooth = self.bt.clone();
+        }
+        let detail_bt_due = want.detail && self.n % 5 == 1;
+        let alert_bt_due = want.bluetooth && self.bt_at.is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(30));
+        if detail_bt_due || alert_bt_due {
+            self.bt = iokit::bluetooth();
+            self.bt_at = Some(Instant::now());
             s.bluetooth = self.bt.clone();
         }
         Arc::new(s)
@@ -659,6 +723,11 @@ pub fn summarize_temps(t: &[Temp]) -> (Option<f32>, Option<f32>) {
 pub struct Proc {
     pub pid: u32,
     pub name: String,
+    pub parent_pid: Option<u32>,
+    pub group_pid: u32,
+    pub group_name: String,
+    /// Process start time from sysinfo, paired with PID to detect PID reuse in history.
+    pub start_secs: u64,
     pub cpu: f32,
     pub mem: u64,
     /// Disk bytes per second (read + write) since the previous refresh.
@@ -695,11 +764,11 @@ pub struct Procs {
 }
 
 impl Procs {
-    pub fn new() -> Self {
-        let mut p = Self { sys: System::new().expect("sysinfo System"), last: Instant::now() };
+    pub fn new() -> Result<Self, String> {
+        let mut p = Self { sys: System::new().map_err(|e| e.to_string())?, last: Instant::now() };
         // Prime once: the first real read then measures a delta, not each process's lifetime.
         p.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_cpu().with_disk_usage());
-        p
+        Ok(p)
     }
 
     pub fn top(&mut self, n: usize) -> TopProcs {
@@ -710,15 +779,34 @@ impl Procs {
             true,
             ProcessRefreshKind::nothing().with_cpu().with_memory().with_disk_usage(),
         );
+        let parent_map: std::collections::HashMap<u32, (Option<u32>, String)> = self
+            .sys
+            .processes()
+            .iter()
+            .map(|(pid, p)| (pid.as_u32(), (p.parent().map(|pp| pp.as_u32()), p.name().to_string_lossy().into_owned())))
+            .collect();
         let all: Vec<Proc> = self
             .sys
             .processes()
             .iter()
             .map(|(pid, p)| {
                 let io = p.disk_usage();
+                let mut group_pid = pid.as_u32();
+                let mut seen = std::collections::HashSet::new();
+                while seen.insert(group_pid) {
+                    let Some(Some(parent)) = parent_map.get(&group_pid).map(|x| x.0) else { break };
+                    if parent <= 1 || !parent_map.contains_key(&parent) {
+                        break;
+                    }
+                    group_pid = parent;
+                }
                 Proc {
                     pid: pid.as_u32(),
                     name: p.name().to_string_lossy().into_owned(),
+                    parent_pid: p.parent().map(|pp| pp.as_u32()),
+                    group_pid,
+                    group_name: parent_map.get(&group_pid).map(|x| x.1.clone()).unwrap_or_else(|| p.name().to_string_lossy().into_owned()),
+                    start_secs: p.start_time(),
                     cpu: p.cpu_usage(),
                     mem: footprint(pid.as_u32()).unwrap_or_else(|| p.memory()),
                     io: (io.read_bytes + io.written_bytes) as f64 / dt,
@@ -742,10 +830,11 @@ mod tests {
     #[test]
     fn ring_keeps_latest() {
         let mut r = Ring::default();
-        (0..HIST + 10).for_each(|i| r.push(i as f32));
-        let v = r.to_vec();
+        (0..HIST + 10).for_each(|i| r.push(i as f32, i as u64));
+        let v = r.snapshot(true);
         assert_eq!(v.len(), HIST);
         assert_eq!(v[0], 10.0);
+        assert_eq!(r.timestamps(true)[0], 10);
         assert_eq!(*v.last().unwrap(), (HIST + 9) as f32);
     }
 

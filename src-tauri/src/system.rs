@@ -140,10 +140,20 @@ pub fn parse_gateway(text: &str) -> Option<String> {
 /// The first VPN tunnel with an IPv4 address: (interface, address). macOS keeps a few `utun`
 /// interfaces of its own, but those carry only link-local IPv6 (already filtered out).
 pub fn vpn(ifaces: &[crate::stats::Iface]) -> Option<(String, String)> {
-    ifaces
+    let default_iface = run_timeout("/sbin/route", &["-n", "get", "default"], 2).and_then(|s| parse_route_interface(&s));
+    vpn_on_route(ifaces, default_iface.as_deref())
+}
+
+fn vpn_on_route(ifaces: &[crate::stats::Iface], route_iface: Option<&str>) -> Option<(String, String)> {
+    let candidate = ifaces
         .iter()
         .filter(|i| ["utun", "ppp", "ipsec", "tun", "tap", "wg"].iter().any(|p| i.name.starts_with(p)))
-        .find_map(|i| i.ips.iter().find(|ip| ip.parse::<std::net::Ipv4Addr>().is_ok()).map(|ip| (i.name.clone(), ip.clone())))
+        .find_map(|i| i.ips.iter().find(|ip| ip.parse::<std::net::Ipv4Addr>().is_ok()).map(|ip| (i.name.clone(), ip.clone())));
+    candidate.filter(|(name, _)| route_iface == Some(name))
+}
+
+fn parse_route_interface(text: &str) -> Option<String> {
+    text.lines().find_map(|l| l.trim().strip_prefix("interface:")).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
 // ------------------------------------------------------------------ network tools
@@ -217,7 +227,7 @@ pub fn parse_tmutil(text: &str) -> Backup {
                 .map(|v| v.trim().trim_end_matches(';').trim_matches('"').to_string())
         })
     };
-    let percent = val("Percent").and_then(|p| p.parse::<f64>().ok()).map(|p| if p <= 1.0 { p * 100.0 } else { p });
+    let percent = val("Percent").or_else(|| val("FractionOfProgressBar")).and_then(|p| p.parse::<f64>().ok()).map(|p| p * 100.0);
     Backup { running: val("Running").is_some_and(|r| r == "1"), phase: val("BackupPhase").unwrap_or_default(), percent }
 }
 
@@ -236,15 +246,16 @@ pub fn now_playing() -> Option<Playing> {
 repeat with a in {"Spotify", "Music"}
   if out is "" and application a is running then
     if a as text is "Spotify" then
-      tell application "Spotify" to set out to "Spotify" & tab & (player state as text) & tab & (name of current track) & tab & (artist of current track)
+      tell application "Spotify" to set out to "Spotify" & (character id 30) & (player state as text) & (character id 30) & (name of current track) & (character id 30) & (artist of current track)
     else
-      tell application "Music" to set out to "Music" & tab & (player state as text) & tab & (name of current track) & tab & (artist of current track)
+      tell application "Music" to set out to "Music" & (character id 30) & (player state as text) & (character id 30) & (name of current track) & (character id 30) & (artist of current track)
     end if
   end if
 end repeat
 return out"#;
     let out = run_timeout("/usr/bin/osascript", &["-e", script], 4)?;
-    let f: Vec<&str> = out.trim().split('\t').collect();
+    let clean: String = out.chars().filter(|c| !c.is_control() || *c == '\u{1e}').collect();
+    let f: Vec<&str> = clean.trim().split('\u{1e}').collect();
     (f.len() >= 4).then(|| Playing { app: f[0].into(), state: f[1].into(), track: f[2].into(), artist: f[3].into() })
 }
 
@@ -280,7 +291,9 @@ fn defaults_bool(domain: &str, key: &str) -> bool {
 pub fn action(id: &str) -> Result<String, String> {
     match id {
         "dark_mode" => {
-            let on = osa("tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode\ntell application \"System Events\" to tell appearance preferences to return dark mode")?;
+            let on = osa(
+                "tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode\ntell application \"System Events\" to tell appearance preferences to return dark mode",
+            )?;
             Ok(if on == "true" { "Dark Mode on" } else { "Light Mode on" }.into())
         }
         "desktop_icons" => {
@@ -393,6 +406,9 @@ mod tests {
         assert!(parse_mac("aa:bb:cc").is_none() && parse_mac("aaa:bb:cc:dd:ee:ff").is_none() && parse_mac("zz:bb:cc:dd:ee:ff").is_none());
         let tm = parse_tmutil("Backup session status:\n{\n    BackupPhase = Copying;\n    Percent = \"0.42\";\n    Running = 1;\n}");
         assert!(tm.running && tm.phase == "Copying" && tm.percent.is_some_and(|p| (p - 42.0).abs() < 1e-9));
+        assert_eq!(parse_tmutil("Percent = \"1\";").percent, Some(100.0));
+        assert_eq!(parse_tmutil("FractionOfProgressBar = \"0.42\";").percent, Some(42.0));
+        assert_eq!(parse_route_interface("route to: default\n interface: utun4\n"), Some("utun4".into()));
         assert!(!parse_tmutil("{\n    Running = 0;\n}").running);
         let plist = "<dict><key>AllDisks</key><array><string>disk4</string><string>disk4s1</string></array><key>WholeDisks</key><array><string>disk4</string><string>disk6</string></array></dict>";
         assert_eq!(parse_whole_disks(plist), vec!["disk4", "disk6"]);
@@ -401,8 +417,9 @@ mod tests {
             crate::stats::Iface { name: "en0".into(), ips: vec!["192.168.1.2".into()] },
             crate::stats::Iface { name: "utun4".into(), ips: vec!["fd7a::1".into(), "100.101.1.2".into()] },
         ];
-        assert_eq!(vpn(&ifs), Some(("utun4".into(), "100.101.1.2".into())));
-        assert_eq!(vpn(&ifs[..1]), None);
+        assert_eq!(vpn_on_route(&ifs, Some("utun4")), Some(("utun4".into(), "100.101.1.2".into())));
+        assert_eq!(vpn_on_route(&ifs, Some("en0")), None);
+        assert_eq!(vpn_on_route(&ifs[..1], Some("en0")), None);
     }
 
     #[test]

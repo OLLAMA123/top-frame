@@ -3,7 +3,7 @@
 //! center; delivery goes through `osascript`, which needs no bundle, entitlement or helper.
 
 use crate::{history::Event, ping, settings::AlertSettings, stats::Snapshot};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, PartialEq, Clone)]
 pub struct Alert {
@@ -30,10 +30,14 @@ pub struct Engine {
     pub idle_s: f64,
     /// When the current stretch at the Mac began (break reminder).
     work_since: Option<u64>,
+    bluetooth_low: HashSet<String>,
 }
 
 /// Quiet hours from `from` to `to` (local hours, wrapping past midnight); equal = never quiet.
 pub fn quiet(hour: u32, from: u32, to: u32) -> bool {
+    if to == 24 {
+        return from < 24 && hour >= from;
+    }
     match from.cmp(&to) {
         std::cmp::Ordering::Equal => false,
         std::cmp::Ordering::Less => (from..to).contains(&hour),
@@ -42,6 +46,18 @@ pub fn quiet(hour: u32, from: u32, to: u32) -> bool {
 }
 
 impl Engine {
+    /// Emits one low battery alert per connected peripheral until it recovers or disconnects.
+    pub fn evaluate_bluetooth(&mut self, devices: &[(String, u32)]) -> Vec<Alert> {
+        self.bluetooth_low.retain(|name| devices.iter().any(|(n, pct)| n == name && *pct <= 15));
+        let mut out = Vec::new();
+        for (name, percent) in devices.iter().filter(|(_, pct)| *pct <= 15) {
+            if self.bluetooth_low.insert(name.clone()) {
+                out.push(Alert { key: "bluetooth_low", title: "Bluetooth battery low".into(), body: format!("{name} is at {percent}%.") });
+            }
+        }
+        out
+    }
+
     fn cooled(&mut self, key: &'static str, now: u64, cooldown_s: u64) -> bool {
         match self.fired.get(key) {
             // A time from the future (the clock stepped back) counts as expired.
@@ -96,19 +112,16 @@ impl Engine {
             }
         }
         if let Some(b) = &s.battery {
-            let on_battery = !b.plugged && !b.charging;
+            if !b.plugged || b.percent < 95.0 {
+                self.full_sent = false;
+            }
+            let on_battery = !b.on_ac && !b.charging;
             if cfg.battery_low > 0 && on_battery && b.percent <= cfg.battery_low as f32 {
                 push(self, "batt_low", "Battery low", format!("{:.0}% left. Plug in soon.", b.percent));
             }
-            if cfg.battery_full {
-                if (b.full || b.percent >= 99.5) && b.plugged {
-                    if !self.full_sent {
-                        self.full_sent = true;
-                        push(self, "batt_full", "Battery full", "You can unplug the charger.".into());
-                    }
-                } else if !b.plugged {
-                    self.full_sent = false;
-                }
+            if cfg.battery_full && (b.full || b.percent >= 99.5) && b.plugged && !self.full_sent {
+                self.full_sent = true;
+                push(self, "batt_full", "Battery full", "You can unplug the charger.".into());
             }
         }
         if cfg.temp_c > 0 {
@@ -243,10 +256,14 @@ pub fn notify(title: &str, body: &str) {
 
 /// `notify`, optionally with the system's alert sound.
 pub fn notify_sound(title: &str, body: &str, sound: bool) {
+    notify_named(title, body, if sound { "Sosumi" } else { "" });
+}
+
+pub fn notify_named(title: &str, body: &str, sound: &str) {
     let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
     let mut script = format!("display notification \"{}\" with title \"Top Frame\" subtitle \"{}\"", esc(body), esc(title));
-    if sound {
-        script += " sound name \"Sosumi\"";
+    if crate::settings::ALERT_SOUNDS.contains(&sound) {
+        script += &format!(" sound name \"{sound}\"");
     }
     let _ = std::process::Command::new("/usr/bin/osascript")
         .arg("-e")
@@ -325,11 +342,35 @@ mod tests {
     #[test]
     fn battery_low_only_on_battery() {
         let (mut e, cfg) = (Engine::default(), on());
-        let mk = |plugged| Snapshot { battery: Some(Battery { percent: 12.0, plugged, ..Default::default() }), ..Default::default() };
+        let mk = |plugged| Snapshot {
+            battery: Some(Battery { percent: 12.0, plugged, on_ac: plugged, ..Default::default() }),
+            ..Default::default()
+        };
         assert!(e.evaluate(0, &cfg, &mk(true), &ping::View::default(), None).is_empty());
         let a = e.evaluate(1, &cfg, &mk(false), &ping::View::default(), None);
         assert_eq!(a.len(), 1);
         assert_eq!(a[0].key, "batt_low");
+        let drain = Snapshot {
+            battery: Some(Battery { percent: 12.0, plugged: true, charging: false, on_ac: false, ..Default::default() }),
+            ..Default::default()
+        };
+        assert_eq!(Engine::default().evaluate(700, &cfg, &drain, &ping::View::default(), None)[0].key, "batt_low");
+    }
+
+    #[test]
+    fn battery_full_latch_rearms_after_discharge() {
+        let mut cfg = on();
+        cfg.battery_full = true;
+        cfg.cooldown_min = 0;
+        let v = ping::View::default();
+        let mut e = Engine::default();
+        let full =
+            Snapshot { battery: Some(Battery { percent: 100.0, plugged: true, full: true, ..Default::default() }), ..Default::default() };
+        assert_eq!(e.evaluate(1, &cfg, &full, &v, None)[0].key, "batt_full");
+        let discharge = Snapshot { battery: Some(Battery { percent: 90.0, plugged: true, ..Default::default() }), ..Default::default() };
+        e.evaluate(2, &cfg, &discharge, &v, None);
+        assert!(!e.full_sent);
+        assert_eq!(e.evaluate(700, &cfg, &full, &v, None)[0].key, "batt_full");
     }
 
     #[test]
@@ -337,6 +378,19 @@ mod tests {
         assert!(!quiet(3, 5, 5));
         assert!(quiet(23, 22, 7) && quiet(3, 22, 7) && !quiet(12, 22, 7) && !quiet(7, 22, 7));
         assert!(quiet(13, 12, 14) && !quiet(14, 12, 14));
+        assert!(quiet(23, 22, 24) && !quiet(21, 22, 24));
+    }
+
+    #[test]
+    fn bluetooth_alert_rearms_after_recovery_or_disconnect() {
+        let mut e = Engine::default();
+        let low = vec![("Keyboard".into(), 15)];
+        assert_eq!(e.evaluate_bluetooth(&low).len(), 1);
+        assert!(e.evaluate_bluetooth(&low).is_empty());
+        e.evaluate_bluetooth(&[("Keyboard".into(), 16)]);
+        assert_eq!(e.evaluate_bluetooth(&low).len(), 1);
+        e.evaluate_bluetooth(&[]);
+        assert_eq!(e.evaluate_bluetooth(&low).len(), 1);
     }
 
     #[test]

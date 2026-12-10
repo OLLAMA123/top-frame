@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "plugins": [
+    {
+      "id": "hello-world",
+      "name": "Hello World",
+      "description": "Small xbar-compatible example that prints a status title and dropdown row.",
+      "downloadUrl": "https://raw.githubusercontent.com/OLLAMA123/top-frame/v1.0.0/gallery/plugins/hello-world.sh",
+      "sha256": "829e89aed0dcdeaa26c4c1057f8e7a979b0b764611f3c99666f731319d6b6035",
+      "license": "GPL-3.0-or-later",
+      "manifest": {
+        "id": "hello-world",
+        "name": "Hello World",
+        "entry": "hello-world.sh",
+        "refreshSeconds": 60,
+        "timeoutSeconds": 5,
+        "environment": [],
+        "permissions": { "network": false },
+        "render": "both"
+      }
+    }
+  ],
+  "themes": [
+    { "id": "nord-light", "name": "Nord Light", "license": "GPL-3.0-or-later", "builtIn": true },
+    { "id": "gruvbox-light", "name": "Gruvbox Light", "license": "GPL-3.0-or-later", "builtIn": true },
+    { "id": "synthwave-84", "name": "Synthwave '84", "license": "GPL-3.0-or-later", "builtIn": true },
+    { "id": "kanagawa", "name": "Kanagawa", "license": "GPL-3.0-or-later", "builtIn": true },
+    { "id": "everforest", "name": "Everforest", "license": "GPL-3.0-or-later", "builtIn": true },
+    { "id": "ayu-mirage", "name": "Ayu Mirage", "license": "GPL-3.0-or-later", "builtIn": true },
+    { "id": "solar-flare", "name": "Solar Flare", "license": "GPL-3.0-or-later", "builtIn": true },
+    { "id": "oled-pure-black", "name": "OLED Pure Black", "license": "GPL-3.0-or-later", "builtIn": true },
+    { "id": "matcha", "name": "Matcha", "license": "GPL-3.0-or-later", "builtIn": true },
+    { "id": "blueprint", "name": "Blueprint", "license": "GPL-3.0-or-later", "builtIn": true }
+  ]
+}

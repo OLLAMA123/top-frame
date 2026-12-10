@@ -1,0 +1,936 @@
+//! User-installed xbar/SwiftBar plugins. Installation is local-only and never runs code.
+//! Execution requires an explicit click and fails closed when the macOS sandbox is absent.
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::{
+    fs,
+    io::{Read, Write},
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    os::unix::process::{CommandExt, ExitStatusExt},
+    path::{Component, Path, PathBuf},
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+use tauri::{
+    image::Image,
+    menu::{Menu, MenuItem, PredefinedMenuItem},
+    tray::{TrayIcon, TrayIconBuilder},
+    AppHandle,
+};
+
+const MAX_TREE: u64 = 8 * 1024 * 1024;
+const OUTPUT_LIMIT: usize = 32 * 1024;
+const GALLERY_INDEX_URL: &str = "https://raw.githubusercontent.com/OLLAMA123/top-frame/v1.0.0/gallery/index.json";
+const GALLERY_INDEX_SHA256: &str = "53ccf64c384f3e7bfa12ed147a906b7064b9283d43985b39d644ae5e2366c246";
+const EMBEDDED_GALLERY: &[u8] = include_bytes!("../../gallery/index.json");
+static TEMP_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Manifest {
+    pub id: String,
+    pub name: String,
+    pub entry: String,
+    #[serde(default = "default_refresh")]
+    pub refresh_seconds: u32,
+    #[serde(default = "default_timeout")]
+    pub timeout_seconds: u32,
+    #[serde(default)]
+    pub environment: Vec<String>,
+    #[serde(default)]
+    pub permissions: Permissions,
+    #[serde(default = "default_render")]
+    pub render: String,
+}
+fn default_refresh() -> u32 {
+    60
+}
+fn default_timeout() -> u32 {
+    10
+}
+fn default_render() -> String {
+    "both".into()
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Permissions {
+    #[serde(default)]
+    pub network: bool,
+}
+
+fn root(base: &Path) -> &Path {
+    base
+}
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+fn validate_manifest(m: &mut Manifest) -> Result<(), String> {
+    if !valid_id(&m.id) || m.name.trim().is_empty() || m.name.len() > 120 {
+        return Err("invalid plugin id or name".into());
+    }
+    if !(1..=30).contains(&m.timeout_seconds) || !(15..=86400).contains(&m.refresh_seconds) {
+        return Err("refresh must be 15–86400 seconds; timeout 1–30 seconds".into());
+    }
+    if m.render.is_empty() {
+        m.render = "both".into();
+    }
+    if !matches!(m.render.as_str(), "menu-bar" | "dashboard" | "both") {
+        return Err("render must be menu-bar, dashboard, or both".into());
+    }
+    if m.environment.len() > 32 || m.environment.iter().any(|k| !valid_env_key(k)) {
+        return Err("environment must list at most 32 safe variable names".into());
+    }
+    let entry = Path::new(&m.entry);
+    if entry.is_absolute() || entry.components().any(|c| !matches!(c, Component::Normal(_))) {
+        return Err("entry must be a relative path without ..".into());
+    }
+    Ok(())
+}
+fn checked_manifest(path: &Path) -> Result<Manifest, String> {
+    let raw = fs::read(path.join("plugin.json")).map_err(|e| format!("cannot read plugin.json: {e}"))?;
+    if raw.len() > 64 * 1024 {
+        return Err("plugin.json exceeds 64 KiB".into());
+    }
+    let mut m: Manifest = serde_json::from_slice(&raw).map_err(|e| format!("invalid plugin.json: {e}"))?;
+    validate_manifest(&mut m)?;
+    let entry = Path::new(&m.entry);
+    let exe = path.join(entry);
+    let meta = fs::symlink_metadata(&exe).map_err(|e| format!("cannot read plugin entry: {e}"))?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err("plugin entry must be a regular file".into());
+    }
+    Ok(m)
+}
+fn valid_env_key(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 64 && s.bytes().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_') && !blocked_env_key(s)
+}
+fn blocked_env_key(key: &str) -> bool {
+    matches!(
+        key,
+        "PATH"
+            | "HOME"
+            | "SHELL"
+            | "IFS"
+            | "ENV"
+            | "BASH_ENV"
+            | "ZDOTDIR"
+            | "CDPATH"
+            | "GIT_CONFIG"
+            | "PYTHONPATH"
+            | "PYTHONHOME"
+            | "NODE_OPTIONS"
+            | "PERL5OPT"
+            | "RUBYOPT"
+            | "TMPDIR"
+            | "TMP"
+            | "TEMP"
+            | "TOPFRAME_CACHE"
+            | "XDG_CACHE_HOME"
+    ) || key.starts_with("DYLD_")
+        || key.starts_with("LD_")
+        || key.starts_with("GIT_CONFIG_")
+}
+
+fn copy_tree(src: &Path, dst: &Path, total: &mut u64) -> Result<(), String> {
+    for ent in fs::read_dir(src).map_err(|e| e.to_string())? {
+        let ent = ent.map_err(|e| e.to_string())?;
+        let meta = fs::symlink_metadata(ent.path()).map_err(|e| e.to_string())?;
+        if meta.file_type().is_symlink() {
+            return Err("plugin package cannot contain symlinks".into());
+        }
+        let to = dst.join(ent.file_name());
+        if meta.is_dir() {
+            fs::create_dir(&to).map_err(|e| e.to_string())?;
+            fs::set_permissions(&to, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+            copy_tree(&ent.path(), &to, total)?;
+        } else if meta.is_file() {
+            *total += meta.len();
+            if *total > MAX_TREE {
+                return Err("plugin package exceeds 8 MiB".into());
+            }
+            fs::copy(ent.path(), to).map_err(|e| e.to_string())?;
+            let mode = if meta.permissions().mode() & 0o111 != 0 { 0o700 } else { 0o600 };
+            fs::set_permissions(dst.join(ent.file_name()), fs::Permissions::from_mode(mode)).map_err(|e| e.to_string())?;
+        } else {
+            return Err("plugin package contains unsupported file".into());
+        }
+    }
+    Ok(())
+}
+
+fn install_dir(base: &Path, src: &Path) -> Result<Value, String> {
+    let m = checked_manifest(src)?;
+    fs::create_dir_all(root(base)).map_err(|e| e.to_string())?;
+    fs::set_permissions(root(base), fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    let dst = base.join(&m.id);
+    if dst.exists() {
+        return Err("plugin id already installed".into());
+    }
+    fs::create_dir(&dst).map_err(|e| e.to_string())?;
+    fs::set_permissions(&dst, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    let result = copy_tree(src, &dst, &mut 0);
+    if let Err(e) = result {
+        let _ = fs::remove_dir_all(&dst);
+        return Err(e);
+    }
+    let installed = checked_manifest(&dst)?;
+    Ok(
+        json!({"id":installed.id,"name":installed.name,"enabled":false,"refreshSeconds":installed.refresh_seconds,"timeoutSeconds":installed.timeout_seconds,"render":installed.render,"permissions":{"network":installed.permissions.network},"envKeys":installed.environment,"lastRunMs":null,"durationMs":null,"exitCode":null,"stderr":"","paused":false}),
+    )
+}
+
+fn sha256_bytes(bytes: &[u8]) -> Result<String, String> {
+    let mut child = Command::new("/usr/bin/shasum")
+        .args(["-a", "256"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("SHA-256 tool unavailable: {e}"))?;
+    child.stdin.take().ok_or("SHA-256 stdin unavailable")?.write_all(bytes).map_err(|e| e.to_string())?;
+    let output = child.wait_with_output().map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err("SHA-256 calculation failed".into());
+    }
+    let digest = String::from_utf8_lossy(&output.stdout).split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("unexpected SHA-256 output".into());
+    }
+    Ok(digest)
+}
+
+fn temp_path(label: &str) -> PathBuf {
+    let id = TEMP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    std::env::temp_dir().join(format!("topframe-{label}-{}-{id}", std::process::id()))
+}
+
+fn fetch_https(url: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
+    let parsed = tauri::Url::parse(url).map_err(|_| "invalid gallery URL")?;
+    if parsed.scheme() != "https"
+        || parsed.host_str() != Some("raw.githubusercontent.com")
+        || parsed.port().is_some()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err("gallery download must use the pinned raw.githubusercontent.com HTTPS host".into());
+    }
+    let path = temp_path("download");
+    let _reserve = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(|e| e.to_string())?;
+    let max = max_bytes.to_string();
+    let result = Command::new("/usr/bin/curl")
+        .args(["-q", "-fsS", "--proto", "=https", "--max-filesize", &max, "-m", "20", "-o"])
+        .arg(&path)
+        .arg(url)
+        .status();
+    let bytes = match result {
+        Ok(status) if status.success() => {
+            let meta = fs::metadata(&path).map_err(|e| e.to_string())?;
+            if meta.len() > max_bytes {
+                Err("gallery asset exceeds size limit".into())
+            } else {
+                fs::read(&path).map_err(|e| e.to_string())
+            }
+        }
+        _ => Err("gallery download failed".into()),
+    };
+    let _ = fs::remove_file(path);
+    bytes
+}
+
+fn validate_gallery(bytes: &[u8]) -> Result<Value, String> {
+    if bytes.len() > 256 * 1024 {
+        return Err("gallery index exceeds 256 KiB".into());
+    }
+    let digest = sha256_bytes(bytes)?;
+    if digest != GALLERY_INDEX_SHA256 {
+        return Err("gallery index SHA-256 mismatch".into());
+    }
+    let value: Value = serde_json::from_slice(bytes).map_err(|e| format!("invalid gallery index: {e}"))?;
+    if value["schemaVersion"].as_u64() != Some(1) {
+        return Err("unsupported gallery index schema".into());
+    }
+    let plugins = value["plugins"].as_array().ok_or("gallery index has no plugins list")?;
+    if plugins.len() > 100 {
+        return Err("gallery has too many plugin entries".into());
+    }
+    let mut ids = std::collections::HashSet::new();
+    for p in plugins {
+        let id = p["id"].as_str().ok_or("gallery plugin is missing id")?;
+        if !valid_id(id) || !ids.insert(id.to_owned()) {
+            return Err("gallery contains invalid or duplicate plugin id".into());
+        }
+        let url = p["downloadUrl"].as_str().ok_or("gallery plugin is missing download URL")?;
+        let prefix = "https://raw.githubusercontent.com/OLLAMA123/top-frame/v1.0.0/gallery/plugins/";
+        let file = url.strip_prefix(prefix).ok_or("gallery plugin URL is outside pinned release path")?;
+        if file.is_empty() || file.contains('/') || file.contains(['?', '#', '%', '\\']) {
+            return Err("invalid gallery plugin filename".into());
+        }
+        let sha = p["sha256"].as_str().ok_or("gallery plugin missing SHA-256")?;
+        if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
+            return Err("invalid gallery plugin SHA-256".into());
+        }
+        let mut manifest: Manifest =
+            serde_json::from_value(p["manifest"].clone()).map_err(|e| format!("invalid gallery plugin manifest: {e}"))?;
+        validate_manifest(&mut manifest)?;
+        if manifest.id != id || manifest.entry != file || manifest.permissions.network {
+            return Err("gallery plugin manifest does not match pinned asset or requests network".into());
+        }
+        if p["license"].as_str().is_none_or(|l| l.is_empty() || l.len() > 64) {
+            return Err("gallery plugin needs a license badge".into());
+        }
+    }
+    let themes = value["themes"].as_array().ok_or("gallery index has no themes list")?;
+    if themes.len() > 100 {
+        return Err("gallery has too many theme entries".into());
+    }
+    for theme in themes {
+        if theme["id"].as_str().is_none_or(|id| !valid_id(id))
+            || theme["name"].as_str().is_none_or(|n| n.is_empty() || n.len() > 80)
+            || theme["license"].as_str().is_none_or(|l| l.is_empty() || l.len() > 64)
+        {
+            return Err("invalid gallery theme metadata".into());
+        }
+    }
+    Ok(value)
+}
+
+fn embedded_gallery() -> Result<Value, String> {
+    validate_gallery(EMBEDDED_GALLERY)
+}
+
+/// Fetches the pinned index on demand; remote bytes must equal the embedded, SHA-pinned index.
+pub fn gallery() -> Result<Value, String> {
+    let local_hash = sha256_bytes(EMBEDDED_GALLERY)?;
+    if local_hash != GALLERY_INDEX_SHA256 {
+        return Err("embedded gallery SHA-256 mismatch".into());
+    }
+    let remote = fetch_https(GALLERY_INDEX_URL, 256 * 1024)?;
+    validate_gallery(&remote)
+}
+
+/// Accept a theme as a strict data object; only approved colour tokens survive. No CSS text accepted.
+pub fn sanitize_theme(input: &Value) -> Result<Value, String> {
+    const ALLOWED: &[&str] = &[
+        "--bg", "--panel", "--bar", "--fg", "--fg2", "--fg3", "--accent", "--ok", "--warn", "--bad", "--blue", "--cyan", "--teal",
+        "--mint", "--green", "--yellow", "--orange", "--red", "--pink", "--purple", "--indigo", "--gray",
+    ];
+    let id = input["id"].as_str().ok_or("theme id missing")?;
+    let name = input["name"].as_str().ok_or("theme name missing")?;
+    let scheme = input["scheme"].as_str().ok_or("theme scheme missing")?;
+    if !valid_id(id)
+        || name.trim().is_empty()
+        || name.len() > 80
+        || name.chars().any(char::is_control)
+        || !matches!(scheme, "light" | "dark")
+    {
+        return Err("invalid theme id, name, or color scheme".into());
+    }
+    let vars = input["vars"].as_object().ok_or("theme vars must be a JSON object")?;
+    if vars.is_empty() || vars.len() > ALLOWED.len() {
+        return Err("theme must define 1–22 approved color variables".into());
+    }
+    let mut clean = serde_json::Map::new();
+    for (key, value) in vars {
+        if !ALLOWED.contains(&key.as_str()) {
+            return Err(format!("theme variable {key} is not allowed"));
+        }
+        let color = value.as_str().ok_or("theme colors must be strings")?;
+        let digits = color.strip_prefix('#').ok_or("theme colors must be hex tokens")?;
+        if !matches!(digits.len(), 3 | 4 | 6 | 8) || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("theme colors must be #RGB, #RGBA, #RRGGBB, or #RRGGBBAA".into());
+        }
+        clean.insert(key.clone(), json!(color.to_ascii_lowercase()));
+    }
+    let license = input["license"].as_str().unwrap_or("");
+    if license.len() > 64 || license.chars().any(char::is_control) {
+        return Err("invalid theme license badge".into());
+    }
+    Ok(json!({"id":id,"name":name,"scheme":scheme,"vars":clean,"license":license}))
+}
+
+/// Resolve one built-in gallery theme ID or fetch and sanitize a small HTTPS JSON theme object.
+pub fn resolve_theme(source: &str) -> Result<Value, String> {
+    let index = embedded_gallery()?;
+    if let Some(theme) = index["themes"].as_array().and_then(|themes| themes.iter().find(|t| t["id"].as_str() == Some(source))) {
+        return Ok(json!({"id":theme["id"],"name":theme["name"],"license":theme["license"],"builtIn":true}));
+    }
+    let bytes = fetch_https(source, 64 * 1024)?;
+    let input: Value = serde_json::from_slice(&bytes).map_err(|_| "theme URL must return a JSON theme object")?;
+    sanitize_theme(&input)
+}
+
+/// Install by gallery id or exact allowlisted HTTPS asset URL. Verify bytes before staging; never run.
+pub fn install_gallery(base: &Path, source: &str) -> Result<Value, String> {
+    let index = gallery()?;
+    let entries = index["plugins"].as_array().ok_or("gallery plugins unavailable")?;
+    let entry = entries
+        .iter()
+        .find(|p| p["id"].as_str() == Some(source) || p["downloadUrl"].as_str() == Some(source))
+        .ok_or("plugin URL or id is not in the pinned gallery")?;
+    let url = entry["downloadUrl"].as_str().ok_or("gallery plugin URL missing")?;
+    let expected = entry["sha256"].as_str().ok_or("gallery plugin checksum missing")?;
+    let code = fetch_https(url, MAX_TREE)?;
+    if sha256_bytes(&code)? != expected {
+        return Err("plugin source SHA-256 mismatch".into());
+    }
+    let mut manifest: Manifest = serde_json::from_value(entry["manifest"].clone()).map_err(|e| e.to_string())?;
+    validate_manifest(&mut manifest)?;
+    let staging = temp_path("plugin-stage");
+    fs::create_dir(&staging).map_err(|e| e.to_string())?;
+    fs::set_permissions(&staging, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    let result = (|| {
+        let manifest_bytes = serde_json::to_vec(&manifest).map_err(|e| e.to_string())?;
+        let manifest_path = staging.join("plugin.json");
+        let mut mf = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(manifest_path).map_err(|e| e.to_string())?;
+        mf.write_all(&manifest_bytes).map_err(|e| e.to_string())?;
+        let script_path = staging.join(&manifest.entry);
+        let mut script = fs::OpenOptions::new().write(true).create_new(true).mode(0o700).open(script_path).map_err(|e| e.to_string())?;
+        script.write_all(&code).map_err(|e| e.to_string())?;
+        install_dir(base, &staging)
+    })();
+    let _ = fs::remove_dir_all(&staging);
+    result
+}
+
+/// Install a local directory, gallery ID, or exact pinned gallery asset URL. Never executes code.
+pub fn install(base: &Path, source: &str) -> Result<Value, String> {
+    let path = PathBuf::from(source);
+    if path.is_dir() {
+        return install_dir(base, &path);
+    }
+    install_gallery(base, source)
+}
+
+fn dirs(base: &Path) -> Result<Vec<(PathBuf, Manifest)>, String> {
+    let Ok(rd) = fs::read_dir(root(base)) else { return Ok(vec![]) };
+    let mut out = vec![];
+    for ent in rd.flatten() {
+        let p = ent.path();
+        if ent.file_type().map(|t| t.is_dir() && !t.is_symlink()).unwrap_or(false) {
+            if let Ok(m) = checked_manifest(&p) {
+                out.push((p, m));
+            }
+        }
+    }
+    out.sort_by_key(|a| a.1.name.to_lowercase());
+    Ok(out)
+}
+fn state_path(p: &Path) -> PathBuf {
+    p.join(".topframe-state.json")
+}
+fn state(p: &Path) -> Value {
+    fs::read(state_path(p)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| json!({"enabled":false}))
+}
+fn write_state(p: &Path, v: &Value) -> Result<(), String> {
+    let path = state_path(p);
+    if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err("plugin state file cannot be a symlink".into());
+    }
+    let mut f = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path).map_err(|e| e.to_string())?;
+    f.set_permissions(fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+    f.write_all(&serde_json::to_vec(v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+fn record(p: &Path, m: &Manifest) -> Value {
+    let s = state(p);
+    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"permissions":{"network":m.permissions.network},"envKeys":m.environment,"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false)})
+}
+pub fn list(base: &Path) -> Result<Value, String> {
+    Ok(Value::Array(dirs(base)?.iter().map(|(p, m)| record(p, m)).collect()))
+}
+pub fn remove(base: &Path, id: &str) -> Result<Value, String> {
+    if !valid_id(id) {
+        return Err("invalid plugin id".into());
+    }
+    let p = root(base).join(id);
+    if !p.exists() {
+        return Err("plugin not found".into());
+    }
+    if p.join(".running").exists() {
+        return Err("stop plugin before removing it".into());
+    }
+    fs::remove_dir_all(p).map_err(|e| e.to_string())?;
+    Ok(json!({"removed":id}))
+}
+pub fn set_enabled(base: &Path, id: &str, enabled: bool) -> Result<Value, String> {
+    let (p, m) = dirs(base)?.into_iter().find(|(_, m)| m.id == id).ok_or("plugin not found")?;
+    if p.join(".running").exists() {
+        return Err("wait for plugin run to finish before changing its state".into());
+    }
+    let mut s = state(&p);
+    s["enabled"] = json!(enabled);
+    if enabled {
+        s["paused"] = json!(false);
+    }
+    write_state(&p, &s)?;
+    Ok(record(&p, &m))
+}
+
+/// Store only manifest-granted variables in a user-only file; values never enter logs or list output.
+pub fn set_env(base: &Path, id: &str, values: &Value) -> Result<Value, String> {
+    let (p, m) = dirs(base)?.into_iter().find(|(_, m)| m.id == id).ok_or("plugin not found")?;
+    if p.join(".running").exists() {
+        return Err("wait for plugin run to finish before changing its environment".into());
+    }
+    let object = values.as_object().ok_or("environment must be an object")?;
+    if object.len() > m.environment.len() {
+        return Err("environment contains an ungranted variable".into());
+    }
+    let mut safe: serde_json::Map<String, Value> =
+        fs::read(p.join(".env.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    for (key, value) in object {
+        if !m.environment.iter().any(|allowed| allowed == key) {
+            return Err(format!("environment variable {key} is not granted by plugin.json"));
+        }
+        let value = value.as_str().ok_or("environment values must be text")?;
+        if value.len() > 4096 || value.contains('\0') {
+            return Err("environment value exceeds 4096 bytes or contains NUL".into());
+        }
+        if !value.is_empty() {
+            safe.insert(key.clone(), json!(value));
+        }
+    }
+    let path = p.join(".env.json");
+    if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err("plugin environment file cannot be a symlink".into());
+    }
+    let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path).map_err(|e| e.to_string())?;
+    file.set_permissions(fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+    file.write_all(&serde_json::to_vec(&safe).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    Ok(json!({"saved":true}))
+}
+
+struct RunLock(PathBuf);
+impl Drop for RunLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+fn acquire_run_lock(p: &Path) -> Result<RunLock, String> {
+    let path = p.join(".running");
+    for _ in 0..2 {
+        match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(_) => return Ok(RunLock(path)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let stale = fs::metadata(&path)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.elapsed().ok())
+                    .is_some_and(|age| age > Duration::from_secs(60));
+                if stale {
+                    let _ = fs::remove_file(&path);
+                    continue;
+                }
+                return Err("plugin is already running".into());
+            }
+            Err(e) => return Err(format!("cannot lock plugin run: {e}")),
+        }
+    }
+    Err("plugin is already running".into())
+}
+
+fn read_limited(mut r: impl Read) -> String {
+    let mut b = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match r.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                let keep = n.min(OUTPUT_LIMIT.saturating_sub(b.len()));
+                b.extend_from_slice(&chunk[..keep]);
+            }
+        }
+    }
+    String::from_utf8_lossy(&b).into_owned()
+}
+fn redact_secrets(mut text: String, values: &Value) -> String {
+    if let Some(vars) = values.as_object() {
+        let mut secrets: Vec<&str> = vars.values().filter_map(Value::as_str).filter(|s| !s.is_empty()).collect();
+        secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
+        for secret in secrets {
+            text = text.replace(secret, "[redacted]");
+        }
+    }
+    text
+}
+/// Parses the common xbar/SwiftBar title/options form and dropdown separators.
+pub fn parse_output(output: &str) -> Vec<Value> {
+    output
+        .lines()
+        .take(500)
+        .map(|line| {
+            let line = line.trim_end_matches('\r');
+            if line.trim() == "---" {
+                return json!({"separator":true});
+            }
+            let mut parts = line.split(" | ");
+            let title = parts.next().unwrap_or("").trim();
+            let mut options = serde_json::Map::new();
+            for part in parts {
+                let Some((key, value)) = part.trim().split_once('=') else { continue };
+                let key = key.trim();
+                let value = value.trim().trim_matches('"').trim_matches('\'');
+                if matches!(
+                    key,
+                    "color"
+                        | "font"
+                        | "size"
+                        | "href"
+                        | "bash"
+                        | "refresh"
+                        | "terminal"
+                        | "alternate"
+                        | "dropdown"
+                        | "trim"
+                        | "sfimage"
+                        | "image"
+                        | "length"
+                        | "ansi"
+                ) || key.starts_with("param")
+                {
+                    options.insert(key.to_string(), json!(value));
+                }
+            }
+            json!({"title":title,"options":options})
+        })
+        .collect()
+}
+pub fn run(base: &Path, id: &str) -> Result<Value, String> {
+    let (p, m) = dirs(base)?.into_iter().find(|(_, m)| m.id == id).ok_or("plugin not found")?;
+    let p = fs::canonicalize(p).map_err(|e| format!("cannot resolve installed plugin path: {e}"))?;
+    let mut s = state(&p);
+    if !s["enabled"].as_bool().unwrap_or(false) {
+        return Err("enable plugin before running".into());
+    }
+    if s["paused"].as_bool().unwrap_or(false) {
+        return Err("plugin paused after exceeding its runtime budget".into());
+    }
+    let _run_lock = acquire_run_lock(&p)?;
+    let sandbox = Path::new("/usr/bin/sandbox-exec");
+    if !sandbox.is_file() {
+        return Err("plugin sandbox unavailable; refusing to execute".into());
+    }
+    let cache = p.join("cache");
+    if fs::symlink_metadata(&cache).is_ok_and(|m| m.file_type().is_symlink() || !m.is_dir()) {
+        return Err("plugin cache path is not a regular directory".into());
+    }
+    fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
+    fs::set_permissions(&cache, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    let quote_path = |path: &Path| path.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
+    let cache_profile_path = quote_path(&cache);
+    let plugin_profile_path = quote_path(&p);
+    let profile = format!(
+        "(version 1)(deny default)\
+        (allow file-read* (literal \"/\") (subpath \"/System\") (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/dev\") (subpath \"/private/var/db/dyld\") (subpath \"/opt/homebrew/bin\") (subpath \"/opt/homebrew/lib\") (subpath \"/opt/homebrew/opt\") (subpath \"/opt/homebrew/Cellar\") (subpath \"{}\") (literal \"/private/etc/hosts\") (literal \"/private/etc/resolv.conf\") (literal \"/private/etc/paths\"))\
+        (allow file-read-metadata)\
+        (allow file-write* (subpath \"{}\"))\
+        (allow sysctl-read)\
+        (allow process-fork)\
+        (allow process-exec){}",
+        plugin_profile_path, cache_profile_path,
+        if m.permissions.network { "(allow network*)" } else { "" }
+    );
+    let entry = p.join(&m.entry);
+    let mut cmd = Command::new(sandbox);
+    cmd.args(["-p", &profile, entry.to_string_lossy().as_ref()]);
+    cmd.current_dir(&cache)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin")
+        .env("HOME", &cache)
+        .env("TOPFRAME_CACHE", &cache)
+        .env("TMPDIR", &cache)
+        .env("TMP", &cache)
+        .env("TEMP", &cache)
+        .env("XDG_CACHE_HOME", &cache)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let env_values: Value = fs::read(p.join(".env.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| json!({}));
+    for key in &m.environment {
+        if let Some(v) = env_values.get(key).and_then(Value::as_str) {
+            cmd.env(key, v);
+        }
+    }
+    let cpu_limit = m.timeout_seconds as libc::rlim_t + 1;
+    unsafe {
+        cmd.pre_exec(move || {
+            if libc::setpgid(0, 0) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            for (resource, value) in [
+                (libc::RLIMIT_CPU, cpu_limit),
+                (libc::RLIMIT_FSIZE, 2 * 1024 * 1024 as libc::rlim_t),
+                (libc::RLIMIT_NOFILE, 32 as libc::rlim_t),
+                (libc::RLIMIT_CORE, 0 as libc::rlim_t),
+            ] {
+                let limit = libc::rlimit { rlim_cur: value, rlim_max: value };
+                if libc::setrlimit(resource, &limit) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        });
+    }
+    let started = Instant::now();
+    let mut child = cmd.spawn().map_err(|e| format!("cannot start plugin: {e}"))?;
+    let out = child.stdout.take().unwrap();
+    let err = child.stderr.take().unwrap();
+    let ot = thread::spawn(|| read_limited(out));
+    let et = thread::spawn(|| read_limited(err));
+    let deadline = Duration::from_secs(m.timeout_seconds as u64);
+    let mut timed_out = false;
+    let pid = child.id() as i32;
+    let mut leader_status = None;
+    let status = loop {
+        if leader_status.is_none() {
+            leader_status = child.try_wait().map_err(|e| e.to_string())?;
+        }
+        let group_alive = unsafe { libc::kill(-pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) };
+        if leader_status.is_some() && !group_alive {
+            break leader_status;
+        }
+        if started.elapsed() >= deadline {
+            timed_out = true;
+            unsafe {
+                libc::kill(-pid, libc::SIGKILL);
+            }
+            if leader_status.is_none() {
+                leader_status = child.wait().ok();
+            }
+            break leader_status;
+        }
+        thread::sleep(Duration::from_millis(30));
+    };
+    let stdout = redact_secrets(ot.join().unwrap_or_default(), &env_values);
+    let stderr = redact_secrets(et.join().unwrap_or_default(), &env_values);
+    let duration = started.elapsed().as_millis() as u64;
+    let exit = status.and_then(|s| s.code());
+    let signal = status.as_ref().and_then(|s| s.signal());
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+    s["lastRunMs"] = json!(now);
+    s["durationMs"] = json!(duration);
+    s["exitCode"] = json!(exit);
+    s["signal"] = json!(signal);
+    s["stderr"] = json!(stderr.chars().rev().take(1000).collect::<String>().chars().rev().collect::<String>());
+    s["output"] = json!(stdout);
+    s["items"] = json!(parse_output(&stdout));
+    if timed_out {
+        s["paused"] = json!(true);
+    }
+    if signal.is_some() {
+        s["paused"] = json!(true);
+    }
+    write_state(&p, &s)?;
+    if timed_out {
+        return Err(format!("plugin exceeded {} second timeout and was paused", m.timeout_seconds));
+    }
+    if let Some(signal) = signal {
+        return Err(format!("plugin was terminated by signal {signal} and paused"));
+    }
+    if exit == Some(71) && stderr.starts_with("sandbox-exec:") {
+        return Err("macOS sandbox refused plugin execution; no unsandboxed retry was attempted".into());
+    }
+    Ok(json!({"id":id,"exitCode":exit,"durationMs":duration,"stderr":s["stderr"],"output":stdout,"items":parse_output(&stdout)}))
+}
+
+/// Called by an isolated blocking worker; runs enabled plugins only when refresh period elapsed.
+pub fn run_due(base: &Path) -> Result<Value, String> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+    let entries = dirs(base)?;
+    let mut results = Vec::new();
+    for (p, m) in entries {
+        let s = state(&p);
+        if !s["enabled"].as_bool().unwrap_or(false) || s["paused"].as_bool().unwrap_or(false) {
+            continue;
+        }
+        let last = s["lastRunMs"].as_u64().unwrap_or(0);
+        if now.saturating_sub(last) < m.refresh_seconds as u64 * 1000 {
+            continue;
+        }
+        match run(base, &m.id) {
+            Ok(v) => results.push(v),
+            Err(e) => results.push(json!({"id":m.id,"error":e})),
+        }
+    }
+    Ok(Value::Array(results))
+}
+
+thread_local! {
+    static PLUGIN_TRAYS: RefCell<Vec<TrayIcon>> = const { RefCell::new(Vec::new()) };
+    static PLUGIN_TRAY_SNAPSHOT: RefCell<String> = const { RefCell::new(String::new()) };
+    static PLUGIN_LINK_TARGETS: RefCell<HashMap<String,String>> = RefCell::new(HashMap::new());
+}
+
+fn safe_href(value: &str) -> Option<String> {
+    let url = tauri::Url::parse(value).ok()?;
+    matches!(url.scheme(), "http" | "https").then(|| url.to_string())
+}
+fn safe_title(value: &str) -> String {
+    value.chars().filter(|c| !c.is_control()).take(120).collect()
+}
+
+/// Synchronize xbar-style menu bar items from the plugin output snapshot. Call on the main thread.
+/// Snapshot comparison avoids tearing down and recreating native status items when output is stable.
+pub fn sync_trays(app: &AppHandle, list: &Value) -> tauri::Result<()> {
+    let plugins = list.as_array().cloned().unwrap_or_default();
+    let visible: Vec<Value> = plugins
+        .into_iter()
+        .filter(|p| {
+            p["enabled"].as_bool().unwrap_or(false)
+                && matches!(p["render"].as_str().unwrap_or("both"), "menu-bar" | "both")
+                && p["items"].as_array().is_some_and(|items| {
+                    items
+                        .iter()
+                        .any(|i| !i["separator"].as_bool().unwrap_or(false) && !safe_title(i["title"].as_str().unwrap_or("")).is_empty())
+                })
+        })
+        .take(20)
+        .collect();
+    let snapshot = serde_json::to_string(&visible).unwrap_or_default();
+    let same = PLUGIN_TRAY_SNAPSHOT.with(|s| *s.borrow() == snapshot);
+    if same {
+        return Ok(());
+    }
+    PLUGIN_TRAYS.with(|trays| {
+        for tray in trays.borrow_mut().drain(..) {
+            app.remove_tray_by_id(tray.id());
+        }
+    });
+    PLUGIN_LINK_TARGETS.with(|links| links.borrow_mut().clear());
+    for plugin in visible.iter().rev() {
+        let id = plugin["id"].as_str().unwrap_or("plugin");
+        let name = safe_title(plugin["name"].as_str().unwrap_or(id));
+        let Some(lines) = plugin["items"].as_array() else { continue };
+        let Some(first) = lines
+            .iter()
+            .find(|line| !line["separator"].as_bool().unwrap_or(false) && !safe_title(line["title"].as_str().unwrap_or("")).is_empty())
+        else {
+            continue;
+        };
+        let top = safe_title(first["title"].as_str().unwrap_or(""));
+        let menu = Menu::new(app)?;
+        menu.append(&MenuItem::new(app, &name, false, None::<&str>)?)?;
+        let mut ordinal = 0usize;
+        for (index, line) in lines.iter().enumerate() {
+            if line["separator"].as_bool().unwrap_or(false) {
+                menu.append(&PredefinedMenuItem::separator(app)?)?;
+                continue;
+            }
+            let title = safe_title(line["title"].as_str().unwrap_or(""));
+            if title.is_empty() {
+                continue;
+            }
+            let href = line["options"]["href"].as_str().and_then(safe_href);
+            let item_id = format!("plugin-link:{id}:{index}");
+            let item = MenuItem::with_id(app, &item_id, &title, href.is_some(), None::<&str>)?;
+            menu.append(&item)?;
+            if let Some(url) = href {
+                PLUGIN_LINK_TARGETS.with(|links| {
+                    links.borrow_mut().insert(item_id, url);
+                });
+            }
+            ordinal += 1;
+            if ordinal >= 250 {
+                break;
+            }
+        }
+        let face = crate::widget::compose(&[crate::widget::Part::Value { text: top.chars().take(24).collect(), reserve: "" }]);
+        let icon = Image::new_owned(face.rgba, face.w, face.h);
+        let builder = TrayIconBuilder::with_id(format!("plugin-{id}"));
+        let builder = if face.template { builder.icon_templated(icon) } else { builder.icon(icon) };
+        let tray = builder.tooltip(&name).menu(&menu).show_menu_on_left_click(true).build(app)?;
+        PLUGIN_TRAYS.with(|trays| trays.borrow_mut().push(tray));
+    }
+    PLUGIN_TRAY_SNAPSHOT.with(|s| *s.borrow_mut() = snapshot);
+    Ok(())
+}
+
+/// Resolve only links validated during the latest tray synchronization.
+pub fn link_for_menu_id(id: &str) -> Option<String> {
+    PLUGIN_LINK_TARGETS.with(|links| links.borrow().get(id).cloned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture(timeout: u32, environment: &[&str], script: &str) -> (PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!(
+            "topframe-plugin-test-{}-{}",
+            std::process::id(),
+            TEMP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let source = root.join("source");
+        let store = root.join("store");
+        fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&store).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(&source, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+        let manifest = json!({
+            "id":"runner-test", "name":"Runner Test", "entry":"probe.sh",
+            "refreshSeconds":60, "timeoutSeconds":timeout, "environment":environment,
+            "permissions":{"network":false}, "render":"dashboard"
+        });
+        fs::write(source.join("plugin.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        fs::write(source.join("probe.sh"), script).unwrap();
+        fs::set_permissions(source.join("probe.sh"), fs::Permissions::from_mode(0o700)).unwrap();
+        (root, source)
+    }
+
+    #[test]
+    fn reserved_environment_is_rejected_and_state_files_are_private() {
+        assert!(!valid_env_key("DYLD_INSERT_LIBRARIES"));
+        assert!(!valid_env_key("LD_PRELOAD"));
+        assert!(!valid_env_key("BASH_ENV"));
+        assert!(!valid_env_key("PATH"));
+        let (root, source) = fixture(5, &["DYLD_INSERT_LIBRARIES"], "#!/bin/sh\nexit 0\n");
+        assert!(install(&root.join("store"), source.to_str().unwrap()).is_err());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn installed_script_runs_with_isolated_environment_and_private_outputs() {
+        let script = "#!/bin/sh\n[ \"$HOME\" = \"$TOPFRAME_CACHE\" ] && printf 'HOME_OK '\n[ \"$PATH\" = '/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin' ] && printf 'PATH_OK '\n[ -z \"${DYLD_INSERT_LIBRARIES:-}\" ] && printf 'DYLD_CLEAR '\n[ -z \"${LD_PRELOAD:-}\" ] && printf 'LD_CLEAR '\n[ -z \"${BASH_ENV:-}\" ] && printf 'BASH_ENV_CLEAR '\nif /bin/cat \"$PLUGIN_OUTSIDE_PROBE\" > \"$TOPFRAME_CACHE/readprobe\"; then printf 'OUTSIDE_READ_ALLOWED '; else printf 'OUTSIDE_READ_BLOCKED '; fi\nif printf hacked > \"$PLUGIN_OUTSIDE_PROBE\"; then printf 'OUTSIDE_WRITE_ALLOWED '; else printf 'OUTSIDE_WRITE_BLOCKED '; fi\nnet_err=$(/usr/bin/curl -q -sS --connect-timeout 1 --max-time 2 http://127.0.0.1:9/ 2>&1)\nif printf '%s' \"$net_err\" | /usr/bin/grep -q 'Operation not permitted'; then printf 'NETWORK_BLOCKED '; else printf 'NETWORK_UNEXPECTED '; fi\nprintf '%s\\n' \"$PLUGIN_TEST_SECRET\"\n";
+        let (root, source) = fixture(5, &["PLUGIN_TEST_SECRET", "PLUGIN_OUTSIDE_PROBE"], script);
+        let base = root.join("store");
+        let outside = root.join("outside-secret.txt");
+        fs::write(&outside, "outside secret marker").unwrap();
+        install(&base, source.to_str().unwrap()).unwrap();
+        set_enabled(&base, "runner-test", true).unwrap();
+        set_env(&base, "runner-test", &json!({"PLUGIN_TEST_SECRET":"private-test-value","PLUGIN_OUTSIDE_PROBE":outside.to_str().unwrap()}))
+            .unwrap();
+        let output = run(&base, "runner-test").expect("installed script should run inside sandbox");
+        let output = output["output"].as_str().unwrap();
+        assert!(
+            output
+                .contains("HOME_OK PATH_OK DYLD_CLEAR LD_CLEAR BASH_ENV_CLEAR OUTSIDE_READ_BLOCKED OUTSIDE_WRITE_BLOCKED NETWORK_BLOCKED"),
+            "unexpected sandbox output: {output}"
+        );
+        assert!(!output.contains("private-test-value"));
+        assert_eq!(fs::read_to_string(outside).unwrap(), "outside secret marker");
+        assert!(!serde_json::to_string(&list(&base).unwrap()).unwrap().contains("private-test-value"));
+        assert_eq!(fs::metadata(base.join("runner-test/.env.json")).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::metadata(base.join("runner-test/.topframe-state.json")).unwrap().permissions().mode() & 0o777, 0o600);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn timed_out_installed_script_is_killed_and_paused() {
+        let (root, source) =
+            fixture(1, &[], "#!/bin/sh\n(/bin/sleep 2; printf descendant-survived > \"$TOPFRAME_CACHE/late-marker\") &\nwait\n");
+        let base = root.join("store");
+        install(&base, source.to_str().unwrap()).unwrap();
+        set_enabled(&base, "runner-test", true).unwrap();
+        let error = run(&base, "runner-test").unwrap_err();
+        assert!(error.contains("exceeded 1 second timeout and was paused"));
+        let list = list(&base).unwrap();
+        assert!(list[0]["paused"].as_bool().unwrap());
+        assert!(list[0]["durationMs"].as_u64().unwrap() >= 1_000);
+        thread::sleep(Duration::from_millis(2_100));
+        assert!(!base.join("runner-test/cache/late-marker").exists(), "timed-out plugin child kept running");
+        let _ = fs::remove_dir_all(root);
+    }
+}

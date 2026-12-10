@@ -49,11 +49,11 @@ pub enum Part {
         down: String,
     },
     Bars {
-        vals: Vec<f32>,
+        vals: std::sync::Arc<[f32]>,
         max: f32,
     },
     Line {
-        vals: Vec<f32>,
+        vals: std::sync::Arc<[f32]>,
         max: f32,
     },
     /// Filled clockwise from 12 o'clock.
@@ -587,9 +587,24 @@ pub fn to_nsimage(img: &Img) -> Option<Retained<NSImage>> {
     Some(image)
 }
 
+thread_local! {
+    static BITMAPS: std::cell::RefCell<Vec<(usize, Retained<NSBitmapImageRep>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 fn render(w: usize, colour: bool, draw: impl FnOnce(&NSGraphicsContext)) -> Img {
     let h = H as usize;
-    let rep = rgba_rep(w, h);
+    let rep = BITMAPS.with(|bitmaps| {
+        let mut bitmaps = bitmaps.borrow_mut();
+        if let Some((_, bitmap)) = bitmaps.iter().find(|(width, _)| *width == w) {
+            return Some(bitmap.clone());
+        }
+        let bitmap = rgba_rep(w, h)?;
+        if bitmaps.len() == 12 {
+            bitmaps.remove(0);
+        }
+        bitmaps.push((w, bitmap.clone()));
+        Some(bitmap)
+    });
     let Some(rep) = rep else { return Img { w: w as u32, h: H, rgba: vec![0; w * h * 4], template: !colour } };
     let stride = rep.bytesPerRow() as usize;
     // SAFETY: `bitmapData` points at `stride * h` bytes owned by `rep`.
@@ -653,8 +668,8 @@ mod tests {
             mini("42%"),
             Part::Value { text: "14ms".into(), reserve: "99ms" },
             Part::Rows { up: "30K".into(), down: "1.2M".into() },
-            Part::Bars { vals: vec![10.0, 50.0, 90.0], max: 100.0 },
-            Part::Line { vals: vec![10.0, 50.0, 20.0, 90.0], max: 100.0 },
+            Part::Bars { vals: std::sync::Arc::from([10.0, 50.0, 90.0]), max: 100.0 },
+            Part::Line { vals: std::sync::Arc::from([10.0, 50.0, 20.0, 90.0]), max: 100.0 },
             Part::Ring(0.5),
             Part::Capsule(0.4),
             Part::Battery { frac: 0.7, charging: true },
@@ -691,7 +706,7 @@ mod tests {
         assert!(alpha_sum(&compose(&[Part::Ring(0.9)])) > alpha_sum(&compose(&[Part::Ring(0.1)])));
         assert!(alpha_sum(&compose(&[Part::Capsule(1.0)])) > alpha_sum(&compose(&[Part::Capsule(0.1)])));
         // garbage in, picture out
-        assert!(alpha_sum(&compose(&[Part::Ring(f32::NAN), Part::Bars { vals: vec![f32::NAN], max: 0.0 }])) > 0);
+        assert!(alpha_sum(&compose(&[Part::Ring(f32::NAN), Part::Bars { vals: std::sync::Arc::from([f32::NAN]), max: 0.0 }])) > 0);
     }
 
     #[test]
@@ -709,16 +724,16 @@ mod tests {
     fn bench_compose() {
         let hist: Vec<f32> = (0..20).map(|i| 30.0 + i as f32).collect();
         let cases: Vec<(&str, Vec<Part>)> = vec![
-            ("cpu bars", vec![mini("42%"), Part::Bars { vals: hist.clone(), max: 100.0 }]),
+            ("cpu bars", vec![mini("42%"), Part::Bars { vals: std::sync::Arc::from(hist.clone()), max: 100.0 }]),
             ("separator only", vec![Part::Separator]),
             ("value text", vec![Part::Value { text: "42%".into(), reserve: "99%" }]),
-            ("bars only", vec![Part::Bars { vals: hist.clone(), max: 100.0 }]),
+            ("bars only", vec![Part::Bars { vals: std::sync::Arc::from(hist.clone()), max: 100.0 }]),
             ("net rows", vec![Part::Rows { up: "30K".into(), down: "1.2M".into() }]),
             (
                 "combined 3",
                 vec![
                     mini("42%"),
-                    Part::Bars { vals: hist.clone(), max: 100.0 },
+                    Part::Bars { vals: std::sync::Arc::from(hist.clone()), max: 100.0 },
                     Part::Separator,
                     mini("63%"),
                     Part::Capsule(0.6),

@@ -9,7 +9,47 @@
 //! closes, so per-process totals drop and would hide new traffic. Traffic of connections that
 //! open and close between two snapshots is not seen; the dashboard shows it as "Other".
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct QuotaAlert {
+    pub app: String,
+    pub used: u64,
+    pub limit: u64,
+}
+
+/// Per-day alert latch for configured per-app quotas. Totals come from persisted daily history.
+#[derive(Default)]
+pub struct QuotaMonitor {
+    date: String,
+    fired: HashSet<String>,
+}
+
+impl QuotaMonitor {
+    pub fn evaluate_totals(
+        &mut self,
+        date: &str,
+        totals: &std::collections::BTreeMap<String, (u64, u64)>,
+        quotas: &HashMap<String, u64>,
+    ) -> Vec<QuotaAlert> {
+        if self.date != date {
+            self.date = date.to_string();
+            self.fired.clear();
+        }
+        let mut alerts = Vec::new();
+        for (app, limit) in quotas {
+            if *limit == 0 || self.fired.contains(app) {
+                continue;
+            }
+            let used = totals.get(app).map_or(0, |(down, up)| down.saturating_add(*up));
+            if used >= *limit {
+                self.fired.insert(app.clone());
+                alerts.push(QuotaAlert { app: app.clone(), used, limit: *limit });
+            }
+        }
+        alerts
+    }
+}
 
 /// One connection line: (pid, key, bytes in, bytes out).
 #[derive(Debug, PartialEq)]
@@ -206,6 +246,21 @@ tcp4 127.0.0.1:5000<->127.0.0.1:3000,10,10,
         let wild = c.iter().find(|x| x.key == "812 udp4").unwrap();
         assert_eq!(wild.rx, 10, "two look-alike sockets merged");
         assert!(c.iter().all(|x| x.pid != 77), "loopback traffic is not network traffic");
+    }
+
+    #[test]
+    fn quotas_are_once_per_app_per_local_day_from_absolute_totals() {
+        let mut q = QuotaMonitor::default();
+        let limits = HashMap::from([("Cloud Backup".to_string(), 100)]);
+        let mut totals = std::collections::BTreeMap::from([("Cloud Backup".into(), (60, 0))]);
+        assert!(q.evaluate_totals("2026-12-09", &totals, &limits).is_empty());
+        totals.insert("Cloud Backup".into(), (90, 10));
+        assert_eq!(q.evaluate_totals("2026-12-09", &totals, &limits)[0].used, 100);
+        assert!(q.evaluate_totals("2026-12-09", &totals, &limits).is_empty());
+        assert_eq!(
+            q.evaluate_totals("2026-12-10", &std::collections::BTreeMap::from([("Cloud Backup".into(), (100, 0))]), &limits).len(),
+            1
+        );
     }
 
     #[test]

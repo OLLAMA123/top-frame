@@ -1,6 +1,6 @@
 # Roadmap
 
-Top Frame stays small on purpose: one menu bar process, about 19–22 MB of memory while idle, no web view
+Top Frame stays small on purpose: one menu bar process, about 20 MB of memory while idle, no web view
 until the dashboard opens, and no account or telemetry.
 
 > These are candidates, not commitments. Last updated: 2026-12-09 (0.19.0).
@@ -17,9 +17,11 @@ until the dashboard opens, and no account or telemetry.
 
 | Release | What |
 | --- | --- |
-| **0.19** | Flagship presentation: new README, `docs/COMPARISON.md`, `docs/SECURITY_ARCHITECTURE.md`, new issue/PR templates, standardized metadata, and a `topframe status` JSON `system_snapshot` (1.0 groundwork). |
-| **0.18** | One fix: the dashboard Ping tile uses the configured "warn above" threshold. |
-| **0.17** | Christmas themes (Candy Cane, Snowfall, Evergreen, Midnight Gold), the String Lights theme and twinkling Christmas lights, and a batch of small, safe fixes. |
+| **0.19.1** | The platform era (0.10–0.19): Simple view, Activity Rings, 23 themes, Christmas lights, power bank, charge limit, speed test, and the docs overhaul. |
+| **0.9.1** | The monitor era (0.5–0.9): layout editor, keep-awake triggers, AI-agent aware, charge limit, sensors, lid extras. |
+| **0.4.0** | The one-app era (0.1–0.4): Dimble + PingBar + Stats in one app, dashboard, keep awake, lid action. |
+
+Per-version notes for every release are in [docs/CHANGELOG-ARCHIVE.md](docs/CHANGELOG-ARCHIVE.md).
 
 ## 1.0 — The Menu Bar Platform  🚀
 

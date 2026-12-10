@@ -622,15 +622,15 @@ pub fn run(base: &Path, id: &str) -> Result<Value, String> {
     let quote_path = |path: &Path| path.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
     let cache_profile_path = quote_path(&cache);
     let plugin_profile_path = quote_path(&p);
-    let metadata_ancestors = p.ancestors().map(|ancestor| format!("(literal \"{}\")", quote_path(ancestor))).collect::<String>();
     let profile = format!(
         "(version 1)(deny default)\
-        (allow file-read* (subpath \"/System/Library\") (subpath \"/usr/lib\") (subpath \"/usr/bin\") (subpath \"/usr/sbin\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/usr/share\") (subpath \"/private/var/db/dyld\") (subpath \"/opt/homebrew/bin\") (subpath \"/opt/homebrew/lib\") (subpath \"/opt/homebrew/opt\") (subpath \"/opt/homebrew/Cellar\") (subpath \"/usr/local/bin\") (subpath \"/usr/local/lib\") (subpath \"/usr/local/opt\") (subpath \"/usr/local/Cellar\") (subpath \"{}\") (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/random\") (literal \"/dev/urandom\") (literal \"/private/etc/hosts\") (literal \"/private/etc/resolv.conf\") (literal \"/private/etc/paths\"))\
-        (allow file-read-metadata {})\
+        (allow file-read* (literal \"/\") (subpath \"/System\") (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/dev\") (subpath \"/private/var/db/dyld\") (subpath \"/opt/homebrew/bin\") (subpath \"/opt/homebrew/lib\") (subpath \"/opt/homebrew/opt\") (subpath \"/opt/homebrew/Cellar\") (subpath \"{}\") (literal \"/private/etc/hosts\") (literal \"/private/etc/resolv.conf\") (literal \"/private/etc/paths\"))\
+        (allow file-read-metadata)\
         (allow file-write* (subpath \"{}\"))\
+        (allow sysctl-read)\
         (allow process-fork)\
-        (allow process-exec (subpath \"/System/Library\") (subpath \"/usr/bin\") (subpath \"/usr/sbin\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/opt/homebrew/bin\") (subpath \"/opt/homebrew/opt\") (subpath \"/usr/local/bin\") (subpath \"/usr/local/opt\") (subpath \"{}\")){}",
-        plugin_profile_path, metadata_ancestors, cache_profile_path, plugin_profile_path,
+        (allow process-exec){}",
+        plugin_profile_path, cache_profile_path,
         if m.permissions.network { "(allow network*)" } else { "" }
     );
     let entry = p.join(&m.entry);
@@ -893,27 +893,25 @@ mod tests {
 
     #[test]
     fn installed_script_runs_with_isolated_environment_and_private_outputs() {
-        if !Path::new("/usr/bin/sandbox-exec").is_file() {
-            return;
-        }
-        let script = "#!/bin/sh\n[ \"$HOME\" = \"$TOPFRAME_CACHE\" ] && printf 'HOME_OK '\n[ -z \"${DYLD_INSERT_LIBRARIES:-}\" ] && printf 'DYLD_CLEAR '\n[ -z \"${LD_PRELOAD:-}\" ] && printf 'LD_CLEAR '\n[ -z \"${BASH_ENV:-}\" ] && printf 'BASH_ENV_CLEAR '\nprintf '%s\\n' \"$PLUGIN_TEST_SECRET\"\n";
-        let (root, source) = fixture(5, &["PLUGIN_TEST_SECRET"], script);
+        let script = "#!/bin/sh\n[ \"$HOME\" = \"$TOPFRAME_CACHE\" ] && printf 'HOME_OK '\n[ \"$PATH\" = '/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin' ] && printf 'PATH_OK '\n[ -z \"${DYLD_INSERT_LIBRARIES:-}\" ] && printf 'DYLD_CLEAR '\n[ -z \"${LD_PRELOAD:-}\" ] && printf 'LD_CLEAR '\n[ -z \"${BASH_ENV:-}\" ] && printf 'BASH_ENV_CLEAR '\nif /bin/cat \"$PLUGIN_OUTSIDE_PROBE\" > \"$TOPFRAME_CACHE/readprobe\"; then printf 'OUTSIDE_READ_ALLOWED '; else printf 'OUTSIDE_READ_BLOCKED '; fi\nif printf hacked > \"$PLUGIN_OUTSIDE_PROBE\"; then printf 'OUTSIDE_WRITE_ALLOWED '; else printf 'OUTSIDE_WRITE_BLOCKED '; fi\nnet_err=$(/usr/bin/curl -q -sS --connect-timeout 1 --max-time 2 http://127.0.0.1:9/ 2>&1)\nif printf '%s' \"$net_err\" | /usr/bin/grep -q 'Operation not permitted'; then printf 'NETWORK_BLOCKED '; else printf 'NETWORK_UNEXPECTED '; fi\nprintf '%s\\n' \"$PLUGIN_TEST_SECRET\"\n";
+        let (root, source) = fixture(5, &["PLUGIN_TEST_SECRET", "PLUGIN_OUTSIDE_PROBE"], script);
         let base = root.join("store");
+        let outside = root.join("outside-secret.txt");
+        fs::write(&outside, "outside secret marker").unwrap();
         install(&base, source.to_str().unwrap()).unwrap();
         set_enabled(&base, "runner-test", true).unwrap();
-        set_env(&base, "runner-test", &json!({"PLUGIN_TEST_SECRET":"private-test-value"})).unwrap();
-        match run(&base, "runner-test") {
-            Ok(output) => {
-                assert!(output["output"].as_str().unwrap().contains("HOME_OK DYLD_CLEAR LD_CLEAR BASH_ENV_CLEAR"));
-                assert!(!output["output"].as_str().unwrap().contains("private-test-value"));
-            }
-            Err(error) => {
-                // Some managed test hosts block sandbox-exec itself. Verify fail-closed state and redaction.
-                eprintln!("sandboxed fixture stopped safely: {error}; stderr={:?}", list(&base).unwrap()[0]["stderr"]);
-                assert!(error.contains("terminated by signal") || error.contains("sandbox refused"));
-                assert!(!serde_json::to_string(&list(&base).unwrap()).unwrap().contains("private-test-value"));
-            }
-        }
+        set_env(&base, "runner-test", &json!({"PLUGIN_TEST_SECRET":"private-test-value","PLUGIN_OUTSIDE_PROBE":outside.to_str().unwrap()}))
+            .unwrap();
+        let output = run(&base, "runner-test").expect("installed script should run inside sandbox");
+        let output = output["output"].as_str().unwrap();
+        assert!(
+            output
+                .contains("HOME_OK PATH_OK DYLD_CLEAR LD_CLEAR BASH_ENV_CLEAR OUTSIDE_READ_BLOCKED OUTSIDE_WRITE_BLOCKED NETWORK_BLOCKED"),
+            "unexpected sandbox output: {output}"
+        );
+        assert!(!output.contains("private-test-value"));
+        assert_eq!(fs::read_to_string(outside).unwrap(), "outside secret marker");
+        assert!(!serde_json::to_string(&list(&base).unwrap()).unwrap().contains("private-test-value"));
         assert_eq!(fs::metadata(base.join("runner-test/.env.json")).unwrap().permissions().mode() & 0o777, 0o600);
         assert_eq!(fs::metadata(base.join("runner-test/.topframe-state.json")).unwrap().permissions().mode() & 0o777, 0o600);
         let _ = fs::remove_dir_all(root);
@@ -921,17 +919,18 @@ mod tests {
 
     #[test]
     fn timed_out_installed_script_is_killed_and_paused() {
-        if !Path::new("/usr/bin/sandbox-exec").is_file() {
-            return;
-        }
-        let (root, source) = fixture(1, &[], "#!/bin/sh\n/bin/sleep 5\n");
+        let (root, source) =
+            fixture(1, &[], "#!/bin/sh\n(/bin/sleep 2; printf descendant-survived > \"$TOPFRAME_CACHE/late-marker\") &\nwait\n");
         let base = root.join("store");
         install(&base, source.to_str().unwrap()).unwrap();
         set_enabled(&base, "runner-test", true).unwrap();
         let error = run(&base, "runner-test").unwrap_err();
-        assert!(error.contains("was paused") || error.contains("terminated by signal"));
+        assert!(error.contains("exceeded 1 second timeout and was paused"));
         let list = list(&base).unwrap();
         assert!(list[0]["paused"].as_bool().unwrap());
+        assert!(list[0]["durationMs"].as_u64().unwrap() >= 1_000);
+        thread::sleep(Duration::from_millis(2_100));
+        assert!(!base.join("runner-test/cache/late-marker").exists(), "timed-out plugin child kept running");
         let _ = fs::remove_dir_all(root);
     }
 }

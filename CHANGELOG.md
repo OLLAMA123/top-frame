@@ -2,8 +2,10 @@
 
 Every release, newest first. The same notes are on the [Releases](https://github.com/OLLAMA123/top-frame/releases) page.
 
-## 1.0.0
+## 0.20.0
 
+- **Release numbering:** 0.20.0 supersedes the premature 1.0.0 release. If you already installed
+  1.0.0, replace the app with this build to return to the 0.x release track. Your settings carry over.
 - **Menu bar:** create named folders with native menus, show templates or threshold markers, and save
   and restore layouts manually or when an external display connects.
 - **Plugins and themes:** install local xbar-style packages or choose from the checksum-verified

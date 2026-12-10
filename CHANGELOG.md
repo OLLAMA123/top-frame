@@ -1,59 +1,58 @@
 # Changelog
 
-Every release, newest first. The history is consolidated into **three big eras**; the granular
-per-version notes for 0.1.0–0.20.0 are kept in
+Every release, newest first. The history is consolidated into **two major releases** plus a
+pre-1.0 prehistory; the granular per-version notes for 0.1.0–0.20.0 are in
 [docs/CHANGELOG-ARCHIVE.md](docs/CHANGELOG-ARCHIVE.md).
 
-## 0.20.0 — The platform era (0.10 – 0.20)
+## 2.0.0
 
-The app became a platform: folders, plugins, modes and a local MCP bridge, on top of everything from
-the 0.10–0.19 releases.
+**The platform (0.18 – 0.20)**
 
-- **Release numbering:** 0.20.0 supersedes the premature 1.0.0 release. If you installed 1.0.0,
-  replace it with this build to return to the 0.x track; your settings carry over.
-- **Menu bar folders:** drag icons into named folders with native menus; show templates or threshold
-  markers; save and restore layouts manually or when an external display connects.
-- **Plugins and themes:** install local xbar-style packages or the checksum-verified gallery; scripts
-  start disabled, run in a restricted process group, and expose run health; ten new built-in themes.
+Top Frame became a platform: folders, plugins, modes and a local MCP bridge, plus a full docs and
+trust overhaul.
+
+- **Release numbering:** 2.0 is the 0.18–0.20 line. A premature 1.0.0 was rolled back into 0.20 and is
+  folded in here.
+- **Menu bar folders:** named folders with native menus, templates or threshold markers, and saved
+  layouts, applied manually or when an external display connects.
+- **Plugins and themes:** local xbar-style packages or the checksum-verified gallery; scripts start
+  disabled, run in a restricted process group, and expose run health; ten new built-in themes.
 - **Modes:** Gaming, Work, Meeting, Battery Saver and Cooldown, with optional automatic switching and
   an undo window; power bank and an armed lid action take precedence.
-- **Local history and MCP:** an opt-in 24-hour DVR, incident export, battery and disk history and agent
-  resource tracking; a local MCP bridge with five read tools by default, writes gated by a token and
+- **Local history and MCP:** an opt-in 24-hour DVR, incident export, battery and disk history, agent
+  resource tracking, and a local MCP bridge with five read tools by default; writes need a token and
   approval on the Mac.
 - **Network and processes:** compare monitoring targets, inspect active connections, benchmark DNS,
   check certificate expiry on HTTPS targets, and manage the priority and signals of eligible
   processes; metered Wi-Fi rules, per-app quotas and Bluetooth battery alerts.
 - **Dashboard:** keyboard navigation, sortable cards and tiles, settings diffs and section reset,
   configurable alerts, reduced motion, and timestamped chart scrubbing.
-- **From 0.10–0.19:** Simple view and Activity Rings, 23 themes plus twinkling Christmas lights, power
-  bank, native charge limit, speed test, sensors, and the two-process design at about 21 MB idle.
-- **Reliability:** fixed configured warning levels, timer expiry, midnight quiet hours, battery and
-  charge-limit edge cases, signed SMC readings, outage caps, version ordering and display-aware
-  menu-bar hit testing.
+- **Docs and trust:** a flagship README, `docs/COMPARISON.md`, `docs/SECURITY_ARCHITECTURE.md`, the
+  1.0 brief and bug backlog, a `topframe status` JSON snapshot, and an update check that survives
+  GitHub's rate limit.
 
-## 0.9.1 — The monitor era (0.5 – 0.9)
+## 1.0.0
 
-From a neat menu bar to a full monitor: Dimble-style layout, AI-aware keep-awake, charge limit, sensors.
+**The monitor, refined (0.14 – 0.17)**
 
-- Menu bar layout editor with app icons and drag/drop, middle-click reveal, and a find-a-menu-bar-app list.
-- Keep-awake triggers for apps, the power adapter, CPU, downloads, calls, audio and a weekly schedule;
-  stays awake while an AI coding agent works and sleeps when it finishes.
-- Charge limit, first through the SMC and then through macOS's own limit.
-- Sensors like Stats: fans, power draw, voltages, currents, and CPU/GPU clocks.
-- Lid action grew: cut power, Lid Page, preview, lid test and a diagnostic report; one password, then
-  it arms itself at launch.
-- PingBar parity: a TCP fallback for VPNs that block ICMP, a Wi-Fi card, and data usage totals.
-- Fixed: the Wi-Fi memory leak (82 leaked objects in 24 s, then none), the dashboard freeze, settings
-  saves being dropped, and the macOS 27 hide ordering.
+The app grew up: rings, a command palette, a resizable dashboard, power bank, and themes.
 
-## 0.4.0 — The one-app era (0.1 – 0.4)
+- Activity Rings with a one-word verdict, a command palette (⌘K), and a resizable dashboard with
+  spring motion and Apple's system colours.
+- Power bank mode, and the native macOS charge limit.
+- 18 themes, then four Christmas themes and the String Lights theme with twinkling, toggleable
+  Christmas lights.
+- Pomodoro, Mac toolbox, Now Playing, network tools, and new alerts.
 
-The start: one menu bar app that replaced Dimble, PingBar and Stats.
+## Before 1.0
 
-- Merged the three ideas: hide menu bar icons, monitor CPU/GPU/memory/disk/network/battery/sensors,
-  and ping/DNS with captive-portal detection.
-- Menu bar widgets, a native-feeling dashboard, Settings, and a first-run welcome.
-- Liquid Glass look with an optional see-through material; keep awake with timers, triggers and a
-  menu bar cup.
-- Lid action with a one-password root helper, presets and an activity log.
-- A styled universal DMG built and published by the release workflow.
+**0.1 – 0.13**
+
+The prehistory: one menu bar app that replaced Dimble, PingBar and Stats, then turned into a monitor.
+
+- Merged icon hiding, system stats and ping/DNS into one app; menu bar widgets and a dashboard.
+- Keep awake, lid action with a one-password helper, and liquid-glass looks.
+- Layout editor, AI-agent keep-awake, charge limit, sensors, and a long performance pass.
+- Activity data, themes and icons; the dashboard opened about 6x faster and memory fell.
+
+Per-version notes: [docs/CHANGELOG-ARCHIVE.md](docs/CHANGELOG-ARCHIVE.md).

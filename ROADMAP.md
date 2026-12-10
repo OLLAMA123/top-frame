@@ -17,19 +17,17 @@ until the dashboard opens, and no account or telemetry.
 
 | Release | What |
 | --- | --- |
-| **0.20.0** | The platform era (0.10–0.20): menu bar folders, plugins + gallery, modes, a local MCP bridge, Simple view, Activity Rings, 23 themes, Christmas lights, power bank, charge limit, speed test, and the docs overhaul. |
-| **0.9.1** | The monitor era (0.5–0.9): layout editor, keep-awake triggers, AI-agent aware, charge limit, sensors, lid extras. |
-| **0.4.0** | The one-app era (0.1–0.4): Dimble + PingBar + Stats in one app, dashboard, keep awake, lid action. |
+| **2.0.0** | The platform (0.18–0.20): menu bar folders, plugins + gallery, modes, a local MCP bridge, Simple view, Activity Rings, themes, Christmas lights, power bank, charge limit, speed test, and the docs/trust overhaul. |
+| **1.0.0** | The monitor, refined (0.14–0.17): Activity Rings, command palette, resizable dashboard, power bank, native charge limit, themes and Christmas lights. |
+| **Before 1.0** | 0.1–0.13: the one-app start (Dimble + PingBar + Stats), layout editor, AI-agent keep-awake, sensors, and the performance pass. |
 
 Per-version notes for every release are in [docs/CHANGELOG-ARCHIVE.md](docs/CHANGELOG-ARCHIVE.md).
 
-## 1.0 — The Menu Bar Platform  🚀
+## 3.0 — Next: the platform, refined  🚀
 
-**The biggest update ever.** 1.0 is not "more settings" — it is the release where other people can
-build on Top Frame, and it makes the Mac's menu bar a first-class surface.
-
-Much of it shipped in **0.20.0** (folders, plugins, modes, the MCP bridge); 1.0 is the GA polish and
-the remaining pieces.
+The platform shipped in **2.0** (folders, plugins, modes, the MCP bridge). 3.0 is the next major:
+polish, hardening, and the remaining pieces that make Top Frame a first-class surface for other people
+to build on.
 
 The full spec — features, acceptance criteria, phases and the quality bar — is the **build brief**:
 **[docs/1.0-BRIEF.md](docs/1.0-BRIEF.md)** (paste-ready as a prompt for Claude/Cursor).

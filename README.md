@@ -45,7 +45,7 @@
 
 ---
 
-## Top Frame 1.0
+## Top Frame 2.0
 
 Create menu bar folders and display-triggered layout snapshots under **Settings → Hide Icons**.
 Use **Tools → Modes** or `topframe mode` for temporary monitoring and power presets. The **Plugins**
@@ -55,7 +55,7 @@ system history once enabled in Settings.
 The local bridge is available through `topframe mcp`. The default five tools read machine status
 over stdio. Optional writes require the Settings toggle, a token from `topframe mcp token` provided
 in `TOPFRAME_MCP_TOKEN`, and a confirmation on the Mac for every write. See [Modes](docs/MODES.md)
-and [the release notes](CHANGELOG.md#100).
+and [the release notes](CHANGELOG.md#200).
 
 ## Why Top Frame
 
@@ -192,23 +192,33 @@ Five pillars. Each one is a click away in the dashboard, and every value can liv
 
 ## Install
 
+Top Frame is ad-hoc signed, not notarized, so macOS may warn about a downloaded app. **Both options below clear that for you** — you will not see the "Top Frame is damaged" dialog.
+
 ### Homebrew (recommended)
 
 ```bash
 brew tap OLLAMA123/top-frame https://github.com/OLLAMA123/top-frame
-brew trust ollama123/top-frame
+brew trust ollama123/top-frame          # once; Homebrew 7 requires it for a third-party tap
 brew install --cask OLLAMA123/top-frame/top-frame
 ```
 
-Homebrew 7 requires you to trust a third-party tap once before it will run its cask; updates keep working after that. The cask clears the download quarantine in a postflight step, so there is no "Open Anyway" detour.
+The cask clears the download quarantine in a postflight step, so there is no "Open Anyway" detour. Updates keep working after the one-time `brew trust`.
 
-### One-line script (checks the SHA-256)
+### One-line script (also clears it, and checks the SHA-256)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/OLLAMA123/top-frame/main/scripts/install.sh | bash
 ```
 
 It downloads the latest release, verifies its SHA-256, installs Top Frame in Applications, clears the quarantine and opens it. After that Top Frame keeps itself up to date: it checks every 6 hours and installs new versions on its own while you are not using it (Settings › General).
+
+### Manual DMG
+
+Download the latest `.dmg` from [Releases](https://github.com/OLLAMA123/top-frame/releases) and drag **Top Frame** to Applications. If macOS warns that the app is **"damaged"** or **"cannot be opened"**, that is the download quarantine, not the app; run this once:
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/Top Frame.app"
+```
 
 ### Build from source
 
@@ -217,18 +227,10 @@ git clone https://github.com/OLLAMA123/top-frame && cd top-frame
 npm install && npm run tauri build      # needs Rust (rustup) and the Xcode command line tools
 ```
 
-Or download the latest `.dmg` from [Releases](https://github.com/OLLAMA123/top-frame/releases), drag **Top Frame** to Applications and open it.
-
 <details>
-<summary><b>Gatekeeper and notarization</b></summary>
+<summary><b>Gatekeeper, notarization and "damaged"</b></summary>
 
-Top Frame is free and open source (GPL-3.0) and **not notarized yet**: notarization needs a $99/year Apple Developer account, which the project does not have. The build is ad-hoc signed, so the first launch may show **"Top Frame is damaged"** or **"cannot be opened"**. That is Gatekeeper's download check, not a problem with the app.
-
-Installing with Homebrew (the cask clears the quarantine attribute) handles it; otherwise run this once:
-
-```bash
-xattr -dr com.apple.quarantine "/Applications/Top Frame.app"
-```
+Top Frame is free and open source (GPL-3.0) and **not notarized yet**: an Apple Developer account costs $99/year, which the project does not have. The build is ad-hoc signed, so a raw DMG download may be flagged. Homebrew and the install script clear the quarantine for you; if you used the DMG, run the `xattr` line above once.
 
 </details>
 
@@ -288,7 +290,7 @@ topframe layout [set JSON|FILE]  topframe move <app> visible|hidden|always-hidde
 open "topframe://toggle"         open "topframe://timer?minutes=25"
 ```
 
-`topframe status` prints JSON — the current modes plus a compact system snapshot (`cpu`, `mem_*`, `disk_*`, `net_*`, `battery`, `wifi`, `vpn`, thermal) and the first ping target. It is the `system_snapshot` primitive the planned 1.0 agent bridge will expose.
+`topframe status` prints JSON — the current modes plus a compact system snapshot (`cpu`, `mem_*`, `disk_*`, `net_*`, `battery`, `wifi`, `vpn`, thermal) and the first ping target. It is the `system_snapshot` primitive the local MCP bridge exposes.
 
 Any web page can open a `topframe://` link, so links cannot arm the lid action or change the charge limit (disarming, skipping and cancelling work); use the menu or the command line for those.
 
@@ -370,15 +372,16 @@ Found a visual problem with icon hiding, or a fix? **We want to hear it** — op
 | Doc | What |
 |---|---|
 | [CHANGELOG.md](CHANGELOG.md) | Every release and its notes (the same text as the Releases page) |
-| [ROADMAP.md](ROADMAP.md) | Where the project is going: big ideas and the 1.0 platform |
+| [ROADMAP.md](ROADMAP.md) | Where the project is going: big ideas and the 2.0 platform and beyond |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | The two-process design, sampling and status items |
 | [docs/RAM.md](docs/RAM.md) | Memory and CPU numbers, and how to reproduce them |
 | [docs/COMPARISON.md](docs/COMPARISON.md) | Feature-by-feature parity with the apps it replaces |
 | [docs/THEMES.md](docs/THEMES.md) | All 23 themes, palette by palette |
 | [docs/SECURITY_ARCHITECTURE.md](docs/SECURITY_ARCHITECTURE.md) | Privilege model, IPC socket and the root helper |
 | [docs/MODES.md](docs/MODES.md) | The planned runtime modes (Gaming, Work, Battery saver) |
-| [docs/1.0-BRIEF.md](docs/1.0-BRIEF.md) | The 1.0 build brief and prompt: folders, plugins, agent bridge |
-| [docs/KNOWN-BUGS.md](docs/KNOWN-BUGS.md) | The open bug backlog to clear in 1.0 |
+| [docs/1.0-BRIEF.md](docs/1.0-BRIEF.md) | The platform build brief and prompt: folders, plugins, agent bridge |
+| [docs/KNOWN-BUGS.md](docs/KNOWN-BUGS.md) | The open bug backlog to clear in 2.x |
+| [docs/LAUNCH.md](docs/LAUNCH.md) | Launch kit: Product Hunt, Show HN, Reddit and X copy |
 
 ---
 

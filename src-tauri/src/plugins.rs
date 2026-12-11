@@ -1054,6 +1054,35 @@ mod tests {
     }
 
     #[test]
+    fn a_pasted_plugin_installs_disabled_then_runs_and_prints_a_menu_bar_line() {
+        let base = std::env::temp_dir().join(format!(
+            "topframe-paste-run-{}-{}",
+            std::process::id(),
+            TEMP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&base).unwrap();
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        let blob = json!({
+            "id":"kiosk", "name":"Kiosk", "entry":"kiosk.sh", "refreshSeconds":30,
+            "timeoutSeconds":5, "render":"menu-bar", "urlScheme":"kiosk",
+            "script":"#!/bin/sh\nprintf '%s\\n' 'Kiosk idle'\nprintf -- '---\\n'\nprintf 'Open Kiosk | href=kiosk://open\\n'\n"
+        });
+        install_paste(&base, &blob.to_string()).unwrap();
+        // A pasted plugin is inert until it is enabled on purpose.
+        assert!(run(&base, "kiosk").is_err(), "a pasted plugin must not run while disabled");
+        set_enabled(&base, "kiosk", true).unwrap();
+        let out = run(&base, "kiosk").expect("an enabled pasted plugin should run");
+        let items = out["items"].as_array().cloned().unwrap_or_default();
+        assert_eq!(items[0]["title"], "Kiosk idle");
+        assert!(items[1]["separator"].as_bool().unwrap_or(false));
+        assert_eq!(items[2]["title"], "Open Kiosk");
+        assert_eq!(items[2]["options"]["href"], "kiosk://open");
+        // The declared scheme reaches the record the tray and the dashboard read.
+        assert_eq!(list(&base).unwrap()[0]["urlScheme"], "kiosk");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn a_pasted_plugin_writes_its_own_script_and_is_refused_the_second_time() {
         let base = std::env::temp_dir().join(format!(
             "topframe-paste-test-{}-{}",

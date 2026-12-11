@@ -1,6 +1,6 @@
 cask "top-frame" do
   version "2.0.1"
-  sha256 "aee4504976a2726bba369215f596b51ead5f121dda7d1dce17278ed3bbbac81e"
+  sha256 "c8e5e07a5032e5b4a0b3762fc2f003c63fbcd01125e38346a206065830921d28"
 
   url "https://github.com/OLLAMA123/top-frame/releases/download/v#{version}/Top-Frame-#{version}-macOS.dmg"
   name "Top Frame"

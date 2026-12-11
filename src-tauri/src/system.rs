@@ -4,12 +4,12 @@
 //! (CoreAudio, CoreMediaIO) are loaded on first use, so the idle footprint stays the same while
 //! nothing asks for them.
 
-use crate::tools::run_timeout;
+use crate::{ping::lock, tools::run_timeout};
 use serde::Serialize;
 use std::{
     ffi::c_void,
     net::{TcpStream, ToSocketAddrs, UdpSocket},
-    sync::OnceLock,
+    sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -140,8 +140,25 @@ pub fn parse_gateway(text: &str) -> Option<String> {
 /// The first VPN tunnel with an IPv4 address: (interface, address). macOS keeps a few `utun`
 /// interfaces of its own, but those carry only link-local IPv6 (already filtered out).
 pub fn vpn(ifaces: &[crate::stats::Iface]) -> Option<(String, String)> {
-    let default_iface = run_timeout("/sbin/route", &["-n", "get", "default"], 2).and_then(|s| parse_route_interface(&s));
-    vpn_on_route(ifaces, default_iface.as_deref())
+    vpn_on_route(ifaces, default_iface().as_deref())
+}
+
+/// The default route's interface, cached for a few seconds. `vpn` runs on every sampler tick
+/// while the dashboard is open (and on every tick with the VPN alert on), and each uncached
+/// call spawned `/sbin/route` — a fork, an exec and a wait, once a second, for a value that
+/// changes only when the network does. A tunnel that appears or disappears is therefore
+/// noticed within `TTL` seconds rather than within one tick.
+fn default_iface() -> Option<String> {
+    const TTL: Duration = Duration::from_secs(5);
+    static CACHE: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
+    let mut cache = lock(&CACHE);
+    let stale = cache.as_ref().is_none_or(|(at, _)| at.elapsed() >= TTL);
+    if stale {
+        let found = run_timeout("/sbin/route", &["-n", "get", "default"], 2).and_then(|s| parse_route_interface(&s));
+        *cache = Some((Instant::now(), found.clone()));
+        return found;
+    }
+    cache.as_ref().map(|(_, v)| v).cloned()
 }
 
 fn vpn_on_route(ifaces: &[crate::stats::Iface], route_iface: Option<&str>) -> Option<(String, String)> {

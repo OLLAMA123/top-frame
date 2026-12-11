@@ -200,9 +200,8 @@ fn install_dir(base: &Path, src: &Path) -> Result<Value, String> {
         return Err(e);
     }
     let installed = checked_manifest(&dst)?;
-    Ok(
-        json!({"id":installed.id,"name":installed.name,"enabled":false,"refreshSeconds":installed.refresh_seconds,"timeoutSeconds":installed.timeout_seconds,"render":installed.render,"permissions":{"network":installed.permissions.network},"envKeys":installed.environment,"lastRunMs":null,"durationMs":null,"exitCode":null,"stderr":"","paused":false}),
-    )
+    // Report the same record shape as `list`, so the CLI's install output and the UI agree.
+    Ok(record(&dst, &installed))
 }
 
 fn sha256_bytes(bytes: &[u8]) -> Result<String, String> {
@@ -1094,12 +1093,16 @@ mod tests {
 
         let blob = json!({
             "id":"pasted", "name":"Pasted", "entry":"go.sh", "refreshSeconds":60,
-            "timeoutSeconds":5, "render":"menu-bar", "script":"#!/bin/sh\necho hello\n"
+            "timeoutSeconds":5, "render":"menu-bar", "urlScheme":"pasted",
+            "script":"#!/bin/sh\necho hello\n"
         });
         let made = install_paste(&base, &blob.to_string()).unwrap();
         assert_eq!(made["id"], "pasted");
         assert_eq!(made["enabled"], false);
         assert_eq!(made["permissions"]["network"], false);
+        // The install result has the same shape as `list`, down to the declared scheme.
+        assert_eq!(made["urlScheme"], "pasted");
+        assert_eq!(made["items"], Value::Null);
         let dir = base.join("pasted");
         assert!(dir.join("plugin.json").is_file() && dir.join("go.sh").is_file());
         assert_eq!(fs::metadata(dir.join("go.sh")).unwrap().permissions().mode() & 0o777, 0o700);

@@ -23,6 +23,8 @@ use tauri::{
 
 const MAX_TREE: u64 = 8 * 1024 * 1024;
 const OUTPUT_LIMIT: usize = 32 * 1024;
+/// A pasted plugin (manifest plus its script) is one small text blob.
+const MAX_PASTE: usize = 64 * 1024;
 const GALLERY_INDEX_URL: &str = "https://raw.githubusercontent.com/OLLAMA123/top-frame/v0.20.0/gallery/index.json";
 const GALLERY_INDEX_SHA256: &str = "9acfc3d03ae33dac17291c0189057dd5953334079375479ddef3f9d9f411a22f";
 const EMBEDDED_GALLERY: &[u8] = include_bytes!("../../gallery/index.json");
@@ -396,13 +398,73 @@ pub fn install_gallery(base: &Path, source: &str) -> Result<Value, String> {
     result
 }
 
-/// Install a local directory, gallery ID, or exact pinned gallery asset URL. Never executes code.
+/// Install a local directory, gallery ID, exact pinned gallery asset URL, or a pasted plugin blob.
+/// Never executes code.
 pub fn install(base: &Path, source: &str) -> Result<Value, String> {
+    // A paste begins with `{`: a manifest that carries its own script, so no folder is needed.
+    if source.trim_start().starts_with('{') {
+        return install_paste(base, source);
+    }
     let path = PathBuf::from(source);
     if path.is_dir() {
         return install_dir(base, &path);
     }
+    // A downloaded `.json` blob installs the same way as a paste.
+    if path.is_file() {
+        return match fs::read_to_string(&path) {
+            Ok(text) if text.trim_start().starts_with('{') => install_paste(base, &text),
+            _ => Err("a plugin source must be a folder, a gallery id, or a plugin JSON blob".into()),
+        };
+    }
     install_gallery(base, source)
+}
+
+/// Install a plugin pasted as one JSON object: the usual manifest fields plus a `script` string that
+/// becomes the entry file. This is code the user copied from somewhere, so it gets the gallery's
+/// rules rather than the local-folder ones: no network permission, and the script is written as a
+/// fresh non-symlink file at mode 0700 inside a mode 0700 package.
+pub fn install_paste(base: &Path, text: &str) -> Result<Value, String> {
+    if text.len() > MAX_PASTE {
+        return Err("pasted plugin exceeds 64 KiB".into());
+    }
+    let mut v: Value = serde_json::from_str(text).map_err(|e| format!("invalid plugin JSON: {e}"))?;
+    let script = v["script"].as_str().map(str::to_owned).ok_or("the pasted JSON needs a \"script\" string")?;
+    if script.trim().is_empty() {
+        return Err("the plugin script is empty".into());
+    }
+    if script.len() > MAX_PASTE {
+        return Err("the plugin script exceeds 64 KiB".into());
+    }
+    // `script` is not a manifest field; keep it out of the plugin.json that gets written.
+    if let Some(obj) = v.as_object_mut() {
+        obj.remove("script");
+    }
+    let mut manifest: Manifest = serde_json::from_value(v).map_err(|e| format!("invalid plugin manifest: {e}"))?;
+    validate_manifest(&mut manifest)?;
+    if manifest.permissions.network {
+        return Err("a pasted plugin cannot ask for network access; install a folder if you need it".into());
+    }
+
+    let staging = temp_path("plugin-paste");
+    fs::create_dir(&staging).map_err(|e| e.to_string())?;
+    fs::set_permissions(&staging, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    let result = (|| {
+        let manifest_bytes = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
+        let mut mf =
+            fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(staging.join("plugin.json")).map_err(|e| e.to_string())?;
+        mf.write_all(&manifest_bytes).map_err(|e| e.to_string())?;
+        let entry = Path::new(&manifest.entry);
+        // `validate_manifest` already refused absolute paths and `..`; create any named subfolder.
+        if let Some(parent) = entry.parent().filter(|p| !p.as_os_str().is_empty()) {
+            fs::create_dir_all(staging.join(parent)).map_err(|e| e.to_string())?;
+        }
+        let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(0o700).open(staging.join(entry)).map_err(|e| e.to_string())?;
+        f.write_all(script.as_bytes()).map_err(|e| e.to_string())?;
+        f.set_permissions(fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+        install_dir(base, &staging)
+    })();
+    let _ = fs::remove_dir_all(&staging);
+    result
 }
 
 fn dirs(base: &Path) -> Result<Vec<(PathBuf, Manifest)>, String> {
@@ -932,5 +994,46 @@ mod tests {
         thread::sleep(Duration::from_millis(2_100));
         assert!(!base.join("runner-test/cache/late-marker").exists(), "timed-out plugin child kept running");
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_pasted_plugin_writes_its_own_script_and_is_refused_the_second_time() {
+        let base = std::env::temp_dir().join(format!(
+            "topframe-paste-test-{}-{}",
+            std::process::id(),
+            TEMP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&base).unwrap();
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+
+        let blob = json!({
+            "id":"pasted", "name":"Pasted", "entry":"go.sh", "refreshSeconds":60,
+            "timeoutSeconds":5, "render":"menu-bar", "script":"#!/bin/sh\necho hello\n"
+        });
+        let made = install_paste(&base, &blob.to_string()).unwrap();
+        assert_eq!(made["id"], "pasted");
+        assert_eq!(made["enabled"], false);
+        assert_eq!(made["permissions"]["network"], false);
+        let dir = base.join("pasted");
+        assert!(dir.join("plugin.json").is_file() && dir.join("go.sh").is_file());
+        assert_eq!(fs::metadata(dir.join("go.sh")).unwrap().permissions().mode() & 0o777, 0o700);
+        // The script is not left inside the manifest we wrote.
+        let written: Value = serde_json::from_slice(&fs::read(dir.join("plugin.json")).unwrap()).unwrap();
+        assert!(written.get("script").is_none());
+        // And the installed plugin is a normal, listable plugin.
+        assert_eq!(list(&base).unwrap()[0]["id"], "pasted");
+
+        // Re-installing the same id is refused, like every other install path.
+        assert!(install_paste(&base, &blob.to_string()).is_err());
+        // A paste with no script, or one that asks for the network, is refused.
+        assert!(install_paste(&base, &json!({"id":"x","name":"X","entry":"x.sh"}).to_string()).is_err());
+        assert!(install_paste(
+            &base,
+            &json!({"id":"n","name":"N","entry":"n.sh","permissions":{"network":true},"script":"#!/bin/sh\n"}).to_string()
+        )
+        .is_err());
+        // The same blob through `install`, which is what the CLI and the UI call.
+        assert!(install(&base, blob.to_string().as_str()).is_err(), "id already taken");
+        let _ = fs::remove_dir_all(&base);
     }
 }

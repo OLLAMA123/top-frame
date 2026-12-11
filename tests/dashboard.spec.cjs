@@ -12,6 +12,18 @@ test("system history renders byte memory, event scrubber and charts", async ({ p
   await expect(page.getByText("Incident report exported")).toBeVisible();
 });
 
+test("a plugin can be pasted as JSON", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Plugins" }).click();
+  const area = page.getByRole("textbox", { name: "Plugin JSON to paste" });
+  await expect(area).toBeHidden();
+  await page.getByRole("button", { name: "Paste plugin" }).click();
+  await expect(area).toBeVisible();
+  await area.fill('{"id":"kiosk","name":"Kiosk","entry":"kiosk.sh","script":"kiosk state"}');
+  await page.getByRole("button", { name: "Install pasted plugin" }).click();
+  await expect(page.getByText("Kiosk installed disabled")).toBeVisible();
+});
+
 test("network tools rank DNS and show configured TLS target", async ({ page }) => {
   await page.goto("/index.html#mock-net");
   await page.getByRole("button", { name: "Benchmark DNS" }).click();

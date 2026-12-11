@@ -407,6 +407,10 @@ input.find { width: 100%; margin-top: 10px; }
 .plugin-head h2 { margin: 0; font-size: 15px; }
 .plugin-install, .plugin-actions, .plugin-toggle, .plugin-env-fields { display: flex; align-items: center; gap: 8px; }
 .plugin-install { margin: 10px 0; }
+.plugin-paste { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin: 0 0 10px; }
+.plugin-paste textarea { width: 100%; min-height: 148px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; white-space: pre; }
+.plugin-paste .btn { align-self: flex-start; }
+.plugin-paste .muted { margin: 0; }
 .plugin-install input { flex: 1; min-width: 0; }
 .plugin-list { display: grid; gap: 10px; }
 .plugin-card { padding: 13px 14px; border-radius: 14px; background: var(--glass-solid); box-shadow: inset 0 0 0 .5px var(--edge); }

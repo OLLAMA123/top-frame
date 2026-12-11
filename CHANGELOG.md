@@ -3,6 +3,27 @@
 Every release, newest first. **2.x is the current line.** Everything before it is one block, because
 the old 1.x labels were era names, not releases people installed.
 
+## 2.3.0
+
+**Paste a plugin.** A plugin no longer needs a folder. Paste one JSON object — the manifest fields
+plus its own script — and Top Frame writes the package itself.
+
+### New
+
+- **Paste a plugin** in Settings → Plugins. The blob carries the manifest and a `script` string that
+  becomes the entry file, so there is nothing to prepare on disk. `topframe plugin install
+  ~/Downloads/thing.json` installs the same way, and the UI and the CLI share one code path.
+- **[docs/TOP-BAR-COMPATIBLE.md](docs/TOP-BAR-COMPATIBLE.md)**: the convention for wrapping a
+  separate app in a menu-bar plugin — a `state` command, a `state --json` object, and a URL scheme —
+  with a copy-pasteable example and a checklist.
+
+### Changed
+
+- **A pasted plugin gets the gallery's rules, not the local ones.** It cannot ask for network access
+  (a paste is code that came from somewhere else), the blob, manifest and script are each capped at
+  64 KiB, and the script must land as a fresh file at mode `0700` — no symlinks, no absolute paths,
+  no `..`. Pasted plugins still install disabled and run only on an explicit click.
+
 ## 2.2.0
 
 **Foundations for Windows and Linux.** No new macOS features and no behaviour change on the Mac: this

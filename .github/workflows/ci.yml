@@ -48,7 +48,7 @@ jobs:
           npx playwright install chromium
           set -o pipefail
           status=0
-          npm run test:ui 2>&1 | tee ui-test-out.txt || status=$?
+          npm run test:ui 2>&1 | sed '/\[WebServer\]/d' | tee ui-test-out.txt || status=$?
           if [ "$status" != "0" ]; then
             {
               echo '### Dashboard regression tests'

@@ -10,6 +10,8 @@
     const intro = el("p", "muted", "Install xbar or SwiftBar plugins from a local folder or the gallery, or paste one as JSON. Plugins stay off until enabled; each run requires an explicit click.");
     const refresh = button("Refresh", load);
     const browse = button("Gallery", loadGallery);
+    // The developer guide for wrapping your own app lives on GitHub; open it in the browser.
+    const guide = button("App guide", () => call("open_url", { url: "https://github.com/OLLAMA123/top-frame/blob/main/docs/MAKING-YOUR-APP-COMPATIBLE.md" }));
     const pasteToggle = button("Paste plugin", () => { pasteBox.hidden = !pasteBox.hidden; if (!pasteBox.hidden) pasteArea.focus(); });
     const installRow = el("div", "plugin-install");
     const path = el("input", "input"); path.type = "text"; path.placeholder = "Local plugin folder path"; path.setAttribute("aria-label", "Local plugin folder path");
@@ -33,7 +35,7 @@
       message.textContent = `${r.name} installed disabled`; await load();
     });
     pasteBox.append(pasteArea, el("p", "muted", "Pasted plugins cannot ask for network access. The script is written into the plugin folder like any other install."), pasteInstall);
-    heading.append(el("h2", "", "Plugins"), pasteToggle, browse, refresh); container.append(heading, intro, installRow, pasteBox);
+    heading.append(el("h2", "", "Plugins"), pasteToggle, browse, guide, refresh); container.append(heading, intro, installRow, pasteBox);
     const message = el("p", "msg"); container.append(message);
     const gallery = el("section", "plugin-gallery"); gallery.hidden = true; container.append(gallery);
     const cards = el("div", "plugin-list"); container.append(cards);

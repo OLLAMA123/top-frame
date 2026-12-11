@@ -12,6 +12,12 @@ test("system history renders byte memory, event scrubber and charts", async ({ p
   await expect(page.getByText("Incident report exported")).toBeVisible();
 });
 
+test("settings points at the developer guide", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Plugins" }).click();
+  await expect(page.getByRole("button", { name: "App guide" })).toBeVisible();
+});
+
 test("a plugin can be pasted as JSON", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Plugins" }).click();

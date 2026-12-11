@@ -3,6 +3,19 @@
 Every release, newest first. **2.x is the current line.** Everything before it is one block, because
 the old 1.x labels were era names, not releases people installed.
 
+## 2.3.1
+
+**A guide for app developers, reachable from the app.** Making a separate app show up in Top Frame
+is now documented end to end, and you can print the guide straight from the CLI.
+
+### New
+
+- **[docs/MAKING-YOUR-APP-COMPATIBLE.md](docs/MAKING-YOUR-APP-COMPATIBLE.md)**: a step-by-step guide
+  to wrapping your own app — the `state` command, the URL scheme, the wrapper plugin, testing,
+  distribution — with shell and Swift examples, a manifest reference and a troubleshooting section.
+- **`topframe guide`** prints that guide in the terminal, with or without the app running.
+- **Settings → Plugins → App guide** opens it in your browser.
+
 ## 2.3.0
 
 **Paste a plugin.** A plugin no longer needs a folder. Paste one JSON object — the manifest fields

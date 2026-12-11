@@ -98,6 +98,7 @@ Usage: topframe [COMMAND]
                       serve local MCP over stdio or a private socket
   stats               print CPU, memory, disk, network, battery and ping as plain text
   platform            print what this build can do on this operating system
+  guide               print how to make your own app show up in the menu bar
   quit                quit the menu bar app
 
 Also: topframe://toggle, topframe://reveal-all, topframe://timer?minutes=25,
@@ -135,6 +136,7 @@ const COMMANDS: &[&str] = &[
     "dvr",
     "stats",
     "platform",
+    "guide",
     "quit",
     "help",
     "version",
@@ -147,6 +149,8 @@ fn cli(cmd: &str, arg: Option<&str>) -> i32 {
         "help" => print!("{HELP}"),
         "version" => println!("topframe {}", env!("CARGO_PKG_VERSION")),
         // Answered from the compiled-in contract, so it works even when the app is not running.
+        // The developer guide is embedded, so it prints with or without the app running.
+        "guide" => print!("{}", include_str!("../../docs/MAKING-YOUR-APP-COMPATIBLE.md")),
         "platform" => {
             let caps = platform::capabilities();
             println!("{}", caps.summary());

@@ -382,6 +382,7 @@ Found a visual problem with icon hiding, or a fix? **We want to hear it** — op
 | [docs/PLATFORMS.md](docs/PLATFORMS.md) | macOS, Windows and Linux: what is portable, the boundary contract, and the state of the port |
 | [docs/PLUGINS.md](docs/PLUGINS.md) | The plugin format, and installing one by pasting JSON |
 | [docs/TOP-BAR-COMPATIBLE.md](docs/TOP-BAR-COMPATIBLE.md) | Wrapping a separate app in a menu-bar plugin, with a paste-ready example |
+| [docs/MAKING-YOUR-APP-COMPATIBLE.md](docs/MAKING-YOUR-APP-COMPATIBLE.md) | Developer guide: make your own app show up in the menu bar (`topframe guide`) |
 | [docs/MODES.md](docs/MODES.md) | The planned runtime modes (Gaming, Work, Battery saver) |
 | [docs/1.0-BRIEF.md](docs/1.0-BRIEF.md) | The platform build brief and prompt: folders, plugins, agent bridge |
 | [docs/KNOWN-BUGS.md](docs/KNOWN-BUGS.md) | The open bug backlog to clear in 2.x |

@@ -88,7 +88,7 @@ Usage: topframe [COMMAND]
   snapshot [list|save NAME|restore NAME|delete NAME]
                       manage menu bar layout snapshots
   doctor              inspect live sampler and config diagnostics
-  plugin [list|install PATH|enable ID|disable ID|run ID|remove ID]
+  plugin [list|install PATH|JSON|enable ID|disable ID|run ID|remove ID]
                       manage sandboxed local plugins
   status              print the current state as JSON
   mode [name|off|status|list]

@@ -23,6 +23,8 @@ use tauri::{
 
 const MAX_TREE: u64 = 8 * 1024 * 1024;
 const OUTPUT_LIMIT: usize = 32 * 1024;
+/// A pasted plugin (manifest plus its script) is one small text blob.
+const MAX_PASTE: usize = 64 * 1024;
 const GALLERY_INDEX_URL: &str = "https://raw.githubusercontent.com/OLLAMA123/top-frame/v0.20.0/gallery/index.json";
 const GALLERY_INDEX_SHA256: &str = "9acfc3d03ae33dac17291c0189057dd5953334079375479ddef3f9d9f411a22f";
 const EMBEDDED_GALLERY: &[u8] = include_bytes!("../../gallery/index.json");
@@ -44,6 +46,10 @@ pub struct Manifest {
     pub permissions: Permissions,
     #[serde(default = "default_render")]
     pub render: String,
+    /// One custom URL scheme this plugin's dropdown rows may open, so a wrapper can hand a click
+    /// back to the app it drives. Everything else in a row's `href` is still http(s) only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url_scheme: Option<String>,
 }
 fn default_refresh() -> u32 {
     60
@@ -76,6 +82,13 @@ fn validate_manifest(m: &mut Manifest) -> Result<(), String> {
     if m.render.is_empty() {
         m.render = "both".into();
     }
+    if let Some(scheme) = m.url_scheme.as_deref() {
+        let scheme = scheme.to_ascii_lowercase();
+        if !valid_url_scheme(&scheme) {
+            return Err("urlScheme must be a short scheme name, and not file, data, javascript or topframe".into());
+        }
+        m.url_scheme = Some(scheme);
+    }
     if !matches!(m.render.as_str(), "menu-bar" | "dashboard" | "both") {
         return Err("render must be menu-bar, dashboard, or both".into());
     }
@@ -103,6 +116,17 @@ fn checked_manifest(path: &Path) -> Result<Manifest, String> {
     }
     Ok(m)
 }
+/// A scheme a plugin may open: RFC 3986 shape, lowercase, short, and never one that can read a
+/// file, run script or drive Top Frame itself.
+fn valid_url_scheme(scheme: &str) -> bool {
+    let mut chars = scheme.chars();
+    let ok_start = chars.next().is_some_and(|c| c.is_ascii_lowercase());
+    let ok_body = scheme.len() >= 2
+        && scheme.len() <= 32
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '+' | '-' | '.'));
+    ok_start && ok_body && !matches!(scheme, "http" | "https" | "file" | "data" | "javascript" | "blob" | "topframe" | "topframe-lid")
+}
+
 fn valid_env_key(s: &str) -> bool {
     !s.is_empty() && s.len() <= 64 && s.bytes().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_') && !blocked_env_key(s)
 }
@@ -396,13 +420,73 @@ pub fn install_gallery(base: &Path, source: &str) -> Result<Value, String> {
     result
 }
 
-/// Install a local directory, gallery ID, or exact pinned gallery asset URL. Never executes code.
+/// Install a local directory, gallery ID, exact pinned gallery asset URL, or a pasted plugin blob.
+/// Never executes code.
 pub fn install(base: &Path, source: &str) -> Result<Value, String> {
+    // A paste begins with `{`: a manifest that carries its own script, so no folder is needed.
+    if source.trim_start().starts_with('{') {
+        return install_paste(base, source);
+    }
     let path = PathBuf::from(source);
     if path.is_dir() {
         return install_dir(base, &path);
     }
+    // A downloaded `.json` blob installs the same way as a paste.
+    if path.is_file() {
+        return match fs::read_to_string(&path) {
+            Ok(text) if text.trim_start().starts_with('{') => install_paste(base, &text),
+            _ => Err("a plugin source must be a folder, a gallery id, or a plugin JSON blob".into()),
+        };
+    }
     install_gallery(base, source)
+}
+
+/// Install a plugin pasted as one JSON object: the usual manifest fields plus a `script` string that
+/// becomes the entry file. This is code the user copied from somewhere, so it gets the gallery's
+/// rules rather than the local-folder ones: no network permission, and the script is written as a
+/// fresh non-symlink file at mode 0700 inside a mode 0700 package.
+pub fn install_paste(base: &Path, text: &str) -> Result<Value, String> {
+    if text.len() > MAX_PASTE {
+        return Err("pasted plugin exceeds 64 KiB".into());
+    }
+    let mut v: Value = serde_json::from_str(text).map_err(|e| format!("invalid plugin JSON: {e}"))?;
+    let script = v["script"].as_str().map(str::to_owned).ok_or("the pasted JSON needs a \"script\" string")?;
+    if script.trim().is_empty() {
+        return Err("the plugin script is empty".into());
+    }
+    if script.len() > MAX_PASTE {
+        return Err("the plugin script exceeds 64 KiB".into());
+    }
+    // `script` is not a manifest field; keep it out of the plugin.json that gets written.
+    if let Some(obj) = v.as_object_mut() {
+        obj.remove("script");
+    }
+    let mut manifest: Manifest = serde_json::from_value(v).map_err(|e| format!("invalid plugin manifest: {e}"))?;
+    validate_manifest(&mut manifest)?;
+    if manifest.permissions.network {
+        return Err("a pasted plugin cannot ask for network access; install a folder if you need it".into());
+    }
+
+    let staging = temp_path("plugin-paste");
+    fs::create_dir(&staging).map_err(|e| e.to_string())?;
+    fs::set_permissions(&staging, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    let result = (|| {
+        let manifest_bytes = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
+        let mut mf =
+            fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(staging.join("plugin.json")).map_err(|e| e.to_string())?;
+        mf.write_all(&manifest_bytes).map_err(|e| e.to_string())?;
+        let entry = Path::new(&manifest.entry);
+        // `validate_manifest` already refused absolute paths and `..`; create any named subfolder.
+        if let Some(parent) = entry.parent().filter(|p| !p.as_os_str().is_empty()) {
+            fs::create_dir_all(staging.join(parent)).map_err(|e| e.to_string())?;
+        }
+        let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(0o700).open(staging.join(entry)).map_err(|e| e.to_string())?;
+        f.write_all(script.as_bytes()).map_err(|e| e.to_string())?;
+        f.set_permissions(fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+        install_dir(base, &staging)
+    })();
+    let _ = fs::remove_dir_all(&staging);
+    result
 }
 
 fn dirs(base: &Path) -> Result<Vec<(PathBuf, Manifest)>, String> {
@@ -436,7 +520,7 @@ fn write_state(p: &Path, v: &Value) -> Result<(), String> {
 }
 fn record(p: &Path, m: &Manifest) -> Value {
     let s = state(p);
-    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"permissions":{"network":m.permissions.network},"envKeys":m.environment,"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false)})
+    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"urlScheme":m.url_scheme,"permissions":{"network":m.permissions.network},"envKeys":m.environment,"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false)})
 }
 pub fn list(base: &Path) -> Result<Value, String> {
     Ok(Value::Array(dirs(base)?.iter().map(|(p, m)| record(p, m)).collect()))
@@ -763,9 +847,10 @@ thread_local! {
     static PLUGIN_LINK_TARGETS: RefCell<HashMap<String,String>> = RefCell::new(HashMap::new());
 }
 
-fn safe_href(value: &str) -> Option<String> {
+fn safe_href(value: &str, allowed_scheme: Option<&str>) -> Option<String> {
     let url = tauri::Url::parse(value).ok()?;
-    matches!(url.scheme(), "http" | "https").then(|| url.to_string())
+    let ok = matches!(url.scheme(), "http" | "https") || Some(url.scheme()) == allowed_scheme;
+    ok.then(|| url.to_string())
 }
 fn safe_title(value: &str) -> String {
     value.chars().filter(|c| !c.is_control()).take(120).collect()
@@ -810,6 +895,8 @@ pub fn sync_trays(app: &AppHandle, list: &Value) -> tauri::Result<()> {
             continue;
         };
         let top = safe_title(first["title"].as_str().unwrap_or(""));
+        // A row may open http(s) or the one scheme this plugin declared, and nothing else.
+        let scheme = plugin["urlScheme"].as_str();
         let menu = Menu::new(app)?;
         menu.append(&MenuItem::new(app, &name, false, None::<&str>)?)?;
         let mut ordinal = 0usize;
@@ -822,7 +909,7 @@ pub fn sync_trays(app: &AppHandle, list: &Value) -> tauri::Result<()> {
             if title.is_empty() {
                 continue;
             }
-            let href = line["options"]["href"].as_str().and_then(safe_href);
+            let href = line["options"]["href"].as_str().and_then(|v| safe_href(v, scheme));
             let item_id = format!("plugin-link:{id}:{index}");
             let item = MenuItem::with_id(app, &item_id, &title, href.is_some(), None::<&str>)?;
             menu.append(&item)?;
@@ -932,5 +1019,107 @@ mod tests {
         thread::sleep(Duration::from_millis(2_100));
         assert!(!base.join("runner-test/cache/late-marker").exists(), "timed-out plugin child kept running");
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_url_scheme_is_optional_scoped_and_never_a_dangerous_one() {
+        let mut good = Manifest {
+            id: "w".into(),
+            name: "Wrapper".into(),
+            entry: "w.sh".into(),
+            refresh_seconds: 60,
+            timeout_seconds: 5,
+            environment: vec![],
+            permissions: Permissions::default(),
+            render: "menu-bar".into(),
+            url_scheme: Some("KIOSK".into()),
+        };
+        validate_manifest(&mut good).unwrap();
+        assert_eq!(good.url_scheme.as_deref(), Some("kiosk"), "scheme is lowercased");
+
+        for bad in ["file", "data", "javascript", "topframe", "http", "a", "kiosk/../x", "KIOSK X", ""] {
+            let mut m = Manifest { url_scheme: Some(bad.into()), ..good.clone() };
+            assert!(validate_manifest(&mut m).is_err(), "{bad} should be refused");
+        }
+
+        // http(s) always work; a custom scheme only when the plugin declared it.
+        assert!(safe_href("https://example.com/x", None).is_some());
+        assert!(safe_href("kiosk://open", None).is_none());
+        assert!(safe_href("kiosk://open", Some("kiosk")).is_some());
+        assert!(safe_href("other://open", Some("kiosk")).is_none());
+        assert!(safe_href("topframe://pause", Some("kiosk")).is_none());
+        // Nothing else sneaks through.
+        assert!(safe_href("javascript:alert(1)", Some("kiosk")).is_none());
+        assert!(safe_href("file:///etc/passwd", None).is_none());
+    }
+
+    #[test]
+    fn a_pasted_plugin_installs_disabled_then_runs_and_prints_a_menu_bar_line() {
+        let base = std::env::temp_dir().join(format!(
+            "topframe-paste-run-{}-{}",
+            std::process::id(),
+            TEMP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&base).unwrap();
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        let blob = json!({
+            "id":"kiosk", "name":"Kiosk", "entry":"kiosk.sh", "refreshSeconds":30,
+            "timeoutSeconds":5, "render":"menu-bar", "urlScheme":"kiosk",
+            "script":"#!/bin/sh\nprintf '%s\\n' 'Kiosk idle'\nprintf -- '---\\n'\nprintf 'Open Kiosk | href=kiosk://open\\n'\n"
+        });
+        install_paste(&base, &blob.to_string()).unwrap();
+        // A pasted plugin is inert until it is enabled on purpose.
+        assert!(run(&base, "kiosk").is_err(), "a pasted plugin must not run while disabled");
+        set_enabled(&base, "kiosk", true).unwrap();
+        let out = run(&base, "kiosk").expect("an enabled pasted plugin should run");
+        let items = out["items"].as_array().cloned().unwrap_or_default();
+        assert_eq!(items[0]["title"], "Kiosk idle");
+        assert!(items[1]["separator"].as_bool().unwrap_or(false));
+        assert_eq!(items[2]["title"], "Open Kiosk");
+        assert_eq!(items[2]["options"]["href"], "kiosk://open");
+        // The declared scheme reaches the record the tray and the dashboard read.
+        assert_eq!(list(&base).unwrap()[0]["urlScheme"], "kiosk");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_pasted_plugin_writes_its_own_script_and_is_refused_the_second_time() {
+        let base = std::env::temp_dir().join(format!(
+            "topframe-paste-test-{}-{}",
+            std::process::id(),
+            TEMP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&base).unwrap();
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+
+        let blob = json!({
+            "id":"pasted", "name":"Pasted", "entry":"go.sh", "refreshSeconds":60,
+            "timeoutSeconds":5, "render":"menu-bar", "script":"#!/bin/sh\necho hello\n"
+        });
+        let made = install_paste(&base, &blob.to_string()).unwrap();
+        assert_eq!(made["id"], "pasted");
+        assert_eq!(made["enabled"], false);
+        assert_eq!(made["permissions"]["network"], false);
+        let dir = base.join("pasted");
+        assert!(dir.join("plugin.json").is_file() && dir.join("go.sh").is_file());
+        assert_eq!(fs::metadata(dir.join("go.sh")).unwrap().permissions().mode() & 0o777, 0o700);
+        // The script is not left inside the manifest we wrote.
+        let written: Value = serde_json::from_slice(&fs::read(dir.join("plugin.json")).unwrap()).unwrap();
+        assert!(written.get("script").is_none());
+        // And the installed plugin is a normal, listable plugin.
+        assert_eq!(list(&base).unwrap()[0]["id"], "pasted");
+
+        // Re-installing the same id is refused, like every other install path.
+        assert!(install_paste(&base, &blob.to_string()).is_err());
+        // A paste with no script, or one that asks for the network, is refused.
+        assert!(install_paste(&base, &json!({"id":"x","name":"X","entry":"x.sh"}).to_string()).is_err());
+        assert!(install_paste(
+            &base,
+            &json!({"id":"n","name":"N","entry":"n.sh","permissions":{"network":true},"script":"#!/bin/sh\n"}).to_string()
+        )
+        .is_err());
+        // The same blob through `install`, which is what the CLI and the UI call.
+        assert!(install(&base, blob.to_string().as_str()).is_err(), "id already taken");
+        let _ = fs::remove_dir_all(&base);
     }
 }

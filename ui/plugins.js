@@ -7,9 +7,10 @@
   async function render(container, call) {
     container.replaceChildren();
     const heading = el("div", "plugin-head");
-    const intro = el("p", "muted", "Install xbar or SwiftBar plugins from a local folder. Plugins stay off until enabled; each run requires an explicit click.");
+    const intro = el("p", "muted", "Install xbar or SwiftBar plugins from a local folder or the gallery, or paste one as JSON. Plugins stay off until enabled; each run requires an explicit click.");
     const refresh = button("Refresh", load);
     const browse = button("Gallery", loadGallery);
+    const pasteToggle = button("Paste plugin", () => { pasteBox.hidden = !pasteBox.hidden; if (!pasteBox.hidden) pasteArea.focus(); });
     const installRow = el("div", "plugin-install");
     const path = el("input", "input"); path.type = "text"; path.placeholder = "Local plugin folder path"; path.setAttribute("aria-label", "Local plugin folder path");
     const install = button("Install", async () => {
@@ -18,7 +19,21 @@
       if (!callOk(r)) { message.textContent = err(r); message.className = "msg err"; return; }
       path.value = ""; message.textContent = `${r.name} installed disabled`; message.className = "msg"; await load();
     });
-    installRow.append(path, install); heading.append(el("h2", "", "Plugins"), browse, refresh); container.append(heading, intro, installRow);
+    installRow.append(path, install);
+    // A plugin can be pasted as one JSON blob: the manifest fields plus a "script". Nothing to prepare on disk.
+    const pasteBox = el("div", "plugin-paste"); pasteBox.hidden = true;
+    const pasteArea = el("textarea", "input"); pasteArea.rows = 9;
+    pasteArea.setAttribute("aria-label", "Plugin JSON to paste");
+    pasteArea.placeholder = '{"id":"kiosk","name":"Kiosk","entry":"kiosk.sh","refreshSeconds":60,"timeoutSeconds":5,"render":"menu-bar","script":"#!/bin/sh\nkiosk state --json\n"}';
+    const pasteInstall = button("Install pasted plugin", async () => {
+      message.className = "msg"; message.textContent = "Installing…";
+      const r = await call("plugin_install", { source: pasteArea.value.trim() });
+      if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); return; }
+      pasteArea.value = ""; pasteBox.hidden = true; message.className = "msg";
+      message.textContent = `${r.name} installed disabled`; await load();
+    });
+    pasteBox.append(pasteArea, el("p", "muted", "Pasted plugins cannot ask for network access. The script is written into the plugin folder like any other install."), pasteInstall);
+    heading.append(el("h2", "", "Plugins"), pasteToggle, browse, refresh); container.append(heading, intro, installRow, pasteBox);
     const message = el("p", "msg"); container.append(message);
     const gallery = el("section", "plugin-gallery"); gallery.hidden = true; container.append(gallery);
     const cards = el("div", "plugin-list"); container.append(cards);

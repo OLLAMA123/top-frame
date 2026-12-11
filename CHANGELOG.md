@@ -1,7 +1,24 @@
 # Changelog
 
-Every release, newest first. Two major releases (**1.0**, **2.0**) with **1.1** and **1.2** in
-between, plus the pre-1.0 prehistory.
+Every release, newest first. **2.x is the current line.** Everything before it is one block, because
+the old 1.x labels were era names, not releases people installed.
+
+## 2.1.0
+
+**Tools, sorted.** The Tools tab was a 16-card column where toggles, power controls and diagnostics
+sat in whatever order they were written. It is now five labelled clusters, and the tab bar finally
+divides its width by the number of tabs.
+
+### New
+
+- **Tools is grouped.** Mode, Focus, Power, Menu bar and Mac, Agents. Same cards, and on a wide
+  window they flow two or three to a row instead of one long stack.
+
+### Fixed
+
+- **The tab bar reserved six columns.** With four tabs, the buttons packed into the left two thirds
+  and the highlight pill was a sixth of the width, so the group looked lopsided with a gap on the
+  right. The bar now divides evenly by the number of tabs it has, and the pill follows.
 
 ## 2.0.1
 
@@ -70,12 +87,12 @@ MCP bridge, and a full docs and trust overhaul.
 - **Settings backups** now roll over before an import, and app updates keep the backup.
 - **The changelog order** was fixed so releases read newest-first.
 
-## 1.2.0
+## Before 2.0
 
-**Themes and Christmas (0.16 – 0.17).** A full theme system, live modules, more tools and alerts, and
+**1.2 · Themes and Christmas (0.16 – 0.17).** A full theme system, live modules, more tools and alerts, and
 the Christmas lights.
 
-### New
+#### New
 
 - **18 themes** in Settings › Appearance, then follow-the-Mac or forced Light/Dark, an accent colour,
   text size (90-125%), a compact density and custom JSON themes. A `Theme: …` command for each.
@@ -97,7 +114,7 @@ the Christmas lights.
   Lights** theme with **twinkling, toggleable Christmas lights**, and every palette written out in
   `docs/THEMES.md`.
 
-### Fixes
+#### Fixes
 
 - **The Welcome sheet closed when saving failed.** It now shows the error and stays open.
 - **A saved theme that no longer exists** (or a mistyped id) left the gallery with nothing selected;
@@ -119,11 +136,9 @@ the Christmas lights.
 - **Changing Temperature or Network speed units did nothing until you reopened the window.** They are
   re-read every tick now.
 
-## 1.1.0
+**1.1 · Power bank (0.15).** Charge a phone from a Mac sitting lid-closed in a bag.
 
-**Power bank (0.15).** Charge a phone from a Mac sitting lid-closed in a bag.
-
-### New
+#### New
 
 - **Power bank mode.** One switch keeps the Mac awake with the lid shut (the USB ports stay powered),
   lets the screen sleep, and turns on macOS Low Power Mode. It also quiets Top Frame: network probes,
@@ -137,16 +152,14 @@ the Christmas lights.
   `topframe powerbank on|off`. Low Power Mode needs the power helper; `topframe helper install` updates
   it once.
 
-### Fixes
+#### Fixes
 
 - **The CPU-temperature cutoff was skipped while the mode was quiet**, so a closed Mac in a bag had no
   overheat guard. It now samples the CPU temperature even while quiet and stops at 85 °C by default.
 
-## 1.0.0
+**1.0 · The refined dashboard (0.14).** Rings, a command palette, a resizable window, and the new look.
 
-**The refined dashboard (0.14).** Rings, a command palette, a resizable window, and the new look.
-
-### New
+#### New
 
 - **Activity Rings.** An "At a glance" card shows CPU, memory, disk and battery (or GPU) as Apple
   Watch-style rings, with a one-word verdict such as "All good" or "CPU high".
@@ -161,7 +174,7 @@ the Christmas lights.
 - **`topframe://` and `barwatch://` links now open the app.** The URL schemes were never registered
   with macOS before.
 
-### Fixes
+#### Fixes
 
 - **Reveal could not bring third-party menu bar icons back** (#30). macOS 27 does not re-place an
   app's icon when a new hiding assertion allows it again; a reveal now releases the assertion and
@@ -173,11 +186,9 @@ the Christmas lights.
 - **Updates keep a rollback copy** (#23): the app being replaced is zipped to Application Support
   first, newest copy only.
 
-## Before 1.0
-
 **0.1 – 0.13.** One menu bar app that replaced Dimble, PingBar and Stats, then grew into a monitor.
 
-### New
+#### New
 
 - **0.1:** the first release merged icon hiding, system stats (CPU, memory, GPU, disks, network,
   battery, sensors, Bluetooth, clocks, top processes) and ping/DNS with captive-portal detection.
@@ -202,7 +213,7 @@ the Christmas lights.
 - **0.13:** new icons; the dashboard opens about 6x faster; pin, Settings search, network reliability,
   the restart reminder, session extension, pause anywhere, and Copy Stats.
 
-### Fixes
+#### Fixes
 
 - **0.13.0:** changing the Lid Action from the menu while the menu was updating could freeze the menu
   bar; a lid preview countdown could replace a real one and the Lid Page stayed open; a save from an

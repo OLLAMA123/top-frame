@@ -448,6 +448,7 @@
         <button role="tab" data-t="tools">${icon("sliders")}Tools</button></nav>
       <main><section class="pane on" id="p-ov"></section><section class="pane" id="p-net"></section><section class="pane" id="p-proc"></section><section class="pane" id="p-tools"></section></main>
       <footer class="ft"><button class="btn" id="b-set">${icon("gear")}Settings</button><button class="btn" id="b-pause"></button><span class="sp"></span><button class="btn" id="b-quit">${icon("power")}Quit</button></footer><div class="toast" id="toast"></div></div>`;
+    $("#tabs").style.setProperty("--tabs", TABS.length);
     $$("#tabs button").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.t)));
     $("#b-set").addEventListener("click", () => call("open_settings"));
     $("#status").addEventListener("click", () => selectTab("net"));
@@ -1168,6 +1169,9 @@
   // ---- Tools tab (built once)
   function buildTools() {
     const p = $("#p-tools");
+    // Cards are cheap to add and hard to find. Five labelled clusters beat a 16-card column.
+    const sec = (title, one) => { const s = el("section", "tsec" + (one ? " one" : "")); s.append(el("h2", "", title)); p.append(s); return s; };
+    tools.sec = { mode: sec("Mode", true), focus: sec("Focus"), power: sec("Power"), bar: sec("Menu bar and Mac"), agents: sec("Agents") };
     const speed = card("Speed test", "gauge", "--net-a", "--cpu-b"), sRow = el("div", "pill"), sRes = el("div");
     const sOut = el("div", "msg", "Measures download, then upload, with Apple's networkQuality and tells you what limits you: Wi-Fi, the line, or bufferbloat. About 30 s; fast lines use 1 GB or more.");
     const lat = (v) => (v == null ? "—" : ms(v));
@@ -1397,7 +1401,9 @@
     );
     quick.append(qRow, qMsg);
     // Everyday controls here; the network tools sit with the rest of the network on its tab.
-    p.append(awake, timer, np, tools.hide, mac, chg, lidC, power, more, quick);
+    tools.sec.focus.append(awake, timer, np);
+    tools.sec.power.append(chg, lidC, power);
+    tools.sec.bar.append(tools.hide, mac, quick, more);
     $("#p-net").append(speed, tr, nt);
   }
 
@@ -1409,14 +1415,14 @@
     sel.addEventListener("change", async () => { sel.disabled = true; const r = await call("mode", sel.value ? { name: sel.value } : { name: "off" }); sel.disabled = false; if (!ok(r)) { toast(errText(r)); return; } drawMode(r); });
     const drawMode = (r) => { if (!ok(r)) return; const active = r.requested || ""; sel.value = active.replaceAll("_", "-"); msg.textContent = active ? `${r.effective || active} · ${r.cost || "normal"} monitoring${r.pending ? " · change pending" : ""}` : "Normal monitoring"; };
     c.append(wrapEl("pill", sel, btn("Undo automatic switch", async () => { const r = await call("mode", { name: "undo" }); if (ok(r)) drawMode(r); else toast(errText(r)); })), msg);
-    p.prepend(c); tools.mode = { sel, msg, draw: drawMode };
+    (tools.sec?.mode || p).append(c); tools.mode = { sel, msg, draw: drawMode };
   }
   async function loadMode() { if (!tools.mode) return; const r = await call("mode"); if (ok(r)) tools.mode.draw(r); }
 
   function buildAgentAudit() {
     const p = $("#p-tools"), agents = card("Agent sessions", "cpu", "--cpu-a", "--cpu-b"), audit = card("Local MCP activity", "activity", "--net-a", "--net-b");
     const agentList = el("div", "list"), auditList = el("div", "list");
-    agents.append(el("div", "sub", "Recent sessions, resource peaks and thermal flags"), agentList); audit.append(el("div", "sub", "Recent local tool calls"), auditList); p.append(agents, audit);
+    agents.append(el("div", "sub", "Recent sessions, resource peaks and thermal flags"), agentList); audit.append(el("div", "sub", "Recent local tool calls"), auditList); (tools.sec?.agents || p).append(agents, audit);
     tools.agentCards = { agentList, auditList };
   }
   async function loadAgentAudit() {

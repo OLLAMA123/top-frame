@@ -158,10 +158,18 @@ pub fn style_of<'a>(cfg: &'a Settings, module: &str) -> &'a str {
     cfg.widgets.get(module).map_or_else(|| default_style(module), String::as_str)
 }
 
+fn quantize_frac(frac: f32) -> f32 {
+    if !frac.is_finite() {
+        return 0.0;
+    }
+    (frac.clamp(0.0, 1.0) * 200.0).round() / 200.0
+}
+
 /// Adds the chart, capsule or ring for `style` next to `block`. Styles that need a history fall
 /// back to a capsule for modules that have none.
 fn styled(style: &str, block: Part, hist: &Arc<[f32]>, max: f32, frac: f32) -> Vec<Part> {
     let style = if hist.is_empty() && matches!(style, "bars" | "line") { "gauge" } else { style };
+    let frac = quantize_frac(frac);
     match style {
         "text" => vec![block],
         "line" => vec![block, Part::Line { vals: hist.clone(), max }],

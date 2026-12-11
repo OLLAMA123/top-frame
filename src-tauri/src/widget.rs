@@ -90,15 +90,19 @@ pub enum Part {
 /// A font with its text attributes, built once: AppKit attribute dictionaries are costly to make
 /// and every measured or drawn string used to build its own.
 struct Style {
-    font: Retained<NSFont>,
     attrs: Retained<NSDictionary<NSString, AnyObject>>,
     kern: f64,
+    cap: f64,
+    descender: f64,
+    widths: std::cell::RefCell<std::collections::HashMap<String, f64>>,
 }
 
 impl Style {
     fn new(font: Retained<NSFont>, kern: f64) -> Self {
         let black = NSColor::blackColor();
         let num = NSNumber::new_f64(kern);
+        let cap = font.capHeight();
+        let descender = font.descender();
         // SAFETY: the keys are AppKit's attribute-name constants and the values are the matching types.
         let attrs = unsafe {
             NSDictionary::from_slices(
@@ -106,22 +110,31 @@ impl Style {
                 &[font.as_ref(), (*black).as_ref(), (*num).as_ref()],
             )
         };
-        Self { font, attrs, kern }
+        Self { attrs, kern, cap, descender, widths: std::cell::RefCell::new(std::collections::HashMap::with_capacity(64)) }
     }
 
     fn cap(&self) -> f64 {
-        self.font.capHeight()
+        self.cap
     }
 
     fn width(&self, s: &str) -> f64 {
+        if let Some(&w) = self.widths.borrow().get(s) {
+            return w;
+        }
         // SAFETY: plain measurement call.
-        unsafe { NSString::from_str(s).sizeWithAttributes(Some(&self.attrs)).width + self.kern }
+        let w = unsafe { NSString::from_str(s).sizeWithAttributes(Some(&self.attrs)).width + self.kern };
+        let mut cache = self.widths.borrow_mut();
+        if cache.len() >= 256 {
+            cache.clear();
+        }
+        cache.insert(s.to_owned(), w);
+        w
     }
 
     /// Draws `s` with its baseline at `baseline` (pixels from the bottom) and left edge at `x`.
     fn draw(&self, s: &str, x: f64, baseline: f64) {
         // `drawAtPoint` puts the bottom of the line box (descender included) at the point.
-        let origin = NSPoint::new(x, baseline + self.font.descender());
+        let origin = NSPoint::new(x, baseline + self.descender);
         // SAFETY: drawing into the current bitmap context set up by `render`.
         unsafe { NSString::from_str(s).drawAtPoint_withAttributes(origin, Some(&self.attrs)) };
     }

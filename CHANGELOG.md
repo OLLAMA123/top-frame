@@ -3,6 +3,21 @@
 Every release, newest first. Two major releases (**1.0**, **2.0**) with **1.1** and **1.2** in
 between, plus the pre-1.0 prehistory.
 
+## 2.0.1
+
+A small release with two changes people asked for.
+
+### Changed
+
+- **The lid action is off by default again, and stays off after a restart.** It used to re-arm itself
+  at launch whenever the power helper was installed, even if you never asked for that. Arming is now a
+  per-session choice: **Settings › Lid action ▸ Arm again every time Top Frame starts** is the switch
+  that keeps it armed across restarts. Setups that already had it on keep behaving exactly as before.
+- **System history and Plugins moved into Settings.** They were dashboard tabs, which made the
+  dashboard six tabs wide for things you open once a month. The dashboard is back to four tabs
+  (Overview, Network, Processes, Tools, ⌘1 to ⌘4), and both pages now live under **Settings › System
+  history** and **Settings › Plugins**. Same content, same export, and ⌘K still finds them.
+
 ## 2.0.0
 
 **The platform (0.18 – 0.20).** Menu bar folders, a plugin runtime and gallery, runtime modes, a local

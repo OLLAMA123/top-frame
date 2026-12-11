@@ -23,7 +23,12 @@ jobs:
       - name: Format
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - name: Clippy
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets -- -D warnings
+        run: |
+          set -o pipefail
+          status=0
+          cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets -- -D warnings 2>&1 | tee clippy-out.txt || status=$?
+          { echo '### clippy'; echo '```'; tail -n 250 clippy-out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
       - name: Tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol
       - uses: actions/setup-node@v4

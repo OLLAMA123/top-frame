@@ -238,6 +238,12 @@ html[data-m=glass] .app > .ft, html[data-m=frosted] .app > .ft { background: var
 .link { border: 0; background: none; color: var(--accent); font-size: 12px; padding: 9px 0 0; font-weight: 500; }
 .banner { display: flex; align-items: center; gap: 10px; padding: 12px 15px; border-radius: var(--r); background: linear-gradient(160deg, rgba(255, 176, 0, .30), rgba(255, 176, 0, .16)); box-shadow: var(--rim), var(--lift); }
 .banner.bad { background: linear-gradient(160deg, rgba(255, 69, 58, .28), rgba(255, 69, 58, .14)); }
+/* A full-width note above the cards. Not `.banner`: that is a one-line flex strip. */
+.pnote { grid-column: 1 / -1; display: block; padding: 14px 18px; }
+.pnote .ch { margin-bottom: 4px; }
+.pnote .sub, .pnote .msg { max-width: 96ch; line-height: 1.5; }
+.pnote .sub { color: var(--fg2); font-size: 12.5px; }
+.pnote .msg { margin-top: 5px; font-size: 12px; }
 .banner b { flex: 1; font-weight: 600; }
 .msg { min-height: 16px; margin-top: 8px; font-size: 11.5px; color: var(--fg2); }
 .msg.err { color: var(--bad); }

@@ -1514,6 +1514,7 @@
   function render(d) {
     applyInstalledTheme(d.theme_install);
     lastDash = d;
+    platformNote(d.platform);
     const p = d.ping, first = p.targets.find((t) => t.last != null), state = p.captive.state, s = d.snap;
     let cls = "off", txt = "No data";
     if (d.paused) { cls = "off"; txt = "Paused"; }
@@ -1528,6 +1529,24 @@
     if (tab === "ov") updateOverview(d);
     if (tab === "net") renderNet(d);
   }
+  // A portable build says what it cannot do yet, once, at the top of the dashboard. On macOS this
+  // never renders: `platform.native` is true and no card is added.
+  function platformNote(plat) {
+    const host = $("#p-ov"); if (!host) return;
+    const existing = $("#platform-note");
+    if (!plat || plat.native) { existing?.remove(); return; }
+    const flags = { "system stats": plat.system_stats, sensors: plat.sensors, battery: plat.battery, "Wi-Fi": plat.wifi, "hide icons": plat.icon_hiding, "keep awake": plat.keep_awake, "charge limit": plat.charge_limit, "lid action": plat.lid_action };
+    const missing = Object.keys(flags).filter((k) => !flags[k]);
+    const card = existing || (() => {
+      const c = tpl(`<div class="card pnote" id="platform-note"><div class="ch"><div class="ib sq" style="--t:#8e8e93">${icon("info")}</div><b>Portable build</b></div><div class="sub"></div><div class="msg"></div></div>`);
+      host.prepend(c);
+      return c;
+    })();
+    const where = plat.os === "windows" ? "on Windows" : plat.os === "linux" ? "on Linux" : "on this platform";
+    set($(".sub", card), `Top Frame ${where} shares the dashboard, settings, plugins, history and CLI. The parts that talk to the system are still macOS only.`);
+    set($(".msg", card), missing.length ? "Not available yet: " + missing.join(", ") + "." : "");
+  }
+
   function renderTools(d) {
     if (tools.awakeInfo) {
       const [n, total] = d.awake_stats || [0, 0];

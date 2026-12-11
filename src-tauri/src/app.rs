@@ -2505,6 +2505,8 @@ async fn on_main<T: Send + 'static>(app: &AppHandle, f: impl FnOnce() -> T + Sen
 
 #[derive(Serialize)]
 struct Dash {
+    /// What this build can do on this OS; the dashboard shows the gaps instead of empty switches.
+    platform: crate::platform::Capabilities,
     snap: Arc<stats::Snapshot>,
     ping: ping::View,
     paused: bool,
@@ -2907,6 +2909,10 @@ fn snapshot_action(app: &AppHandle, st: &AppState, arg: &str) -> Result<Value, S
 
 async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, String> {
     let st = app.state::<AppState>();
+    // Refuse cleanly on a platform that cannot do it yet, instead of failing somewhere deeper.
+    if let Some(msg) = crate::platform::unsupported_action(action) {
+        return Err(msg);
+    }
     match action {
         "toggle" => hide_toggle(app),
         "hide" => {
@@ -3048,6 +3054,7 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
             let paused = lock(&st.cfg).paused;
             return to_json(json!({
                 "version": env!("CARGO_PKG_VERSION"),
+                "platform": crate::platform::capabilities(),
                 "hide": hide::mode(),
                 "hide_supported": hide::supported(),
                 "paused": paused,
@@ -3110,6 +3117,7 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         other => return Err(format!("unknown action `{other}`")),
     }
     to_json(json!({
+        "platform": crate::platform::capabilities(),
         "hide": hide::mode(),
         "hide_supported": hide::supported(),
         "paused": lock(&st.cfg).paused,
@@ -3302,6 +3310,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let cfg = lock(&st.cfg).clone();
             let best_ping_target = network_tools::best_target(&ping).map(|p| p.host.clone());
             to_json(Dash {
+                platform: crate::platform::capabilities(),
                 snap,
                 best_ping_target,
                 theme_install: cfg.theme_install.clone(),

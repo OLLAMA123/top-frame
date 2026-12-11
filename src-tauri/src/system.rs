@@ -158,7 +158,7 @@ fn default_iface() -> Option<String> {
         *cache = Some((Instant::now(), found.clone()));
         return found;
     }
-    cache.as_ref().map(|(_, v)| v).cloned()
+    cache.as_ref().and_then(|(_, v)| v.clone())
 }
 
 fn vpn_on_route(ifaces: &[crate::stats::Iface], route_iface: Option<&str>) -> Option<(String, String)> {

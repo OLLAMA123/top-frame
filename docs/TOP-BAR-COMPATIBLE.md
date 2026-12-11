@@ -1,23 +1,21 @@
 # Top-bar compatible apps
 
 Top Frame shows a line in the menu bar and a small dropdown per plugin. That is enough to **drive a
-separate app**: the plugin is a five-line script, the app does the work. This page is the convention
-for that, so any app can be wrapped the same way.
+separate app**: the plugin is a short script, the app does the work. This page is the convention for
+that, so any app can be wrapped the same way.
 
 It is not a way to embed another app. A plugin is a sandboxed script with no window and no network;
-it cannot create a window or take over the screen. It can run a command and print a line, so the app
+it cannot create a window or take over the screen. It can run a command and print lines, so the app
 it wraps must expose a command-line interface.
 
 ## The contract
 
-An app is **top-bar compatible** if it ships a binary that answers two questions and can be opened
-by URL:
+An app is **top-bar compatible** if it ships a binary that answers two questions:
 
 | Command | Must print | Example |
 | --- | --- | --- |
 | `app state` | exactly one short line for the menu bar (ASCII or one emoji) | `Kiosk idle` |
-| `app state --json` | one JSON object, for the dropdown and for the dashboard | `{"locked":false}` |
-| `app://open` | a URL scheme that opens the app | `kiosk://open` |
+| `app state --json` | one JSON object, for later use | `{"locked":false}` |
 
 Rules that make a good citizen:
 
@@ -25,8 +23,6 @@ Rules that make a good citizen:
 - **Exit 0 with a line even when idle.** A blank first line makes the menu bar item look empty.
 - **Never print a password or a secret** in either mode. The plugin's output is visible in the menu
   bar and in the dashboard preview.
-- **Never let the URL scheme perform a privileged action.** `open` opens; anything that changes state
-  must be confirmed inside the app, with the app's own authentication.
 - **Be fast.** The plugin's `timeoutSeconds` kills a slow command, so the state call should read a
   cached file, not start the app.
 
@@ -40,21 +36,27 @@ with your name.
   "id": "kiosk",
   "name": "Kiosk",
   "entry": "kiosk.sh",
-  "refreshSeconds": 60,
+  "refreshSeconds": 30,
   "timeoutSeconds": 5,
   "render": "menu-bar",
-  "script": "#!/bin/sh\n# The app answers with one short line; the wrapper just prints it.\nline=$(/usr/local/bin/kiosk state 2>/dev/null)\nprintf '%s\\n' \"${line:-Kiosk unavailable}\"\nprintf -- '---\\n'\nprintf 'Open Kiosk | href=kiosk://open\\n'\nprintf 'Lock to a page... | href=kiosk://open\\n'\n"
+  "urlScheme": "kiosk",
+  "script": "#!/bin/sh\nBIN=\"\"\nfor p in /usr/local/bin/kiosk /opt/homebrew/bin/kiosk \"$HOME/.local/bin/kiosk\"; do\n  [ -x \"$p\" ] && BIN=\"$p\" && break\ndone\nif [ -z \"$BIN\" ]; then\n  printf '%s\\n' 'Kiosk not installed'\nelse\n  line=$(\"$BIN\" state 2>/dev/null)\n  printf '%s\\n' \"${line:-Kiosk unavailable}\"\nfi\nprintf -- '---\\n'\nprintf 'Open Kiosk | href=kiosk://open\\n'\n"
 }
 ```
 
 What each part does:
 
 - `render: "menu-bar"` keeps it out of the dashboard and puts the first line in the menu bar.
-- `refreshSeconds: 60` re-runs the state line every minute. Set it to `15` if you want a countdown
-  to tick faster; every plugin run costs a process, so do not go below `15`.
+- `refreshSeconds: 30` re-runs the state line every half minute. Every run costs a process, so do not
+  go below `15`.
 - The first `printf` is the menu bar line, `---` starts the dropdown, and each row after it is a
-  title with an `href`, which Top Frame opens in the default browser (so a `kiosk://` link hands off
-  to the app).
+  title with an `href`.
+- **`urlScheme` is what lets a row open your app.** A row's `href` may be `http` or `https` always;
+  a custom scheme is allowed only if the manifest declares it. Without `urlScheme`, Top Frame drops a
+  `kiosk://…` href and the row appears greyed out. Declare exactly one scheme, and never make it a
+  real privileged action — the row opens the app, and the app does its own authenticating.
+- `http`, `https`, `file`, `data`, `javascript`, `blob`, `topframe` and `topframe-lid` can never be
+  declared as a plugin's scheme.
 - No `environment` and no `permissions.network`: the wrapper needs neither, and a pasted plugin
   cannot request the network anyway.
 
@@ -75,6 +77,7 @@ $ topframe plugin run kiosk
 
 - [ ] `app state` prints one short line, exit 0, no secrets.
 - [ ] `app state --json` prints one object.
-- [ ] `app://open` opens the app and does nothing else.
+- [ ] The wrapper declares `urlScheme` for the one scheme it opens, and opening it does nothing but
+      bring the app forward.
 - [ ] The state call reads a cached value and returns in well under the timeout.
 - [ ] The wrapper is installed disabled, then enabled deliberately.

@@ -13,9 +13,13 @@ plus its own script — and Top Frame writes the package itself.
 - **Paste a plugin** in Settings → Plugins. The blob carries the manifest and a `script` string that
   becomes the entry file, so there is nothing to prepare on disk. `topframe plugin install
   ~/Downloads/thing.json` installs the same way, and the UI and the CLI share one code path.
+- **`urlScheme`**: a plugin may declare one custom URL scheme that its dropdown rows can open, so a
+  wrapper can hand a click back to the app it drives. A row's `href` is still `http`/`https` only by
+  default, and `file`, `data`, `javascript`, `blob`, `topframe` and `topframe-lid` can never be
+  declared.
 - **[docs/TOP-BAR-COMPATIBLE.md](docs/TOP-BAR-COMPATIBLE.md)**: the convention for wrapping a
-  separate app in a menu-bar plugin — a `state` command, a `state --json` object, and a URL scheme —
-  with a copy-pasteable example and a checklist.
+  separate app in a menu-bar plugin — a `state` command, a `state --json` object, and the one scheme
+  it opens — with a copy-pasteable example and a checklist.
 
 ### Changed
 

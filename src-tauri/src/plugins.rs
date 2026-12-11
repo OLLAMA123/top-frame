@@ -46,6 +46,10 @@ pub struct Manifest {
     pub permissions: Permissions,
     #[serde(default = "default_render")]
     pub render: String,
+    /// One custom URL scheme this plugin's dropdown rows may open, so a wrapper can hand a click
+    /// back to the app it drives. Everything else in a row's `href` is still http(s) only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url_scheme: Option<String>,
 }
 fn default_refresh() -> u32 {
     60
@@ -78,6 +82,13 @@ fn validate_manifest(m: &mut Manifest) -> Result<(), String> {
     if m.render.is_empty() {
         m.render = "both".into();
     }
+    if let Some(scheme) = m.url_scheme.as_deref() {
+        let scheme = scheme.to_ascii_lowercase();
+        if !valid_url_scheme(&scheme) {
+            return Err("urlScheme must be a short scheme name, and not file, data, javascript or topframe".into());
+        }
+        m.url_scheme = Some(scheme);
+    }
     if !matches!(m.render.as_str(), "menu-bar" | "dashboard" | "both") {
         return Err("render must be menu-bar, dashboard, or both".into());
     }
@@ -105,6 +116,17 @@ fn checked_manifest(path: &Path) -> Result<Manifest, String> {
     }
     Ok(m)
 }
+/// A scheme a plugin may open: RFC 3986 shape, lowercase, short, and never one that can read a
+/// file, run script or drive Top Frame itself.
+fn valid_url_scheme(scheme: &str) -> bool {
+    let mut chars = scheme.chars();
+    let ok_start = chars.next().is_some_and(|c| c.is_ascii_lowercase());
+    let ok_body = scheme.len() >= 2
+        && scheme.len() <= 32
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '+' | '-' | '.'));
+    ok_start && ok_body && !matches!(scheme, "http" | "https" | "file" | "data" | "javascript" | "blob" | "topframe" | "topframe-lid")
+}
+
 fn valid_env_key(s: &str) -> bool {
     !s.is_empty() && s.len() <= 64 && s.bytes().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_') && !blocked_env_key(s)
 }
@@ -498,7 +520,7 @@ fn write_state(p: &Path, v: &Value) -> Result<(), String> {
 }
 fn record(p: &Path, m: &Manifest) -> Value {
     let s = state(p);
-    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"permissions":{"network":m.permissions.network},"envKeys":m.environment,"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false)})
+    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"urlScheme":m.url_scheme,"permissions":{"network":m.permissions.network},"envKeys":m.environment,"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false)})
 }
 pub fn list(base: &Path) -> Result<Value, String> {
     Ok(Value::Array(dirs(base)?.iter().map(|(p, m)| record(p, m)).collect()))
@@ -825,9 +847,10 @@ thread_local! {
     static PLUGIN_LINK_TARGETS: RefCell<HashMap<String,String>> = RefCell::new(HashMap::new());
 }
 
-fn safe_href(value: &str) -> Option<String> {
+fn safe_href(value: &str, allowed_scheme: Option<&str>) -> Option<String> {
     let url = tauri::Url::parse(value).ok()?;
-    matches!(url.scheme(), "http" | "https").then(|| url.to_string())
+    let ok = matches!(url.scheme(), "http" | "https") || Some(url.scheme()) == allowed_scheme;
+    ok.then(|| url.to_string())
 }
 fn safe_title(value: &str) -> String {
     value.chars().filter(|c| !c.is_control()).take(120).collect()
@@ -872,6 +895,8 @@ pub fn sync_trays(app: &AppHandle, list: &Value) -> tauri::Result<()> {
             continue;
         };
         let top = safe_title(first["title"].as_str().unwrap_or(""));
+        // A row may open http(s) or the one scheme this plugin declared, and nothing else.
+        let scheme = plugin["urlScheme"].as_str();
         let menu = Menu::new(app)?;
         menu.append(&MenuItem::new(app, &name, false, None::<&str>)?)?;
         let mut ordinal = 0usize;
@@ -884,7 +909,7 @@ pub fn sync_trays(app: &AppHandle, list: &Value) -> tauri::Result<()> {
             if title.is_empty() {
                 continue;
             }
-            let href = line["options"]["href"].as_str().and_then(safe_href);
+            let href = line["options"]["href"].as_str().and_then(|v| safe_href(v, scheme));
             let item_id = format!("plugin-link:{id}:{index}");
             let item = MenuItem::with_id(app, &item_id, &title, href.is_some(), None::<&str>)?;
             menu.append(&item)?;
@@ -994,6 +1019,38 @@ mod tests {
         thread::sleep(Duration::from_millis(2_100));
         assert!(!base.join("runner-test/cache/late-marker").exists(), "timed-out plugin child kept running");
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_url_scheme_is_optional_scoped_and_never_a_dangerous_one() {
+        let mut good = Manifest {
+            id: "w".into(),
+            name: "Wrapper".into(),
+            entry: "w.sh".into(),
+            refresh_seconds: 60,
+            timeout_seconds: 5,
+            environment: vec![],
+            permissions: Permissions::default(),
+            render: "menu-bar".into(),
+            url_scheme: Some("KIOSK".into()),
+        };
+        validate_manifest(&mut good).unwrap();
+        assert_eq!(good.url_scheme.as_deref(), Some("kiosk"), "scheme is lowercased");
+
+        for bad in ["file", "data", "javascript", "topframe", "http", "a", "kiosk/../x", "KIOSK X", ""] {
+            let mut m = Manifest { url_scheme: Some(bad.into()), ..good.clone() };
+            assert!(validate_manifest(&mut m).is_err(), "{bad} should be refused");
+        }
+
+        // http(s) always work; a custom scheme only when the plugin declared it.
+        assert!(safe_href("https://example.com/x", None).is_some());
+        assert!(safe_href("kiosk://open", None).is_none());
+        assert!(safe_href("kiosk://open", Some("kiosk")).is_some());
+        assert!(safe_href("other://open", Some("kiosk")).is_none());
+        assert!(safe_href("topframe://pause", Some("kiosk")).is_none());
+        // Nothing else sneaks through.
+        assert!(safe_href("javascript:alert(1)", Some("kiosk")).is_none());
+        assert!(safe_href("file:///etc/passwd", None).is_none());
     }
 
     #[test]

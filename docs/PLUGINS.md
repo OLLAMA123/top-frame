@@ -21,6 +21,11 @@ A local package is a folder containing `plugin.json` and an executable entry poi
 }
 ```
 
+`render` is `menu-bar`, `dashboard` or `both`. The optional `urlScheme` names one custom URL scheme
+that this plugin's dropdown rows may open, which is how a wrapper hands a click back to the app it
+drives; `http` and `https` rows always work and dangerous schemes can never be declared. See
+[TOP-BAR-COMPATIBLE.md](TOP-BAR-COMPATIBLE.md).
+
 ## Pasting a plugin
 
 The three install paths are a folder, a gallery entry, and **a blob you paste**. In

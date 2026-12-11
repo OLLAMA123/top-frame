@@ -36,6 +36,7 @@ mod mouse;
 mod netapps;
 mod network_tools;
 mod ping;
+mod platform;
 mod plugins;
 mod rpc;
 #[cfg(target_os = "macos")]
@@ -96,6 +97,7 @@ Usage: topframe [COMMAND]
   mcp [token | --socket PATH]
                       serve local MCP over stdio or a private socket
   stats               print CPU, memory, disk, network, battery and ping as plain text
+  platform            print what this build can do on this operating system
   quit                quit the menu bar app
 
 Also: topframe://toggle, topframe://reveal-all, topframe://timer?minutes=25,
@@ -132,6 +134,7 @@ const COMMANDS: &[&str] = &[
     "mode",
     "dvr",
     "stats",
+    "platform",
     "quit",
     "help",
     "version",
@@ -143,6 +146,13 @@ fn cli(cmd: &str, arg: Option<&str>) -> i32 {
     match cmd {
         "help" => print!("{HELP}"),
         "version" => println!("topframe {}", env!("CARGO_PKG_VERSION")),
+        // Answered from the compiled-in contract, so it works even when the app is not running.
+        "platform" => {
+            let caps = platform::capabilities();
+            println!("{}", caps.summary());
+            println!();
+            println!("{}", serde_json::to_string_pretty(&caps).unwrap_or_default());
+        }
         action => {
             let arg = match (action, arg) {
                 ("awake", None) => "toggle",

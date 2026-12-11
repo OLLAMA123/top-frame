@@ -3,6 +3,35 @@
 Every release, newest first. **2.x is the current line.** Everything before it is one block, because
 the old 1.x labels were era names, not releases people installed.
 
+## 2.2.0
+
+**Foundations for Windows and Linux.** No new macOS features and no behaviour change on the Mac: this
+is the platform boundary, made explicit, plus the measurement of what the port still needs.
+
+### New
+
+- **`topframe platform`** prints what the build in front of you can do, feature by feature, and works
+  even when the app is not running. `status` carries the same object, so scripts and the dashboard
+  cannot disagree about it.
+- **A Portable build card** on the dashboard of any platform that is not macOS, listing the features
+  that are not there yet instead of offering switches that would do nothing.
+- **[docs/PLATFORMS.md](docs/PLATFORMS.md)**: the status matrix, the boundary contract, the measured
+  gap, and the order the port should go in.
+
+### Changed
+
+- **Platform-bound commands refuse cleanly.** Hiding icons, the charge limit, the lid action, Wi-Fi
+  details, sensors and menu bar spacing are now gated on the platform contract, so a build that
+  cannot do them says so instead of failing somewhere deeper.
+
+### Notes
+
+- The new **Platforms** workflow compiles the tree for Windows and Linux on a schedule and publishes
+  the remaining error list as a build artifact. Today that is 161 errors across 18 files, all
+  mechanical: Unix process control, resource limits, Unix-only std and tokio types, and Objective-C
+  imports in files that are otherwise portable.
+- 3.0 is the release where Windows and Linux actually run. The version moves then, not now.
+
 ## 2.1.0
 
 **Tools, sorted.** The Tools tab was a 16-card column where toggles, power controls and diagnostics

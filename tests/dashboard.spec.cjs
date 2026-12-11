@@ -1,8 +1,8 @@
 const { test, expect } = require("@playwright/test");
 
-test("DVR renders byte memory, event scrubber and history charts", async ({ page }) => {
-  await page.goto("/index.html#mock-dvr");
-  await expect(page.getByRole("tab", { name: "DVR" })).toHaveAttribute("aria-selected", "true");
+test("system history renders byte memory, event scrubber and charts", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "System history" }).click();
   await expect(page.getByRole("slider", { name: "History time" })).toBeVisible();
   await expect(page.getByText("Memory", { exact: true }).last()).toBeVisible();
   await expect(page.getByText("45.0 GB")).toBeVisible();

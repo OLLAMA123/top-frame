@@ -358,6 +358,7 @@ How the pieces fit together, and what each process is allowed to do: **[docs/SEC
 - **Icon hiding is experimental.** It uses a private macOS 27 API (`MenuBarClientCore` assessment mode, the same mechanism Dimble relies on). The call is accepted on macOS 27.2.1 and the Hidden / Revealed / All switching works, but the visual result — including whether Top Frame's own items stay visible while others are hidden — is **not fully verified** by the author (no screen-recording or accessibility access while developing). Hotkeys, `topframe reveal` and `topframe://reveal-all` always work even if the icons are gone. Apple may change the API in any point release. Hiding can only work per app, as in Dimble, and running from an unbundled dev binary has no bundle id and hides its own items too.
 - **Not notarized.** The build is ad-hoc signed; see the Gatekeeper note above.
 - **Apple silicon first.** Release builds are universal but have only been tested on arm64.
+- **macOS only, for now.** Windows and Linux are in progress, not supported: the shared half (dashboard, settings, plugins, history, CLI, MCP) is written to be portable, but the crate does not compile for those targets yet, so there is no download for them. `topframe platform` prints what the build in front of you can actually do. See [docs/PLATFORMS.md](docs/PLATFORMS.md) for the state of the port and what 3.0 means.
 - **Some Control Center extras** (AirDrop, Focus, a running timer) are removed by macOS itself while hiding is active and return when it ends.
 - **Notifications** are delivered with `osascript`, so macOS attributes them to *Script Editor*.
 - **Wi-Fi network names** need a one-time Location Services permission (macOS rule); Top Frame never reads your location. Fan control is not offered.
@@ -378,6 +379,7 @@ Found a visual problem with icon hiding, or a fix? **We want to hear it** — op
 | [docs/COMPARISON.md](docs/COMPARISON.md) | Feature-by-feature parity with the apps it replaces |
 | [docs/THEMES.md](docs/THEMES.md) | All 23 themes, palette by palette |
 | [docs/SECURITY_ARCHITECTURE.md](docs/SECURITY_ARCHITECTURE.md) | Privilege model, IPC socket and the root helper |
+| [docs/PLATFORMS.md](docs/PLATFORMS.md) | macOS, Windows and Linux: what is portable, the boundary contract, and the state of the port |
 | [docs/MODES.md](docs/MODES.md) | The planned runtime modes (Gaming, Work, Battery saver) |
 | [docs/1.0-BRIEF.md](docs/1.0-BRIEF.md) | The platform build brief and prompt: folders, plugins, agent bridge |
 | [docs/KNOWN-BUGS.md](docs/KNOWN-BUGS.md) | The open bug backlog to clear in 2.x |

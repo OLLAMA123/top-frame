@@ -17,8 +17,17 @@
     return e;
   };
   const wrapEl = (cls, ...kids) => { const d = el("div", cls); d.append(...kids); return d; };
+  const tplCache = new Map();
   /** Builds an element from a trusted static template (never put data into these). */
-  const tpl = (html) => { const d = document.createElement("div"); d.innerHTML = html.trim(); return d.firstElementChild; };
+  const tpl = (html) => {
+    const key = html.trim();
+    if (key.length <= 256) {
+      let t = tplCache.get(key);
+      if (!t) { t = document.createElement("template"); t.innerHTML = key; if (tplCache.size >= 128) tplCache.clear(); tplCache.set(key, t); }
+      return t.content.firstElementChild.cloneNode(true);
+    }
+    const d = document.createElement("div"); d.innerHTML = key; return d.firstElementChild;
+  };
   const refs = (node) => { const r = {}; $$("[data-r]", node).forEach((n) => (r[n.dataset.r] = n)); return r; };
   const call = async (cmd, args) => {
     const initialKey = cmd === "settings_get" ? (initialState.settings ? "settings" : "settings_get") : cmd;
@@ -303,13 +312,16 @@
     const c = tpl(`<section class="card rings-card"><div class="ch">${badge("activity", "--ping-a", "--ping-b")}<div class="ct">At a glance</div><div class="grow"></div><span class="chip" data-r="verdict">—</span></div>
       <div class="rings"><svg viewBox="0 0 120 120"><defs>${defs}</defs>${arcs}</svg><div class="alist">${rows}</div></div></section>`);
     const r = refs(c);
+    const arcEls = RINGS.map(([k]) => $(`.arp[data-k=${k}]`, c));
+    const valEls = RINGS.map(([k]) => $(`[data-v=${k}]`, c));
+    const battLbl = $("[data-l=batt]", c);
     c.update = (d) => {
       const s = d.snap, busy = [];
       RINGS.forEach(([k, label, , , f], i) => {
         const v = f(s), has = v != null, frac = has ? Math.min(1, Math.max(0, v / 100)) : 0;
-        css($(`.arp[data-k=${k}]`, c), "strokeDashoffset", (C[i] * (1 - frac)).toFixed(1));
-        if (k === "batt") set($("[data-l=batt]", c), s.battery ? "Battery" : "GPU");
-        set($(`[data-v=${k}]`, c), has ? pct(v) : "—");
+        css(arcEls[i], "strokeDashoffset", (C[i] * (1 - frac)).toFixed(1));
+        if (k === "batt") set(battLbl, s.battery ? "Battery" : "GPU");
+        set(valEls[i], has ? pct(v) : "—");
         if (has && k !== "batt" && v >= 90) busy.push(label + " high");
       });
       if (s.battery && !s.battery.on_ac && !s.battery.charging && s.battery.percent <= (d.battery_low_pct ?? 20)) busy.push("Battery low");
@@ -783,10 +795,11 @@
     ["GPU", (l) => l.includes("gpu"), "avg"],
   ];
   function sensorRows(temps) {
+    const lower = temps.map((t) => [t, t.label.toLowerCase()]);
     const used = new Set(), rows = [];
     SENSOR_GROUPS.forEach(([name, test, how]) => {
-      const m = temps.filter((t) => test(t.label.toLowerCase()));
-      m.forEach((t) => used.add(t));
+      const m = [];
+      for (const [t, l] of lower) if (test(l)) { m.push(t); used.add(t); }
       if (m.length) { const v = how === "avg" ? m.reduce((a, t) => a + t.c, 0) / m.length : Math.max(...m.map((t) => t.c)); rows.push([name, tmp(v)]); }
     });
     temps.filter((t) => !used.has(t)).forEach((t) => rows.push([t.label, tmp(t.c)]));
@@ -824,15 +837,15 @@
     m.ring.set(mp / 100, String(Math.round(mp)), "%", "Used");
     set(mr.tot, `${gbn(s.mem_used)} of ${gbn(s.mem_total)} GB`);
     set(mr.line, `${gb(s.mem_free + s.mem_cached)} available`);
-    if (!mr.stack.children.length) {
-      ramParts.forEach(([, , col]) => { const i = el("i"); i.style.background = `var(${col})`; mr.stack.append(i); });
-      ramParts.slice(0, 4).forEach(([n, , col]) => {
+    if (!mr.stackEls) {
+      mr.stackEls = ramParts.map(([, , col]) => { const i = el("i"); i.style.background = `var(${col})`; mr.stack.append(i); return i; });
+      mr.legendVals = ramParts.slice(0, 4).map(([n, , col]) => {
         const sp = el("span"), dot = el("i"), v = el("b"); dot.style.background = `var(${col})`; v.style.cssText = "font-weight:600;color:var(--fg)";
-        sp.append(dot, v, document.createTextNode(n)); mr.legend.append(sp);
+        sp.append(dot, v, document.createTextNode(n)); mr.legend.append(sp); return v;
       });
     }
-    [...mr.stack.children].forEach((i, k) => css(i, "width", (100 * s[ramParts[k][1]]) / Math.max(1, s.mem_total) + "%"));
-    [...mr.legend.children].forEach((sp, k) => set(sp.children[1], gb(s[ramParts[k][1]]) + " "));
+    mr.stackEls.forEach((i, k) => css(i, "width", (100 * s[ramParts[k][1]]) / Math.max(1, s.mem_total) + "%"));
+    mr.legendVals.forEach((v, k) => set(v, gb(s[ramParts[k][1]]) + " "));
     set(mr.swap, s.swap_total ? `Swap ${gb(s.swap_used)} of ${gb(s.swap_total)}` : "No swap in use");
     const pr = ["", "Pressure normal", "Pressure rising", "Pressure critical"][s.mem_pressure];
     swap(mr.chip, pr || "", () => (pr ? [chip(pr, s.mem_pressure === 2 ? "warn" : s.mem_pressure === 3 ? "bad" : "")] : []));

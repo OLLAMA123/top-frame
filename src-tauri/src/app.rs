@@ -225,15 +225,17 @@ fn menu_rows(cfg: &Settings, s: &stats::Snapshot, v: &ping::View) -> Vec<String>
 /// `▁▃▅█` blocks for latencies, `·` for a lost probe.
 fn sparkline(hist: &[Option<f32>]) -> String {
     const BLOCKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-    let ok: Vec<f32> = hist.iter().flatten().copied().collect();
-    let (lo, hi) = (ok.iter().copied().fold(f32::MAX, f32::min), ok.iter().copied().fold(0.0, f32::max));
-    hist.iter()
-        .map(|v| match v {
+    let (lo, hi) = hist.iter().flatten().fold((f32::MAX, 0.0_f32), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+    let mut out = String::with_capacity(hist.len() * 3);
+    for v in hist {
+        let ch = match v {
             None => '·',
             Some(_) if hi - lo < 0.5 => BLOCKS[1],
             Some(v) => BLOCKS[(((v - lo) / (hi - lo)) * 7.0).round().clamp(0.0, 7.0) as usize],
-        })
-        .collect()
+        };
+        out.push(ch);
+    }
+    out
 }
 
 /// The menu rows as plain text (`topframe stats`, "Copy Stats").
@@ -1626,9 +1628,10 @@ fn spawn_sampler(app: AppHandle) {
                         && cfg.alerts.bluetooth_low
                         && bluetooth_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(30));
                     let has = |m: &str| !quiet && cfg.bar.iter().any(|b| b == m);
+                    let chart = |m: &str| has(m) && matches!(bar::style_of(&cfg, m), "bars" | "line");
                     let aw = &cfg.awake;
                     let want = stats::Want {
-                        charts: [has("cpu"), has("mem"), has("gpu"), has("net"), false],
+                        charts: [chart("cpu"), chart("mem"), chart("gpu"), chart("net"), false],
                         quiet,
                         gpu: has("gpu") || dvr_due || cfg.agent_history && cost == modes::Cost::Normal,
                         battery: quiet

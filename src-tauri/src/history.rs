@@ -67,10 +67,17 @@ pub const APPS_PER_DAY: usize = 20;
 
 /// Apps by traffic, largest first.
 pub fn top_apps(apps: &BTreeMap<String, (u64, u64)>, n: usize) -> Vec<(String, u64, u64)> {
-    let mut v: Vec<(String, u64, u64)> = apps.iter().map(|(k, (d, u))| (k.clone(), *d, *u)).collect();
-    v.sort_by(|a, b| (b.1 + b.2).cmp(&(a.1 + a.2)).then_with(|| a.0.cmp(&b.0)));
-    v.truncate(n);
-    v
+    if n == 0 || apps.is_empty() {
+        return Vec::new();
+    }
+    let mut v: Vec<(&String, u64, u64)> = apps.iter().map(|(k, (d, u))| (k, *d, *u)).collect();
+    let cmp = |a: &(&String, u64, u64), b: &(&String, u64, u64)| (b.1 + b.2).cmp(&(a.1 + a.2)).then_with(|| a.0.cmp(b.0));
+    if v.len() > n {
+        v.select_nth_unstable_by(n - 1, cmp);
+        v.truncate(n);
+    }
+    v.sort_unstable_by(cmp);
+    v.into_iter().map(|(k, d, u)| (k.clone(), d, u)).collect()
 }
 
 impl Usage {

@@ -45,10 +45,13 @@ fn rows<T: DeserializeOwned>(path: &Path) -> io::Result<Vec<T>> {
         return Err(io::Error::other("recording exceeded its size cap"));
     }
     let mut out = Vec::new();
-    for line in BufReader::new(file).lines() {
-        if let Ok(item) = serde_json::from_str(&line?) {
+    let mut reader = BufReader::new(file);
+    let mut line = String::new();
+    while reader.read_line(&mut line)? > 0 {
+        if let Ok(item) = serde_json::from_str(line.trim_end()) {
             out.push(item);
         }
+        line.clear();
     }
     Ok(out)
 }

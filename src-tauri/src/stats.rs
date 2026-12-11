@@ -455,7 +455,12 @@ impl Sampler {
         self.last = Instant::now();
         self.n += 1;
 
-        self.sys.refresh_memory();
+        let mem = mach::memory();
+        if mem.is_some() {
+            self.sys.refresh_memory_specifics(MemoryRefreshKind::nothing().with_swap());
+        } else {
+            self.sys.refresh_memory();
+        }
 
         // CPU from the Mach tick counters (total, user / system / idle, per core). sysinfo reads
         // the same counters again, so it only runs when they are not available yet.
@@ -558,7 +563,6 @@ impl Sampler {
         }
 
         let cpu = if from_ticks { (100.0 - self.load.idle).clamp(0.0, 100.0) } else { self.sys.global_cpu_usage() };
-        let mem = mach::memory();
         let mem_total = self.sys.total_memory();
         // Activity Monitor's "Memory Used" when the Mach numbers are available.
         let mem_used = mem.map_or_else(|| self.sys.used_memory(), |m| m.used().min(mem_total));
@@ -611,7 +615,7 @@ impl Sampler {
             today_down: self.usage.down,
             today_up: self.usage.up,
             apps_today: if want.detail { history::top_apps(&self.usage.apps, 8) } else { vec![] },
-            apps_total: self.usage.apps.values().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1)),
+            apps_total: if want.detail { self.usage.apps.values().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1)) } else { (0, 0) },
             ..Snapshot::default()
         };
 
@@ -707,16 +711,31 @@ fn read_temps(c: &Components) -> Vec<Temp> {
     t
 }
 
+fn contains_ascii_nocase(haystack: &str, needle: &[u8]) -> bool {
+    haystack.as_bytes().windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle))
+}
+
 /// Average of the CPU-ish and GPU-ish sensors (Apple Silicon names them `PMU tdie*`,
 /// `*ACC*`, `GPU*`; Intel Macs say `CPU`/`GPU`).
 pub fn summarize_temps(t: &[Temp]) -> (Option<f32>, Option<f32>) {
-    let avg = |pred: &dyn Fn(&str) -> bool| {
-        let v: Vec<f32> = t.iter().filter(|x| pred(&x.label.to_lowercase())).map(|x| x.c).collect();
-        (!v.is_empty()).then(|| v.iter().sum::<f32>() / v.len() as f32)
-    };
-    let gpu = avg(&|l| l.contains("gpu"));
-    let cpu = avg(&|l| l.contains("cpu") || l.contains("tdie") || l.contains("pacc") || l.contains("eacc") || l.contains("soc"));
-    (cpu, gpu)
+    let (mut cpu_sum, mut cpu_n, mut gpu_sum, mut gpu_n) = (0.0_f32, 0u32, 0.0_f32, 0u32);
+    for x in t {
+        let l = &x.label;
+        if contains_ascii_nocase(l, b"gpu") {
+            gpu_sum += x.c;
+            gpu_n += 1;
+        }
+        if contains_ascii_nocase(l, b"cpu")
+            || contains_ascii_nocase(l, b"tdie")
+            || contains_ascii_nocase(l, b"pacc")
+            || contains_ascii_nocase(l, b"eacc")
+            || contains_ascii_nocase(l, b"soc")
+        {
+            cpu_sum += x.c;
+            cpu_n += 1;
+        }
+    }
+    ((cpu_n > 0).then(|| cpu_sum / cpu_n as f32), (gpu_n > 0).then(|| gpu_sum / gpu_n as f32))
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -792,20 +811,25 @@ impl Procs {
             .map(|(pid, p)| {
                 let io = p.disk_usage();
                 let mut group_pid = pid.as_u32();
-                let mut seen = std::collections::HashSet::new();
-                while seen.insert(group_pid) {
+                for _ in 0..32 {
                     let Some(Some(parent)) = parent_map.get(&group_pid).map(|x| x.0) else { break };
-                    if parent <= 1 || !parent_map.contains_key(&parent) {
+                    if parent <= 1 || parent == group_pid || !parent_map.contains_key(&parent) {
                         break;
                     }
                     group_pid = parent;
                 }
+                let name = parent_map.get(&pid.as_u32()).map(|x| x.1.clone()).unwrap_or_else(|| p.name().to_string_lossy().into_owned());
+                let group_name = if group_pid == pid.as_u32() {
+                    name.clone()
+                } else {
+                    parent_map.get(&group_pid).map(|x| x.1.clone()).unwrap_or_else(|| name.clone())
+                };
                 Proc {
                     pid: pid.as_u32(),
-                    name: p.name().to_string_lossy().into_owned(),
+                    name,
                     parent_pid: p.parent().map(|pp| pp.as_u32()),
                     group_pid,
-                    group_name: parent_map.get(&group_pid).map(|x| x.1.clone()).unwrap_or_else(|| p.name().to_string_lossy().into_owned()),
+                    group_name,
                     start_secs: p.start_time(),
                     cpu: p.cpu_usage(),
                     mem: footprint(pid.as_u32()).unwrap_or_else(|| p.memory()),
@@ -814,10 +838,17 @@ impl Procs {
             })
             .collect();
         let top = |key: &dyn Fn(&Proc) -> f64| {
-            let mut v = all.clone();
-            v.sort_by(|a, b| key(b).total_cmp(&key(a)));
-            v.truncate(n);
-            v
+            if n == 0 || all.is_empty() {
+                return Vec::new();
+            }
+            let mut idx: Vec<usize> = (0..all.len()).collect();
+            let cmp = |&a: &usize, &b: &usize| key(&all[b]).total_cmp(&key(&all[a]));
+            if idx.len() > n {
+                idx.select_nth_unstable_by(n - 1, cmp);
+                idx.truncate(n);
+            }
+            idx.sort_unstable_by(cmp);
+            idx.into_iter().map(|i| all[i].clone()).collect()
         };
         TopProcs { cpu: top(&|p| p.cpu as f64), mem: top(&|p| p.mem as f64), disk: top(&|p| p.io) }
     }

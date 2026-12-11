@@ -1040,7 +1040,7 @@ fn lid_view(st: &AppState) -> LidView {
         pending_left: rt.pending.map(secs_until),
         skip_next: rt.skip_next,
         action,
-        auto_arm: tools::helper_installed() && lid_auto_file(st).exists(),
+        auto_arm: lock(&st.cfg).lid.arm_at_launch && tools::helper_installed() && lid_auto_file(st).exists(),
         log: rt.log.iter().rev().cloned().collect(),
     }
 }
@@ -3946,9 +3946,11 @@ pub fn run() {
                 let _ = cfg.save(&st.cfg_path);
                 ui::welcome(&handle);
             }
-            // Once armed with the helper in place, it arms itself at every launch (no password).
-            let auto = tools::helper_installed() && lid_auto_file(&st).exists();
-            if cfg.lid.armed || cfg.lid.arm_at_launch || auto {
+            // Off by default: the lid action only arms at launch when you asked for that
+            // (Settings › Lid action ▸ Arm again every time Top Frame starts). A leftover armed flag
+            // from an earlier session is dropped instead of resurrecting the lid action.
+            let auto = cfg.lid.arm_at_launch && tools::helper_installed() && lid_auto_file(&st).exists();
+            if auto {
                 match lid_arm(&handle, None) {
                     Ok(()) if !cfg.lid.armed => alerts::notify(
                         "Lid action armed",
@@ -3957,6 +3959,9 @@ pub fn run() {
                     Ok(()) => {}
                     Err(e) => eprintln!("topframe: lid action: {e}"),
                 }
+            } else if cfg.lid.armed {
+                lid_save_armed(&st, false);
+                sync_lid_menu(&st, true);
             }
             if cfg.awake.start_at_launch {
                 awake_set(&handle, true);

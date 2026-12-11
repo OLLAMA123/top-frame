@@ -1,6 +1,6 @@
 # Plugins
 
-Use **Dashboard → Plugins** to install, enable, retry, or remove a plugin. Gallery installs accept
+Use **Settings → Plugins** to install, enable, retry, or remove a plugin. Gallery installs accept
 the gallery ID or exact asset URL. The app checks the index and script SHA-256 before saving either.
 Run `topframe plugin gallery` to list verified entries and `topframe plugin install hello-world`
 to install the example with execution disabled.

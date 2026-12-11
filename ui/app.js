@@ -431,7 +431,7 @@
   // ------------------------------------------------------------ popover
   let tab = "ov", procTimer = null, netInit = false, lastDash = null, smart = null, sensorsOpen = false, procsMoreBuilt = false;
   const tools = {}, ov = {};
-  const TABS = ["ov", "net", "proc", "tools", "dvr", "plugins"];
+  const TABS = ["ov", "net", "proc", "tools"];
   const volEls = new Map();
 
   const brandLogo = `<picture class="brand-logo"><source media="(prefers-color-scheme: dark)" srcset="logo-dark.png"><img src="logo.png" alt=""></picture>`;
@@ -445,10 +445,8 @@
         <button role="tab" data-t="ov" class="on">${icon("gauge")}Overview</button>
         <button role="tab" data-t="net">${icon("globe")}Network</button>
         <button role="tab" data-t="proc">${icon("list")}Processes</button>
-        <button role="tab" data-t="tools">${icon("sliders")}Tools</button>
-        <button role="tab" data-t="dvr">${icon("activity")}DVR</button>
-        <button role="tab" data-t="plugins">${icon("plug")}Plugins</button></nav>
-      <main><section class="pane on" id="p-ov"></section><section class="pane" id="p-net"></section><section class="pane" id="p-proc"></section><section class="pane" id="p-tools"></section><section class="pane" id="p-dvr"></section><section class="pane" id="p-plugins"></section></main>
+        <button role="tab" data-t="tools">${icon("sliders")}Tools</button></nav>
+      <main><section class="pane on" id="p-ov"></section><section class="pane" id="p-net"></section><section class="pane" id="p-proc"></section><section class="pane" id="p-tools"></section></main>
       <footer class="ft"><button class="btn" id="b-set">${icon("gear")}Settings</button><button class="btn" id="b-pause"></button><span class="sp"></span><button class="btn" id="b-quit">${icon("power")}Quit</button></footer><div class="toast" id="toast"></div></div>`;
     $$("#tabs button").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.t)));
     $("#b-set").addEventListener("click", () => call("open_settings"));
@@ -461,7 +459,7 @@
     $("#b-pause").addEventListener("click", async () => { const s = await call("settings_get"); if (!ok(s)) return toast(errText(s)); const r = await call("settings_set", { settings: { ...s, paused: !s.paused } }); if (!ok(r)) toast(errText(r)); });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" || (e.metaKey && e.key.toLowerCase() === "w")) closeWindow();
-      if ((e.metaKey && e.key >= "1" && e.key <= "6") || (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && /^[1-6]$/.test(e.key) && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || ""))) { e.preventDefault(); selectTab(TABS[+e.key - 1]); }
+      if ((e.metaKey && e.key >= "1" && e.key <= "4") || (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && /^[1-4]$/.test(e.key) && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || ""))) { e.preventDefault(); selectTab(TABS[+e.key - 1]); }
       if (e.metaKey && e.shiftKey && e.key.toLowerCase() === "c") { e.preventDefault(); if (lastDash) copyText(JSON.stringify(lastDash, null, 2)).then((copied) => toast(copied ? "Snapshot copied" : "Could not copy")); }
       const editable = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "");
       if (!editable && tab === "proc" && e.key === "/") { e.preventDefault(); tools.procQ?.focus(); }
@@ -475,7 +473,7 @@
         selectTab(TABS[i]); $(`#tabs button[data-t=${TABS[i]}]`).focus();
       }
     });
-    buildOverview(); buildNetwork(); buildTools(); buildMode(); buildAgentAudit(); buildDvr(); buildPlugins();
+    buildOverview(); buildNetwork(); buildTools(); buildMode(); buildAgentAudit();
     selectTab(window.__TAB && TABS.includes(window.__TAB) ? window.__TAB : "ov", true);
   }
 
@@ -489,8 +487,8 @@
       ["globe", "--net-a", "Network", "⌘2", () => selectTab("net")],
       ["list", "--mem-a", "Processes", "⌘3", () => selectTab("proc")],
       ["sliders", "--disk-a", "Tools", "⌘4", () => selectTab("tools")],
-      ["activity", "--net-a", "System DVR", "5", () => selectTab("dvr")],
-      ["plug", "--misc-a", "Plugins", "6", () => selectTab("plugins")],
+      sec("dvr", "System history", "activity", "--net-a"),
+      sec("plugins", "Plugins", "plug", "--misc-a"),
       [d.paused ? "play" : "pause", "--misc-a", d.paused ? "Resume monitoring" : "Pause monitoring", "⌥⌘P", () => $("#b-pause").click()],
       ["power", "--temp-b", d.awake ? "Stop keeping awake" : "Keep the Mac awake", "⌥⌘A", async () => did(d.awake ? "Sleep allowed" : "Staying awake")(await call("awake_set", { on: !d.awake }))],
       ["clock", "--temp-a", "Timer: 5 minutes", "", async () => did("Timer started")(await call("timer_start", { secs: 300 }))],
@@ -608,11 +606,10 @@
   }
 
   function selectTab(t, instant) {
+    if (t === "dvr" || t === "plugins") { call("open_settings", { section: t }); return; } // moved into Settings
     const from = TABS.indexOf(tab);
     tab = t;
     if (t === "tools" && tools.loadApps) { tools.loadApps(); tools.macRefresh(); tools.npRefresh(); loadMode(); loadAgentAudit(); }
-    if (t === "dvr") loadDvr();
-    if (t === "plugins") loadPlugins();
     const i = TABS.indexOf(t);
     $$("#tabs button").forEach((b) => { const on = b.dataset.t === t; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
     const thumb = $("#tabs .thumb");
@@ -1432,8 +1429,10 @@
   }
 
   let dvrRows = [], dvrIndex = 0, historyLoaded = false;
-  function buildDvr() {
-    const p = $("#p-dvr"), c = card("System history · 24 hours", "activity", "--net-a", "--net-b");
+  function buildDvr(host) {
+    const p = host || $("#p-dvr"); if (!p) return;
+    p.replaceChildren();
+    const c = card("System history · 24 hours", "activity", "--net-a", "--net-b");
     const summary = el("div", "sub", "Loading local history…"), track = el("div", "dvr-track"), range = el("input"), details = el("div"), actions = el("div", "pill"), msg = el("div", "msg");
     range.type = "range"; range.min = 0; range.max = 0; range.value = 0; range.setAttribute("aria-label", "History time");
     range.addEventListener("input", () => { dvrIndex = Number(range.value); drawDvrPoint(); });
@@ -1478,7 +1477,7 @@
   }
 
   async function loadPlugins() { if (!tools.plugin || tools.plugin.loaded) return; tools.plugin.loaded = true; if (window.TopFramePlugins?.render) await window.TopFramePlugins.render(tools.plugin, call); else tools.plugin.textContent = "Plugin interface unavailable."; }
-  function buildPlugins() { const p = $("#p-plugins"); tools.plugin = el("div", "plugin-panel"); p.append(tools.plugin); }
+  function buildPlugins(host) { const p = host || $("#p-plugins"); if (!p) return; p.replaceChildren(); tools.plugin = el("div", "plugin-panel"); tools.plugin.loaded = false; p.append(tools.plugin); }
 
   // ------------------------------------------------------------ menu bar apps (shared by the dashboard and settings)
   const SECTION_OF = (H, id) => (H.visible.includes(id) ? "visible" : H.always_hidden.includes(id) ? "always" : "hidden");
@@ -1493,7 +1492,7 @@
   function lidText(v) {
     if (!v.supported) return "This Mac has no lid.";
     if (v.pending_left != null) return `Lid closed: ${v.action} in ${v.pending_left} s. Open the lid to cancel.`;
-    if (!v.armed) return "Off. Closing the lid sleeps the Mac as usual." + (v.auto_arm ? " It arms itself again when Top Frame starts." : "");
+    if (!v.armed) return "Off. Closing the lid sleeps the Mac as usual." + (v.auto_arm ? " It arms itself again when Top Frame starts." : " Off by default, so it stays off after a restart.");
     return `Armed${v.armed_left != null ? ` for ${dur(v.armed_left)} more` : ""}: closing the lid will ${v.action}.` + (v.skip_next ? " The next close is skipped." : "") + (v.auto_arm ? " Arms itself every time Top Frame starts." : "");
   }
   function lidButtons(v, act) {
@@ -1578,7 +1577,9 @@
     ["keys", "Shortcuts", "keyboard", "#64748b", "Keyboard shortcuts that work in any app."],
     ["alerts", "Alerts", "bell", "#ff3b30", "Notifications when something needs your attention. Off by default."],
     ["ping", "Network", "activity", "#34c759", "Ping hosts, packet loss, DNS and data usage."],
-    ["lid", "Lid action", "laptop", "#5856d6", "Power off or restart when you close the lid. Off until you arm it."],
+    ["lid", "Lid action", "laptop", "#5856d6", "Power off or restart when you close the lid. Off by default, and off again after a restart unless you ask it to stay armed."],
+    ["dvr", "System history", "activity", "#34c759", "The last 24 hours of CPU, memory, battery and disk, with an incident report you can export."],
+    ["plugins", "Plugins", "plug", "#af52de", "Local plugin panels. They read the dashboard and never leave the Mac."],
     ["about", "About", "info", "#636366", "Version, updates, backup and scripting."],
   ];
   /** Marks a group or row as advanced: shown only with "Show advanced settings". */
@@ -1934,7 +1935,7 @@
       if (!ok(v)) return;
       if (hKey !== v.helper) {
         hKey = v.helper;
-        hMsg.textContent = v.helper ? "Power helper installed: no more passwords. Once armed, the lid action arms itself every time Top Frame starts. Remove the helper to stop that." : "The first time you arm, macOS asks for your password once (a small helper). Never again after that.";
+        hMsg.textContent = v.helper ? "Power helper installed: no more passwords. It stays off by default, so turn on Arm again every time Top Frame starts if you want it after a restart." : "The first time you arm, macOS asks for your password once (a small helper). Never again after that.";
         helper.replaceChildren(v.helper ? btn("Remove helper", () => act("lid_helper_remove"), "danger") : btn("Install helper now", () => act("lid_helper_install")));
       }
       if (key !== lidKey(v)) { key = lidKey(v); ctl.replaceChildren(...lidButtons(v, act)); }
@@ -1954,7 +1955,7 @@
       group("Only when",
         row("Power source", null, choose([["any", "Always"], ["battery", "On battery only"], ["ac", "On the power adapter only"]], L, "when")),
         row("Ignore with an external display", "Closing the lid at a desk then keeps the Mac running", onoff(L, "ignore_external")),
-        adv(row("Arm when Top Frame starts, even before the first arm", "Once you have armed it with the helper installed, it arms itself at every start anyway", onoff(L, "arm_at_launch")))),
+        row("Arm again every time Top Frame starts", "Off by default: the lid action stays off at launch until you turn this on. The helper arms it without a password", onoff(L, "arm_at_launch"))),
       adv(group("Hook script",
         note("Runs a script of yours right before the action, for example to save work or send a message. It runs as you, never as administrator, with no arguments; it gets TOPFRAME_LID_ACTION (and LIDKILL_MODE) and is stopped at the time limit. The action follows either way. It must belong to you and other users must not be able to change it. Not run in a dry run. Off unless you switch it on."),
         row("Run a script before the action", null, onoff(L, "hook_enabled")),
@@ -2133,7 +2134,7 @@
       return row(h.what, null, wrapEl("pill", b, btn("Default", () => { delete S.hotkeys[h.id]; save(); draw(); }, "mini")));
     });
     const keys = el("div", "keys"), w = el("div", "set col");
-    [["1 – 6", "Dashboard tabs"], ["⌘K", "Command palette"], ["⌘⇧C", "Copy snapshot"], ["/", "Filter processes"], ["j / k", "Move through lists"], ["?", "Shortcut list"], ["⌘P", "Keep the dashboard open"], ["⌘,", "Settings"], ["⌘F", "Search settings"]].forEach(([k, t]) => keys.append(el("kbd", "", k), el("span", "", t)));
+    [["1 – 4", "Dashboard tabs"], ["⌘K", "Command palette"], ["⌘⇧C", "Copy snapshot"], ["/", "Filter processes"], ["j / k", "Move through lists"], ["?", "Shortcut list"], ["⌘P", "Keep the dashboard open"], ["⌘,", "Settings"], ["⌘F", "Search settings"]].forEach(([k, t]) => keys.append(el("kbd", "", k), el("span", "", t)));
     w.append(keys);
     return [
       group("Anywhere on the Mac", note("Click a shortcut, then press the new keys. Delete switches it off, Esc cancels. One another app already uses is skipped."), ...rows),
@@ -2166,7 +2167,7 @@
     ];
   }
 
-  const BUILDERS = { general: generalGroups, appearance: appearanceGroups, keys: keyGroups, dashboard: dashboardGroups, menubar: menuBarGroups, ping: pingGroups, alerts: alertsGroups, awake: awakeGroups, powerbank: powerbankGroups, lid: lidGroups, hide: hideGroups, about: aboutGroups };
+  const BUILDERS = { general: generalGroups, appearance: appearanceGroups, keys: keyGroups, dashboard: dashboardGroups, menubar: menuBarGroups, ping: pingGroups, alerts: alertsGroups, awake: awakeGroups, powerbank: powerbankGroups, lid: lidGroups, hide: hideGroups, dvr: dvrGroups, plugins: pluginGroups, about: aboutGroups };
 
   const SECTION_FIELDS = {
     general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks"], dashboard: ["dvr_enabled", "agent_history", "leak_hours", "ui_keep_s"],
@@ -2181,6 +2182,18 @@
     const defaults = { view: "detailed", tilesize: "", tiles: TILE_DEFAULT, cards: "", "card-order": "", "tile-order": "", units: "bytes", temp: "c", theme: "system", appearance: "auto", accent: "", textsize: "100", density: "", customtheme: "", animation: "snappy" };
     (sectionPrefKeys[id] || []).forEach((key) => setPref(key, defaults[key]));
     if (refresh) saveNow().then(() => refresh());
+  }
+
+  // System history and Plugins used to be dashboard tabs; they live here now.
+  function dvrGroups() {
+    const host = el("div", "dvr-host");
+    buildDvr(host); loadDvr(true);
+    return [host];
+  }
+  function pluginGroups() {
+    const host = el("div", "dvr-host");
+    buildPlugins(host); loadPlugins();
+    return [host];
   }
 
   async function buildSettings() {

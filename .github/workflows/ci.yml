@@ -28,6 +28,11 @@ jobs:
           status=0
           cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets -- -D warnings 2>&1 | tee clippy-out.txt || status=$?
           { echo '### clippy'; echo '```'; tail -n 250 clippy-out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" != "0" ]; then
+            tail -n 80 clippy-out.txt | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n' | sed 's/^/::error::clippy: /' > anno.txt
+            cat anno.txt
+            echo
+          fi
           exit $status
       - name: Tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol

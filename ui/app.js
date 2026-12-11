@@ -1143,10 +1143,19 @@
     }, "mini"); w.append(n, b); return w;
   };
 
+  let procSnapshot = null, procRequest = null;
   async function pollProcs() {
-    if (window.__hidden) return; // closed but kept ready: no process table reads nobody sees
-    const p = await call("procs");
-    if (!ok(p) || tab !== "proc" || window.__hidden) return; // the tab changed while the sample ran
+    if (window.__hidden || procRequest) return; // do not accumulate expensive overlapping samples
+    procRequest = call("procs");
+    try {
+      const p = await procRequest;
+      if (!ok(p)) return;
+      procSnapshot = p;
+      if (!window.__hidden && tab === "proc") renderProcs(p);
+    } finally { procRequest = null; }
+  }
+
+  function renderProcs(p) {
     const host = $("#p-proc");
     if (p.error) { if (!tools.procErr) { tools.procErr = el("div", "msg err"); host.prepend(tools.procErr); } set(tools.procErr, p.error); }
     else if (tools.procErr) { tools.procErr.remove(); tools.procErr = null; }
@@ -1167,7 +1176,7 @@
     if (!live) {
       live = el("div"); live.id = "proc-live"; live.style.display = "contents"; host.prepend(live);
       const f = el("input"); f.type = "search"; f.className = "find proc-find"; f.placeholder = "Filter by name"; f.setAttribute("aria-label", "Filter processes by name");
-      f.addEventListener("input", () => { clearTimeout(f.t); f.t = setTimeout(pollProcs, 150); });
+      f.addEventListener("input", () => { clearTimeout(f.t); f.t = setTimeout(() => { if (procSnapshot) renderProcs(procSnapshot); }, 150); });
       tools.procQ = f; host.prepend(f);
     }
     const q = tools.procQ.value.trim().toLowerCase(), only = (rows) => (q ? rows.filter((r) => clean(r.name).toLowerCase().includes(q)) : rows);

@@ -165,3 +165,40 @@ test("network history updates missed replies in a single reusable SVG path", asy
   await expect(marks).toHaveAttribute("d", "");
   expect(await original.evaluate((node) => node.isConnected)).toBe(true);
 });
+
+test("filtering processes reuses the most recent sample", async ({ page }) => {
+  await page.goto("/index.html#mock-proc");
+  const filter = page.getByRole("searchbox", { name: "Filter processes by name" });
+  await expect(filter).toBeVisible();
+  await page.evaluate(() => {
+    window.__procCalls = 0;
+    const invoke = window.__TAURI__.core.invoke;
+    window.__TAURI__.core.invoke = (name, args) => {
+      if (args && args.cmd === "procs") window.__procCalls++;
+      return invoke(name, args);
+    };
+  });
+  await filter.fill("Xcode");
+  await expect(page.locator("#proc-live").getByText("Xcode").first()).toBeVisible();
+  await expect(page.locator("#proc-live").getByText("WindowServer")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__procCalls)).toBe(0);
+});
+
+test("slow process samples do not overlap", async ({ page }) => {
+  await page.goto("/index.html#mock");
+  await page.evaluate(() => {
+    window.__procCalls = 0;
+    const invoke = window.__TAURI__.core.invoke;
+    window.__TAURI__.core.invoke = (name, args) => {
+      if (args && args.cmd === "procs") {
+        window.__procCalls++;
+        return new Promise((resolve) => setTimeout(() => resolve(invoke(name, args)), 3500));
+      }
+      return invoke(name, args);
+    };
+  });
+  await page.getByRole("tab", { name: "Processes" }).click();
+  await page.waitForTimeout(2600);
+  expect(await page.evaluate(() => window.__procCalls)).toBe(1);
+  await expect(page.getByRole("searchbox", { name: "Filter processes by name" })).toBeVisible();
+});

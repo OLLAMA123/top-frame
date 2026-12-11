@@ -46,4 +46,18 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npx playwright install chromium
-          npm run test:ui
+          set -o pipefail
+          status=0
+          npm run test:ui 2>&1 | tee ui-test-out.txt || status=$?
+          if [ "$status" != "0" ]; then
+            {
+              echo '### Dashboard regression tests'
+              echo '```text'
+              cat ui-test-out.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            tail -n 80 ui-test-out.txt | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n' | sed 's/^/::error::uitest: /' > anno-ui.txt
+            cat anno-ui.txt
+            echo
+          fi
+          exit $status

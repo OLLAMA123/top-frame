@@ -23,17 +23,7 @@ jobs:
       - name: Format
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - name: Clippy
-        run: |
-          set -o pipefail
-          status=0
-          cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets -- -D warnings 2>&1 | tee clippy-out.txt || status=$?
-          { echo '### clippy'; echo '```'; tail -n 250 clippy-out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$status" != "0" ]; then
-            tail -n 80 clippy-out.txt | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n' | sed 's/^/::error::clippy: /' > anno.txt
-            cat anno.txt
-            echo
-          fi
-          exit $status
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets -- -D warnings
       - name: Tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol
       - uses: actions/setup-node@v4
@@ -46,18 +36,4 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npx playwright install chromium
-          set -o pipefail
-          status=0
-          npm run test:ui 2>&1 | sed '/\[WebServer\]/d' | tee ui-test-out.txt || status=$?
-          if [ "$status" != "0" ]; then
-            {
-              echo '### Dashboard regression tests'
-              echo '```text'
-              cat ui-test-out.txt
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-            tail -n 80 ui-test-out.txt | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n' | sed 's/^/::error::uitest: /' > anno-ui.txt
-            cat anno-ui.txt
-            echo
-          fi
-          exit $status
+          npm run test:ui

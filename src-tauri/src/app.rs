@@ -2507,31 +2507,13 @@ fn watch_icons(app: &AppHandle) {
 // ------------------------------------------------------------------ hide (Dimble)
 
 /// Switches the menu bar to `mode`. Main thread only.
-/// `gen` is the hide generation this change belongs to: its delayed follow-up is dropped once a
-/// newer hide action has happened.
 /// `force` puts a fresh assertion in place even when the allow-list did not change (a hide you asked for).
-fn do_hide(app: &AppHandle, mode: hide::Mode, settings: &HideSettings, gen: u64, force: bool) -> Result<(), String> {
+fn do_hide(app: &AppHandle, mode: hide::Mode, settings: &HideSettings, force: bool) -> Result<(), String> {
     let st = app.state::<AppState>();
     let cfg = hide_rules(&st, settings);
     let result = hide::apply(&cfg, mode, force);
     if result == Ok(hide::Applied::Released) {
         reapply_soon(app);
-    }
-    if mode == hide::Mode::Revealed && result.is_ok() && cfg.enabled && !cfg.always_hidden.is_empty() {
-        // The reveal released every icon; once macOS has put them back, hide Always Hidden again.
-        let a = app.clone();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(700)).await;
-            let a2 = a.clone();
-            let _ = a.run_on_main_thread(move || {
-                let st = a2.state::<AppState>();
-                if st.hide_gen.load(Relaxed) != gen {
-                    return;
-                }
-                let rules = hide_rules(&st, &st.effective_cfg().hide);
-                after_put(&a2, hide::rehide_always(&rules));
-            });
-        });
     }
     if let Some(item) = st.menu.get().and_then(|m| m.hide.as_ref()) {
         let _ = item.set_checked(hide::mode() == hide::Mode::Hidden);
@@ -2555,7 +2537,7 @@ fn hide_post_as(app: &AppHandle, mode: hide::Mode, gen: u64) {
         if a.state::<AppState>().hide_gen.load(Relaxed) != gen {
             return;
         }
-        if let Err(e) = do_hide(&a, mode, &cfg, gen, true) {
+        if let Err(e) = do_hide(&a, mode, &cfg, true) {
             eprintln!("topframe: hide: {e}");
         }
     });
@@ -2845,8 +2827,7 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
                 hide_after_placed(&a, hide::Mode::Hidden);
             } else if !cfg.enabled || hide::mode() != hide::Mode::All {
                 // Re-applying while hidden picks up allow-list changes.
-                let gen = a.state::<AppState>().hide_gen.load(Relaxed);
-                let _ = do_hide(&a, if cfg.enabled { hide::mode() } else { hide::Mode::All }, &cfg, gen, false);
+                let _ = do_hide(&a, if cfg.enabled { hide::mode() } else { hide::Mode::All }, &cfg, false);
             }
             sync_mouse(&a, &cfg);
         });
@@ -3856,7 +3837,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             // Bumps the generation first, so a hide still queued by `rebuild_bar` or `hide_enable` cannot fire over this (#119).
             let gen = st.hide_gen.fetch_add(1, Relaxed) + 1;
             let (a, secs) = (app.clone(), cfg.auto_rehide_s);
-            on_main(app, move || do_hide(&a, mode, &cfg, gen, true)).await.ok_or("timed out talking to the menu bar")??;
+            on_main(app, move || do_hide(&a, mode, &cfg, true)).await.ok_or("timed out talking to the menu bar")??;
             if let Some(secs) = rehide_delay(mode, secs) {
                 schedule_rehide(app, gen, secs);
             }

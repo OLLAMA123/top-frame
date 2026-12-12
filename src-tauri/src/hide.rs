@@ -134,6 +134,12 @@ pub fn lets_back(old: &(Vec<i32>, Vec<String>), new: &(Vec<i32>, Vec<String>)) -
     new.0.iter().any(|i| !old.0.contains(i)) || new.1.iter().any(|id| !old.1.contains(id))
 }
 
+/// Whether `new` lets back an icon that is on screen to come back: a system item, or a running
+/// app. A newly allowed app that is not running needs no release: it shows when it starts.
+pub fn brings_back(old: &(Vec<i32>, Vec<String>), new: &(Vec<i32>, Vec<String>), running: &[String]) -> bool {
+    new.0.iter().any(|i| !old.0.contains(i)) || new.1.iter().any(|id| !old.1.contains(id) && running.contains(id))
+}
+
 thread_local! {
     /// When `put` last released the assertion: a retry must wait for the icons to come back.
     static RELEASED_AT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
@@ -147,13 +153,14 @@ pub fn settling() -> bool {
 /// Puts `list` in place with as little churn as possible. Main thread only.
 /// - Same list as the live assertion: nothing to do, unless `force` (every new assertion makes the
 ///   bar re-layout, which closes open menus).
-/// - The new list lets an icon back in: macOS 27 does not re-place an icon that a new assertion
+/// - The new list lets a running icon back in: macOS 27 does not re-place an icon that a new assertion
 ///   re-allows (#30), so the assertion is released and the caller hides again after `SETTLE`.
 /// - Otherwise the assertion is swapped for one with the new list.
 fn put(list: (Vec<i32>, Vec<String>), force: bool) -> Result<Applied, String> {
     if is_active() {
         if let Some(live) = imp::applied() {
-            if lets_back(&live, &list) {
+            let running: Vec<String> = running_apps(false).into_iter().map(|a| a.id).collect();
+            if brings_back(&live, &list, &running) {
                 imp::deactivate();
                 RELEASED_AT.with(|r| r.set(Some(Instant::now())));
                 return Ok(Applied::Released);
@@ -173,15 +180,18 @@ pub fn apply(cfg: &HideSettings, mode: Mode, force: bool) -> Result<Applied, Str
         return Ok(Applied::Done);
     }
     if mode == Mode::Revealed {
-        // Only releasing the assertion makes macOS put other apps' icons back: allowing them in a
-        // new assertion leaves them off the bar (#30). `rehide_always` then hides the Always
-        // Hidden apps again once the rest are back.
-        // shortcut: every icon is released until `rehide_always` runs (~700 ms), so Always Hidden
-        // items can flash during a reveal (#67). A single live assertion that allows all but
-        // Always Hidden would avoid that, but #30 shows a re-allowed item does not come back.
-        deactivate();
         set_mode(Mode::Revealed);
-        return Ok(Applied::Done);
+        let running: Vec<String> = running_apps(false).into_iter().map(|a| a.id).collect();
+        if !always_running(cfg, &running) {
+            // Nothing must stay hidden: release everything.
+            imp::deactivate();
+            return Ok(Applied::Done);
+        }
+        // `put` keeps the Always Hidden apps out while it can (#67). Only when a hidden icon has to
+        // come back does it release the assertion (macOS 27 does not re-place a re-allowed icon,
+        // #30); the caller then hides Always Hidden again after `SETTLE`, so they can still flash
+        // in that case, which no public or private API lets us avoid.
+        return put(allowlist(cfg, OWN_ID, Mode::Revealed, &known()), false);
     }
     // Recorded before the call: if it fails, `mode` stays Hidden with no assertion, which is what
     // the retry in app.rs (`Retry`) looks for. Recording it after used to revert the state silently (#119).
@@ -259,13 +269,19 @@ pub fn slept(mono: Duration, wall: Duration) -> bool {
     wall > mono + Duration::from_secs(10)
 }
 
+/// Whether one of the `running` bundle ids is in Always Hidden, so a reveal must keep an assertion.
+pub fn always_running(cfg: &HideSettings, running: &[String]) -> bool {
+    running.iter().any(|id| cfg.always_hidden.contains(id))
+}
+
 /// After a reveal: hides the running Always Hidden apps again, keeping everything else visible.
 /// Does nothing when none of them runs. Main thread only.
 pub fn rehide_always(cfg: &HideSettings) -> Result<Applied, String> {
     if mode() != Mode::Revealed || !cfg.enabled {
         return Ok(Applied::Done);
     }
-    if !running_apps(false).iter().any(|a| cfg.always_hidden.contains(&a.id)) {
+    let running: Vec<String> = running_apps(false).into_iter().map(|a| a.id).collect();
+    if !always_running(cfg, &running) {
         if is_active() {
             // The last Always Hidden app quit: nothing needs hiding any more.
             imp::deactivate();
@@ -592,6 +608,15 @@ mod tests {
     }
 
     #[test]
+    fn reveal_keeps_an_assertion_only_for_running_always_hidden_apps() {
+        let cfg = HideSettings { always_hidden: vec!["com.secret".into()], ..Default::default() };
+        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(always_running(&cfg, &ids(&["com.other", "com.secret"])));
+        assert!(!always_running(&cfg, &ids(&["com.other"])));
+        assert!(!always_running(&HideSettings::default(), &ids(&["com.secret"])));
+    }
+
+    #[test]
     fn major_version() {
         assert_eq!(parse_major("27.2.1"), 27);
         assert_eq!(parse_major("26"), 26);
@@ -652,6 +677,10 @@ mod tests {
         assert!(lets_back(&live, &l(&[2, 8, 6], &["own", "a"])), "a newly visible system item");
         assert!(!lets_back(&live, &l(&[2], &["own"])), "hiding more is a plain swap");
         assert!(!lets_back(&live, &l(&[8, 2], &["a", "own"])), "order does not matter");
+        let running = ["a".to_string(), "b".to_string()];
+        assert!(brings_back(&live, &l(&[2, 8], &["own", "a", "b"]), &running), "a running app comes back");
+        assert!(!brings_back(&live, &l(&[2, 8], &["own", "a", "closed"]), &running), "a closed app needs no release");
+        assert!(brings_back(&live, &l(&[2, 8, 6], &["own", "a"]), &running), "a system item comes back");
     }
 
     #[test]

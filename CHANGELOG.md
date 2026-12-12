@@ -4,6 +4,36 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.1.0
+
+**Hide exactly the icons you pick.** Turning hiding on no longer empties your menu bar: every app
+stays visible until you put it in Hidden or Always hidden, and an app you make visible again
+actually comes back.
+
+### New
+
+- **Keep other apps visible** (Settings › Hide icons, on by default): only the apps you put in
+  Hidden or Always hidden disappear; apps you have not sorted, and apps you install later, stay.
+  Switch it off for the old way, where every app not in Visible hides.
+- Settings from earlier versions with a Visible list keep the old way. With an empty Visible list
+  (which hid every icon), unsorted apps now stay visible.
+- **System items that stay visible** (clock, Wi-Fi, battery, Control Center...) is no longer
+  tucked under Advanced.
+- With nothing picked to hide yet, the hide shortcut, chevron and middle click open
+  Settings › Hide icons instead of silently doing nothing.
+
+### Fixed
+
+- Moving an app to Visible (or out of Hidden) brought nothing back: macOS 27 does not re-place an
+  icon that a new hiding rule allows again (#30). Top Frame now releases hiding, waits for the
+  icons to return, and hides the rest again.
+- The menu bar was re-laid out every time any app launched or quit, even when nothing had to
+  change, which could close a menu you had open. Hiding is now re-applied only when the list of
+  hidden apps actually changes.
+- A normal reveal now also brings back the system items you hid.
+- While nothing is picked to hide, Top Frame holds no hiding rule at all, so an app it has not
+  seen before can never vanish.
+
 ## 2.0.1
 
 **Hiding icons you can rely on.** Hide icons no longer gives up after one failed try, and nothing

@@ -2414,35 +2414,71 @@ fn watch_apps(app: &AppHandle) {
         // Looked at in every mode, so the baseline is current when hiding starts again (#73).
         let apps_changed = WATCH.with(|w| w.borrow_mut().apps.observe(running));
         let mode = hide::mode();
+        let rules = hide_rules(&st, &cfg.hide);
         match mode {
             hide::Mode::All => WATCH.with(|w| w.borrow_mut().retry.settled()),
+            // Icons are still coming back after a release: `reapply_soon` hides again.
+            hide::Mode::Hidden if !hide::is_active() && (hide::settling() || hide::hides_nothing(&rules)) => {}
             hide::Mode::Hidden if !hide::is_active() => {
                 if WATCH.with(|w| w.borrow().retry.due(now)) {
                     debug("menu bar: hiding is not in place, applying it again");
-                    if let Err(e) = hide::apply(&hide_rules(&st, &cfg.hide), mode) {
-                        eprintln!("topframe: hide: {e}");
-                    }
+                    after_put(&a, hide::apply(&rules, mode, false));
                     WATCH.with(|w| w.borrow_mut().retry.attempted(now));
                 }
             }
             hide::Mode::Hidden => {
                 WATCH.with(|w| w.borrow_mut().retry.settled());
                 if apps_changed {
-                    debug("menu bar: running apps changed, applying hiding again");
-                    if let Err(e) = hide::apply(&hide_rules(&st, &cfg.hide), mode) {
-                        eprintln!("topframe: hide: {e}");
-                    }
+                    // The Dimble way hides every app not in Visible, so a new app is not on the list:
+                    // a fresh assertion makes sure its icon goes too (#73). Otherwise only a list
+                    // change is applied (a new app gets allowed), so the bar is not re-laid out, and
+                    // open menus closed, every time an app starts or quits.
+                    debug("menu bar: running apps changed, checking the hiding");
+                    after_put(&a, hide::apply(&rules, mode, rules.show_new == Some(false)));
                 }
             }
             hide::Mode::Revealed => {
                 if apps_changed {
-                    debug("menu bar: running apps changed, applying hiding again");
-                    if let Err(e) = hide::rehide_always(&hide_rules(&st, &cfg.hide)) {
-                        eprintln!("topframe: hide: {e}");
-                    }
+                    debug("menu bar: running apps changed, checking the Always Hidden apps");
+                    after_put(&a, hide::rehide_always(&rules));
                 }
             }
         }
+    });
+}
+
+/// Reports a failed hide, and after a release (`hide::Applied::Released`) hides again once macOS
+/// has put the icons back. Main thread.
+fn after_put(app: &AppHandle, r: Result<hide::Applied, String>) {
+    match r {
+        Err(e) => eprintln!("topframe: hide: {e}"),
+        Ok(hide::Applied::Released) => reapply_soon(app),
+        Ok(hide::Applied::Done) => {}
+    }
+}
+
+/// Hides again `hide::SETTLE` after a release, unless a newer hide action came first.
+fn reapply_soon(app: &AppHandle) {
+    let a = app.clone();
+    let gen = app.state::<AppState>().hide_gen.load(Relaxed);
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(hide::SETTLE).await;
+        let a2 = a.clone();
+        let _ = a.run_on_main_thread(move || {
+            let st = a2.state::<AppState>();
+            if st.hide_gen.load(Relaxed) != gen || hide::is_active() {
+                return;
+            }
+            let rules = hide_rules(&st, &st.effective_cfg().hide);
+            let r = match hide::mode() {
+                hide::Mode::Hidden => hide::apply(&rules, hide::Mode::Hidden, false),
+                hide::Mode::Revealed => hide::rehide_always(&rules),
+                hide::Mode::All => return,
+            };
+            if let Err(e) = r {
+                eprintln!("topframe: hide: {e}");
+            }
+        });
     });
 }
 
@@ -2473,10 +2509,14 @@ fn watch_icons(app: &AppHandle) {
 /// Switches the menu bar to `mode`. Main thread only.
 /// `gen` is the hide generation this change belongs to: its delayed follow-up is dropped once a
 /// newer hide action has happened.
-fn do_hide(app: &AppHandle, mode: hide::Mode, settings: &HideSettings, gen: u64) -> Result<(), String> {
+/// `force` puts a fresh assertion in place even when the allow-list did not change (a hide you asked for).
+fn do_hide(app: &AppHandle, mode: hide::Mode, settings: &HideSettings, gen: u64, force: bool) -> Result<(), String> {
     let st = app.state::<AppState>();
     let cfg = hide_rules(&st, settings);
-    let result = hide::apply(&cfg, mode);
+    let result = hide::apply(&cfg, mode, force);
+    if result == Ok(hide::Applied::Released) {
+        reapply_soon(app);
+    }
     if mode == hide::Mode::Revealed && result.is_ok() && cfg.enabled && !cfg.always_hidden.is_empty() {
         // The reveal released every icon; once macOS has put them back, hide Always Hidden again.
         let a = app.clone();
@@ -2489,9 +2529,7 @@ fn do_hide(app: &AppHandle, mode: hide::Mode, settings: &HideSettings, gen: u64)
                     return;
                 }
                 let rules = hide_rules(&st, &st.effective_cfg().hide);
-                if let Err(e) = hide::rehide_always(&rules) {
-                    eprintln!("topframe: hide: {e}");
-                }
+                after_put(&a2, hide::rehide_always(&rules));
             });
         });
     }
@@ -2499,7 +2537,7 @@ fn do_hide(app: &AppHandle, mode: hide::Mode, settings: &HideSettings, gen: u64)
         let _ = item.set_checked(hide::mode() == hide::Mode::Hidden);
     }
     st.wake();
-    result
+    result.map(|_| ())
 }
 
 /// Fire-and-forget hide of `mode`, for callers that are not delayed.
@@ -2517,7 +2555,7 @@ fn hide_post_as(app: &AppHandle, mode: hide::Mode, gen: u64) {
         if a.state::<AppState>().hide_gen.load(Relaxed) != gen {
             return;
         }
-        if let Err(e) = do_hide(&a, mode, &cfg, gen) {
+        if let Err(e) = do_hide(&a, mode, &cfg, gen, true) {
             eprintln!("topframe: hide: {e}");
         }
     });
@@ -2572,7 +2610,18 @@ pub fn hide_toggle(app: &AppHandle) {
     if !hide::supported() {
         return;
     }
-    if !lock(&app.state::<AppState>().cfg).hide.enabled {
+    let st = app.state::<AppState>();
+    let saved = lock(&st.cfg).hide.clone(); // `hide_rules` locks the settings again
+    let rules = hide_rules(&st, &saved);
+    if hide::hides_nothing(&rules) {
+        // Nothing is picked to hide yet: a toggle would silently do nothing, so show where to pick.
+        if !rules.enabled {
+            hide_enable(app);
+        }
+        ui::open_section(app, "hide");
+        return;
+    }
+    if !rules.enabled {
         hide_enable(app);
         announce_hidden();
         return;
@@ -2797,7 +2846,7 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
             } else if !cfg.enabled || hide::mode() != hide::Mode::All {
                 // Re-applying while hidden picks up allow-list changes.
                 let gen = a.state::<AppState>().hide_gen.load(Relaxed);
-                let _ = do_hide(&a, if cfg.enabled { hide::mode() } else { hide::Mode::All }, &cfg, gen);
+                let _ = do_hide(&a, if cfg.enabled { hide::mode() } else { hide::Mode::All }, &cfg, gen, false);
             }
             sync_mouse(&a, &cfg);
         });
@@ -3259,7 +3308,7 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         "layout" => {
             if arg.is_empty() || arg == "get" {
                 let h = lock(&st.cfg).hide.clone();
-                return to_json(json!({ "visible": h.visible, "always_hidden": h.always_hidden }));
+                return to_json(json!({ "visible": h.visible, "hidden": h.hidden, "always_hidden": h.always_hidden }));
             }
             let text = arg.strip_prefix("set ").unwrap_or(arg).trim();
             let text = if text.starts_with('{') {
@@ -3278,6 +3327,10 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
             };
             let mut new = (**lock(&st.cfg)).clone();
             (new.hide.visible, new.hide.always_hidden) = (list("visible"), list("always_hidden"));
+            // Layouts written before 2.1 have no "hidden": keep the current one then.
+            if v.get("hidden").is_some() {
+                new.hide.hidden = list("hidden");
+            }
             apply_settings(app, &st, new)?;
         }
         // `move <app name or bundle id> visible|hidden|always-hidden`, like `dimble://move`.
@@ -3294,10 +3347,11 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
             let mut new = (**lock(&st.cfg)).clone();
             new.hide.visible.retain(|b| *b != bundle);
             new.hide.always_hidden.retain(|b| *b != bundle);
+            new.hide.hidden.retain(|b| *b != bundle);
             match to {
                 "visible" => new.hide.visible.push(bundle),
                 "always-hidden" | "always_hidden" => new.hide.always_hidden.push(bundle),
-                "hidden" => {}
+                "hidden" => new.hide.hidden.push(bundle),
                 _ => return Err("the section is visible, hidden or always-hidden".into()),
             }
             apply_settings(app, &st, new)?;
@@ -3802,7 +3856,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             // Bumps the generation first, so a hide still queued by `rebuild_bar` or `hide_enable` cannot fire over this (#119).
             let gen = st.hide_gen.fetch_add(1, Relaxed) + 1;
             let (a, secs) = (app.clone(), cfg.auto_rehide_s);
-            on_main(app, move || do_hide(&a, mode, &cfg, gen)).await.ok_or("timed out talking to the menu bar")??;
+            on_main(app, move || do_hide(&a, mode, &cfg, gen, true)).await.ok_or("timed out talking to the menu bar")??;
             if let Some(secs) = rehide_delay(mode, secs) {
                 schedule_rehide(app, gen, secs);
             }

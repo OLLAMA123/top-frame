@@ -19,17 +19,28 @@ pub struct Snapshot {
     pub bar: Vec<String>,
     pub visible: Vec<String>,
     pub always_hidden: Vec<String>,
+    /// The Hidden section; snapshots saved before 2.1 have none and leave it as it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<Vec<String>>,
 }
 
 impl Snapshot {
     pub fn capture(cfg: &Settings) -> Self {
-        Self { bar: cfg.bar.clone(), visible: cfg.hide.visible.clone(), always_hidden: cfg.hide.always_hidden.clone() }
+        Self {
+            bar: cfg.bar.clone(),
+            visible: cfg.hide.visible.clone(),
+            always_hidden: cfg.hide.always_hidden.clone(),
+            hidden: Some(cfg.hide.hidden.clone()),
+        }
     }
 
     pub fn apply(&self, cfg: &mut Settings) {
         cfg.bar.clone_from(&self.bar);
         cfg.hide.visible.clone_from(&self.visible);
         cfg.hide.always_hidden.clone_from(&self.always_hidden);
+        if let Some(hidden) = &self.hidden {
+            cfg.hide.hidden.clone_from(hidden);
+        }
     }
 
     fn sanitize(&mut self) {
@@ -39,6 +50,10 @@ impl Snapshot {
         self.visible.truncate(200);
         self.always_hidden.retain(|b| crate::settings::valid_bundle_id(b) && !self.visible.contains(b));
         self.always_hidden.truncate(200);
+        if let Some(hidden) = &mut self.hidden {
+            hidden.retain(|b| crate::settings::valid_bundle_id(b) && !self.visible.contains(b) && !self.always_hidden.contains(b));
+            hidden.truncate(200);
+        }
     }
 }
 

@@ -1567,11 +1567,12 @@
   function buildPlugins(host) { const p = host || $("#p-plugins"); if (!p) return; p.replaceChildren(); tools.plugin = el("div", "plugin-panel"); tools.plugin.loaded = false; p.append(tools.plugin); }
 
   // ------------------------------------------------------------ menu bar apps (shared by the dashboard and settings)
-  const SECTION_OF = (H, id) => (H.visible.includes(id) ? "visible" : H.always_hidden.includes(id) ? "always" : "hidden");
+  // Unsorted apps follow `show_new`: visible unless you chose the Dimble way (hide everything not kept visible).
+  const SECTION_OF = (H, id) => (H.visible.includes(id) ? "visible" : H.always_hidden.includes(id) ? "always" : (H.hidden || []).includes(id) ? "hidden" : H.show_new === false ? "hidden" : "visible");
   const SECTION_NAME = { visible: "Visible", hidden: "Hidden", always: "Always hidden" };
   function moveApp(H, id, to) {
-    H.visible = H.visible.filter((x) => x !== id); H.always_hidden = H.always_hidden.filter((x) => x !== id);
-    if (to === "visible") H.visible.push(id); else if (to === "always") H.always_hidden.push(id);
+    H.visible = H.visible.filter((x) => x !== id); H.always_hidden = H.always_hidden.filter((x) => x !== id); H.hidden = (H.hidden || []).filter((x) => x !== id);
+    ({ visible: H.visible, hidden: H.hidden, always: H.always_hidden })[to].push(id);
   }
   const appIcon = (a) => { const i = el("img", "appico"); i.alt = ""; if (a.icon) i.src = a.icon; else i.classList.add("none"); return i; };
 
@@ -1925,7 +1926,8 @@
     if (!hide.supported) return [group("Not available", row("Needs macOS 27 or later", "macOS 27 hides menu bar items per app through a system mechanism that older versions do not have.", null)), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
     const out = [group("Hiding",
       note(hide.note),
-      row("Hide menu bar icons", "Hidden apps come back on reveal. Visible apps never hide.", onoff(H, "enabled")),
+      row("Hide menu bar icons", "Pick the apps to hide under Layout below. Hidden apps come back on reveal; visible apps never hide.", onoff(H, "enabled")),
+      row("Keep other apps visible", "On: only the apps you put in Hidden or Always hidden disappear. Off: every app you have not put in Visible hides", onoff(H, "show_new")),
       row("Hide again after", "After a normal reveal; Show every icon stays until you hide again", choose([[0, "Never"], [1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], H, "auto_rehide_s")),
       row("Hide again when I click elsewhere", "Clicks inside menus and other apps' menu bar windows don't count", onoff(H, "click_away")))];
     // Hover, click-away and middle click need a global mouse monitor, which macOS only delivers with
@@ -1967,7 +1969,7 @@
       const r1 = el("div", "set col"); r1.append(el("div", "t", "Drag apps between the sections"), lanes);
       const sys = el("div", "mods");
       SYS.forEach(([id, label]) => sys.append(checkLabel(label, H.system_items.includes(id), (on) => { H.system_items = H.system_items.filter((x) => x !== id); if (on) H.system_items.push(id); save(); })));
-      const r2 = adv(el("div", "set col")); r2.append(el("div", "t", "System items that stay visible"), sys);
+      const r2 = el("div", "set col"); r2.append(el("div", "t", "System items that stay visible"), sys);
       out.push(group("Layout", r1, r2));
     }
     if (folderEditor) out.push(group("Folders & layouts", folderEditor));

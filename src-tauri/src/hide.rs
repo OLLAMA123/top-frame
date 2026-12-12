@@ -94,10 +94,14 @@ pub fn parse_major(version: &str) -> u32 {
     version.split('.').next().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
 }
 
+/// Every system item (clock, Control Center, Wi-Fi...): a reveal brings them all back.
+const ALL_SYSTEM_ITEMS: [i32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+
 /// (allowed system items, allowed bundle ids) for `mode`. Our own bundle id is always included.
-/// `running` are the bundle ids of apps running right now: a reveal allows all of them except the
-/// Always Hidden section.
-pub fn allowlist(cfg: &HideSettings, own: &str, mode: Mode, running: &[String]) -> (Vec<i32>, Vec<String>) {
+/// `known` are the bundle ids of apps that are or may be running (see `known`): a reveal allows
+/// all of them except the Always Hidden section, and with `show_new` hiding allows every one
+/// that is not in Hidden or Always Hidden.
+pub fn allowlist(cfg: &HideSettings, own: &str, mode: Mode, known: &[String]) -> (Vec<i32>, Vec<String>) {
     let mut ids = vec![own.to_string()];
     let mut add = |id: &String| {
         if !ids.contains(id) {
@@ -105,17 +109,68 @@ pub fn allowlist(cfg: &HideSettings, own: &str, mode: Mode, running: &[String]) 
         }
     };
     cfg.visible.iter().for_each(&mut add);
-    if mode == Mode::Revealed {
-        running.iter().filter(|id| !cfg.always_hidden.contains(id)).for_each(&mut add);
+    let revealed = mode == Mode::Revealed;
+    if revealed || cfg.show_new.unwrap_or(true) {
+        known.iter().filter(|id| !cfg.always_hidden.contains(id) && (revealed || !cfg.hidden.contains(id))).for_each(&mut add);
     }
-    (cfg.system_items.clone(), ids)
+    (if revealed { ALL_SYSTEM_ITEMS.to_vec() } else { cfg.system_items.clone() }, ids)
 }
 
-/// Switches the menu bar to `mode`. Main thread only.
-pub fn apply(cfg: &HideSettings, mode: Mode) -> Result<(), String> {
+/// What putting an allow-list in place did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Applied {
+    /// The allow-list is live (or already was).
+    Done,
+    /// The assertion was released so a hidden icon can come back: hide again once macOS has
+    /// placed the icons (`SETTLE`).
+    Released,
+}
+
+/// How long macOS takes to put icons back after a release, before hiding again.
+pub const SETTLE: Duration = Duration::from_millis(700);
+
+/// Whether `new` lets in something `old` kept out.
+pub fn lets_back(old: &(Vec<i32>, Vec<String>), new: &(Vec<i32>, Vec<String>)) -> bool {
+    new.0.iter().any(|i| !old.0.contains(i)) || new.1.iter().any(|id| !old.1.contains(id))
+}
+
+thread_local! {
+    /// When `put` last released the assertion: a retry must wait for the icons to come back.
+    static RELEASED_AT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// True while icons are still coming back after a release. Main thread only.
+pub fn settling() -> bool {
+    RELEASED_AT.with(|r| r.get().is_some_and(|t| t.elapsed() < SETTLE * 2))
+}
+
+/// Puts `list` in place with as little churn as possible. Main thread only.
+/// - Same list as the live assertion: nothing to do, unless `force` (every new assertion makes the
+///   bar re-layout, which closes open menus).
+/// - The new list lets an icon back in: macOS 27 does not re-place an icon that a new assertion
+///   re-allows (#30), so the assertion is released and the caller hides again after `SETTLE`.
+/// - Otherwise the assertion is swapped for one with the new list.
+fn put(list: (Vec<i32>, Vec<String>), force: bool) -> Result<Applied, String> {
+    if is_active() {
+        if let Some(live) = imp::applied() {
+            if lets_back(&live, &list) {
+                imp::deactivate();
+                RELEASED_AT.with(|r| r.set(Some(Instant::now())));
+                return Ok(Applied::Released);
+            }
+            if !force && !lets_back(&list, &live) {
+                return Ok(Applied::Done);
+            }
+        }
+    }
+    activate(&list.0, &list.1).map(|_| Applied::Done)
+}
+
+/// Switches the menu bar to `mode`. `force` re-applies an unchanged list (see `put`). Main thread only.
+pub fn apply(cfg: &HideSettings, mode: Mode, force: bool) -> Result<Applied, String> {
     if mode == Mode::All || !cfg.enabled {
         deactivate();
-        return Ok(());
+        return Ok(Applied::Done);
     }
     if mode == Mode::Revealed {
         // Only releasing the assertion makes macOS put other apps' icons back: allowing them in a
@@ -123,17 +178,53 @@ pub fn apply(cfg: &HideSettings, mode: Mode) -> Result<(), String> {
         // Hidden apps again once the rest are back.
         // shortcut: every icon is released until `rehide_always` runs (~700 ms), so Always Hidden
         // items can flash during a reveal (#67). A single live assertion that allows all but
-        // Always Hidden would avoid that, but #30 shows a re-allowed item does not come back, and
-        // this cannot be checked without macOS 27: upgrade once that is verified.
+        // Always Hidden would avoid that, but #30 shows a re-allowed item does not come back.
         deactivate();
         set_mode(Mode::Revealed);
-        return Ok(());
+        return Ok(Applied::Done);
     }
     // Recorded before the call: if it fails, `mode` stays Hidden with no assertion, which is what
     // the retry in app.rs (`Retry`) looks for. Recording it after used to revert the state silently (#119).
     set_mode(mode);
-    let (items, ids) = allowlist(cfg, OWN_ID, mode, &[]);
-    activate(&items, &ids)
+    if hides_nothing(cfg) {
+        // No assertion at all: one that allows every known app would still hide an app it has
+        // not seen yet.
+        imp::deactivate();
+        return Ok(Applied::Done);
+    }
+    put(allowlist(cfg, OWN_ID, mode, &known()), force)
+}
+
+/// Hiding is on but nothing is picked to hide: unsorted apps stay visible, no app is in Hidden or
+/// Always Hidden, and every system item is allowed.
+pub fn hides_nothing(cfg: &HideSettings) -> bool {
+    cfg.show_new.unwrap_or(true)
+        && cfg.hidden.is_empty()
+        && cfg.always_hidden.is_empty()
+        && cfg.system_items.len() == ALL_SYSTEM_ITEMS.len()
+}
+
+thread_local! {
+    /// Bundle ids of every installed app and every app seen running since start. Allowing them all
+    /// up front means an app that launches later is already on the list, so its icon shows without
+    /// a release (and the flash of hidden icons that comes with it).
+    static KNOWN: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Installed and seen apps (see `KNOWN`), with the running ones added. Main thread only.
+pub fn known() -> Vec<String> {
+    KNOWN.with(|k| {
+        let mut k = k.borrow_mut();
+        if k.is_empty() {
+            *k = imp::installed_ids();
+        }
+        for app in running_apps(false) {
+            if !k.contains(&app.id) {
+                k.push(app.id);
+            }
+        }
+        k.clone()
+    })
 }
 
 /// Backoff for re-applying hiding while the assertion is missing (a failed call, or one macOS
@@ -170,18 +261,20 @@ pub fn slept(mono: Duration, wall: Duration) -> bool {
 
 /// After a reveal: hides the running Always Hidden apps again, keeping everything else visible.
 /// Does nothing when none of them runs. Main thread only.
-pub fn rehide_always(cfg: &HideSettings) -> Result<(), String> {
+pub fn rehide_always(cfg: &HideSettings) -> Result<Applied, String> {
     if mode() != Mode::Revealed || !cfg.enabled {
-        return Ok(());
+        return Ok(Applied::Done);
     }
-    let running: Vec<String> = running_apps(false).into_iter().map(|a| a.id).collect();
-    if !running.iter().any(|id| cfg.always_hidden.contains(id)) {
-        return Ok(());
+    if !running_apps(false).iter().any(|a| cfg.always_hidden.contains(&a.id)) {
+        if is_active() {
+            // The last Always Hidden app quit: nothing needs hiding any more.
+            imp::deactivate();
+        }
+        return Ok(Applied::Done);
     }
-    let (items, ids) = allowlist(cfg, OWN_ID, Mode::Revealed, &running);
-    activate(&items, &ids)?;
+    let r = put(allowlist(cfg, OWN_ID, Mode::Revealed, &known()), false)?;
     set_mode(Mode::Revealed);
-    Ok(())
+    Ok(r)
 }
 
 pub fn status() -> Status {
@@ -276,7 +369,64 @@ mod imp {
 
     static ACTIVE: AtomicBool = AtomicBool::new(false);
     // Only ever touched on the main thread (see `activate`/`deactivate`).
-    thread_local! { static ASSERTION: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) }; }
+    thread_local! {
+        static ASSERTION: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+        /// The allow-list of the live assertion.
+        static APPLIED: RefCell<Option<(Vec<i32>, Vec<String>)>> = const { RefCell::new(None) };
+    }
+
+    /// The allow-list of the live assertion, if any. Main thread only.
+    pub fn applied() -> Option<(Vec<i32>, Vec<String>)> {
+        APPLIED.with(|a| a.borrow().clone())
+    }
+
+    /// Bundle ids of the apps in the usual app folders, and of the helpers inside them (menu bar
+    /// apps often run as a login item in `Contents/Library/LoginItems`). Apple's are left out:
+    /// their menu extras are the system items, which have their own switches.
+    pub fn installed_ids() -> Vec<String> {
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+        let dirs = [
+            "/Applications".into(),
+            "/Applications/Utilities".into(),
+            "/System/Applications".into(),
+            "/System/Applications/Utilities".into(),
+            home.join("Applications"),
+        ];
+        let mut out = vec![];
+        let mut add = |app: &std::path::Path| {
+            if let Some(id) = bundle_id(app) {
+                if !id.starts_with("com.apple.") && !out.contains(&id) {
+                    out.push(id);
+                }
+            }
+        };
+        for dir in dirs {
+            for app in apps_in(&dir) {
+                add(&app);
+                for sub in ["Contents/Library/LoginItems", "Contents/Helpers", "Contents/Library/Helpers"] {
+                    apps_in(&app.join(sub)).iter().for_each(|h| add(h));
+                }
+            }
+        }
+        out
+    }
+
+    fn apps_in(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+        std::fs::read_dir(dir)
+            .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "app")).collect())
+            .unwrap_or_default()
+    }
+
+    fn bundle_id(app: &std::path::Path) -> Option<String> {
+        let cls = AnyClass::get(c"NSBundle")?;
+        let path = NSString::from_str(app.to_str()?);
+        // SAFETY: documented NSBundle class method and getter; both may return nil.
+        unsafe {
+            let bundle: Option<Retained<AnyObject>> = msg_send![cls, bundleWithPath: &*path];
+            let id: Option<Retained<NSString>> = msg_send![&*bundle?, bundleIdentifier];
+            id.map(|s| s.to_string())
+        }
+    }
 
     pub fn is_active() -> bool {
         ACTIVE.load(Relaxed)
@@ -342,6 +492,7 @@ mod imp {
             });
             let _: () = msg_send![&*assertion, activateWithConfiguration: &*config, completionHandler: &*done];
             ASSERTION.with(|a| *a.borrow_mut() = Some(assertion));
+            APPLIED.with(|a| *a.borrow_mut() = Some((system_items.to_vec(), bundle_ids.to_vec())));
         }
         ACTIVE.store(true, Relaxed);
         Ok(())
@@ -361,6 +512,7 @@ mod imp {
                 }
             }
         });
+        APPLIED.with(|a| *a.borrow_mut() = None);
         ACTIVE.store(false, Relaxed);
     }
 
@@ -408,6 +560,12 @@ mod imp {
         Err("hiding menu bar icons is only available on macOS".into())
     }
     pub fn deactivate() {}
+    pub fn applied() -> Option<(Vec<i32>, Vec<String>)> {
+        None
+    }
+    pub fn installed_ids() -> Vec<String> {
+        vec![]
+    }
     pub fn running_apps(_: bool) -> Vec<AppInfo> {
         vec![]
     }
@@ -446,19 +604,59 @@ mod tests {
             visible: vec!["com.vis".into(), OWN_ID.into()],
             always_hidden: vec!["com.secret".into()],
             system_items: vec![2, 8],
+            show_new: Some(false),
             ..Default::default()
         };
         let running: Vec<String> = ["com.vis", "com.other", "com.secret"].iter().map(|s| s.to_string()).collect();
         let (items, hidden) = allowlist(&cfg, OWN_ID, Mode::Hidden, &running);
         assert_eq!(items, vec![2, 8]);
         assert_eq!(hidden, vec![OWN_ID.to_string(), "com.vis".to_string()]);
-        let (_, revealed) = allowlist(&cfg, OWN_ID, Mode::Revealed, &running);
+        let (items, revealed) = allowlist(&cfg, OWN_ID, Mode::Revealed, &running);
+        assert_eq!(items, ALL_SYSTEM_ITEMS.to_vec(), "a reveal brings the system items back too");
         assert_eq!(revealed, vec![OWN_ID.to_string(), "com.vis".to_string(), "com.other".to_string()]);
     }
 
     #[test]
+    fn show_new_hides_only_the_picked_apps() {
+        let cfg = HideSettings {
+            hidden: vec!["com.pick".into()],
+            always_hidden: vec!["com.secret".into()],
+            show_new: Some(true),
+            ..Default::default()
+        };
+        let known: Vec<String> = ["com.pick", "com.other", "com.secret", "com.notyet"].iter().map(|s| s.to_string()).collect();
+        let (_, hidden) = allowlist(&cfg, OWN_ID, Mode::Hidden, &known);
+        assert_eq!(hidden, vec![OWN_ID.to_string(), "com.other".to_string(), "com.notyet".to_string()]);
+        let (_, revealed) = allowlist(&cfg, OWN_ID, Mode::Revealed, &known);
+        assert_eq!(revealed, vec![OWN_ID.to_string(), "com.pick".to_string(), "com.other".to_string(), "com.notyet".to_string()]);
+    }
+
+    #[test]
+    fn nothing_picked_means_nothing_hidden() {
+        let mut cfg = HideSettings { enabled: true, show_new: Some(true), ..Default::default() };
+        assert!(hides_nothing(&cfg));
+        cfg.hidden.push("com.pick".into());
+        assert!(!hides_nothing(&cfg));
+        cfg.hidden.clear();
+        cfg.system_items.retain(|&i| i != 6);
+        assert!(!hides_nothing(&cfg), "a hidden system item");
+        let dimble = HideSettings { show_new: Some(false), ..Default::default() };
+        assert!(!hides_nothing(&dimble));
+    }
+
+    #[test]
+    fn letting_an_icon_back_needs_a_release() {
+        let l = |items: &[i32], ids: &[&str]| (items.to_vec(), ids.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        let live = l(&[2, 8], &["own", "a"]);
+        assert!(lets_back(&live, &l(&[2, 8], &["own", "a", "b"])), "a newly visible app");
+        assert!(lets_back(&live, &l(&[2, 8, 6], &["own", "a"])), "a newly visible system item");
+        assert!(!lets_back(&live, &l(&[2], &["own"])), "hiding more is a plain swap");
+        assert!(!lets_back(&live, &l(&[8, 2], &["a", "own"])), "order does not matter");
+    }
+
+    #[test]
     fn folder_apps_stay_out_of_a_reveal() {
-        let cfg = HideSettings { always_hidden: vec!["com.secret".into()], ..Default::default() };
+        let cfg = HideSettings { always_hidden: vec!["com.secret".into()], show_new: Some(false), ..Default::default() };
         let out = with_folder_apps(&cfg, &["com.folder".into(), "com.secret".into()]);
         assert_eq!(out.always_hidden, vec!["com.secret".to_string(), "com.folder".to_string()]);
         let running: Vec<String> = ["com.folder", "com.other"].iter().map(|s| s.to_string()).collect();

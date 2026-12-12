@@ -182,7 +182,7 @@ Five pillars. Each one is a click away in the dashboard, and every value can liv
 
 ### 4. Menu Bar Manager
 
-- **Hide icons** (macOS 27, experimental): **Visible / Hidden / Always hidden** sections assigned per app, like Dimble.
+- **Hide icons** (macOS 27, experimental): pick the apps to hide; everything else stays. **Visible / Hidden / Always hidden** sections per app, like Dimble, or switch off **Keep other apps visible** to hide every app not in Visible.
 - Reveal with the **chevron** (click toggles, double-click reveals everything), **⌥⌘,**, **⌃⌥⌘,**, **hover**, middle click, or the menu. Hide again after a delay or when you click elsewhere.
 - **Nine chevron styles** (line, circle, grid, panel, two dots…) and a one-click **icon spacing** choice (Tight / Compact / Roomy / macOS default).
 - **Layout editor** with app icons and drag-and-drop; per-app `topframe move`. Extras: app launchers, Shortcut buttons, separators, AirDrop and Lock screen items.
@@ -348,7 +348,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITECT
 <details>
 <summary><b>FAQ</b></summary>
 
-**How do I hide menu bar icons on a Mac for free?** Install Top Frame, open Settings › Hide icons, switch hiding on and drag each app into Visible, Hidden or Always hidden. Reveal with the chevron, ⌥⌘, or the command palette (⌘K). Needs macOS 27.
+**How do I hide menu bar icons on a Mac for free?** Install Top Frame, open Settings › Hide icons, switch hiding on and drag the apps you want gone into Hidden or Always hidden — the rest stay visible. Reveal with the chevron, ⌥⌘, or the command palette (⌘K). Needs macOS 27.
 
 **Is Top Frame a Bartender or Ice alternative?** For hiding icons, yes. It also replaces a system monitor (Stats / iStat Menus), a ping and DNS monitor (PingBar), a keep-awake app (Amphetamine) and a charge limiter (AlDente).
 

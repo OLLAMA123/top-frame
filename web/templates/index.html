@@ -111,7 +111,6 @@
     <div class="feature-rail">
       {% for a in config.extra.assemblies %}
       <article class="rail-item">
-        <span class="rail-count mono" aria-hidden="true">0{{ loop.index }} / 05</span>
         <h3>{{ a.name }}</h3>
         <p>{{ a.line }}</p>
       </article>
@@ -121,28 +120,12 @@
   </div>
 </section>
 
-<section class="portal scene" aria-labelledby="portal-title">
-  <div class="scene-stick portal-stick">
-    <div class="portal-perspective" aria-hidden="true">
-      <div class="portal-camera"><i class="door door-left"></i><i class="door door-right"></i></div>
-    </div>
-    <div class="portal-copy shell">
-      <h2 id="portal-title">Open the dashboard.</h2>
-      <p>A separate process while you need it. Gone when you close it.</p>
-    </div>
-  </div>
-</section>
-
 <section class="assembly-scene scene" id="assembly" aria-labelledby="assembly-title">
   <div class="scene-stick assembly-stick">
     <div class="shell assembly-inner">
       <div class="assembly-copy">
         <h2 id="assembly-title">From a glance<br>to a deep dive.</h2>
         <p>Open the dashboard to see what’s behind each reading.</p>
-        <div class="hud" aria-hidden="true">
-          <p><span>Dashboard layers</span><b id="layer-count">05 / 05</b></p>
-          <ol id="layer-marks"><li>Menu bar</li><li>Overview</li><li>Activity</li><li>CPU &amp; thermals</li><li>Memory</li></ol>
-        </div>
       </div>
       <figure class="assembly-figure">
         <div class="assembly-frame"><img src="{{ get_url(path='img/overview-compact.webp') }}" width="476" height="866" alt="Dark dashboard with an overview, CPU and memory cards" loading="lazy" decoding="async"><i aria-hidden="true"></i></div>
@@ -172,7 +155,7 @@
     <div class="explorer-controls">
       <ol class="feature-index">
         {% for z in zones %}
-        <li><a href="#zone-{{ loop.index }}" data-zone="{{ loop.index }}"><span class="mono">{% if loop.index < 10 %}0{% endif %}{{ loop.index }}</span><b>{{ z[0] }}</b><svg class="icon" aria-hidden="true"><use href="#ic-plus"/></svg></a></li>
+        <li><a href="#zone-{{ loop.index }}" data-zone="{{ loop.index }}"><b>{{ z[0] }}</b><svg class="icon" aria-hidden="true"><use href="#ic-plus"/></svg></a></li>
         {% endfor %}
       </ol>
     </div>

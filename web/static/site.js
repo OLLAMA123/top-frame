@@ -171,7 +171,6 @@ function watchScenes() {
     heroVisibility.observe(ring);
     approach.observe(select('#movement'));
     approach.observe(select('#assembly'));
-    approach.observe(select('.portal'));
   }
 }
 watchScenes();

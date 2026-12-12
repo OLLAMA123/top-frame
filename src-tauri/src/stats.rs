@@ -263,6 +263,10 @@ pub struct Sampler {
     /// Last Wi-Fi reading: about 4 ms each, for a name and signal that change slowly.
     wifi: Option<Wifi>,
     sensors: SensorReader,
+    /// The last sensor reading and whether it was taken with `detail`: one IOReport sample plus
+    /// ~20 SMC round trips, so the dashboard's 1 s tick reuses it between refreshes.
+    sensors_cache: Option<Sensors>,
+    sensors_detail: bool,
     #[cfg(target_os = "macos")]
     net_apps: crate::netapps::Tracker,
     net_apps_at: Option<Instant>,
@@ -431,6 +435,8 @@ impl Sampler {
             comps: None,
             wifi: None,
             sensors: SensorReader::default(),
+            sensors_cache: None,
+            sensors_detail: false,
             #[cfg(target_os = "macos")]
             net_apps: crate::netapps::Tracker::default(),
             net_apps_at: None,
@@ -646,9 +652,20 @@ impl Sampler {
             self.comps = None;
         }
         if want.sensors || want.detail {
-            s.sensors = Some(self.sensors.read(want.detail));
+            // One IOReport sample plus ~20 SMC round trips, for fans, rails and clocks that move
+            // slowly: every 5th detail tick, the policy the temperatures above use. The dashboard
+            // ticks at 1 s; the menu bar path ticks at `bar_interval_s` already and still reads
+            // every time, and a detail change reads at once instead of waiting for the slot.
+            let due = self.sensors_cache.is_none() || !want.detail || self.sensors_detail != want.detail || self.n % 5 == 1;
+            if due {
+                let reading = self.sensors.read(want.detail);
+                self.sensors_cache = Some(reading);
+                self.sensors_detail = want.detail;
+            }
+            s.sensors = self.sensors_cache.clone();
         } else {
             self.sensors.close();
+            self.sensors_cache = None;
         }
         if want.wifi || want.detail {
             // Every 3rd tick, or at once when nothing is cached yet (also while disconnected).
@@ -907,6 +924,8 @@ mod tests {
         assert!(!snap.cores.is_empty());
         assert!((snap.cpu_user + snap.cpu_system + snap.cpu_idle - 100.0).abs() < 1.0);
         assert!(!snap.disks.is_empty(), "no volumes");
+        // The second detail tick reuses the cached sensor reading; it must still be there.
+        assert!(snap.sensors.is_some(), "sensors missing from a detail tick");
         let _ = std::fs::remove_file(path);
     }
 

@@ -112,6 +112,9 @@ pub struct AppState {
     powerbank_prev: Mutex<Option<PowerbankPrev>>,
     modes: Mutex<modes::Runtime>,
     mode_effects: Mutex<ModeEffects>,
+    /// `mode_cfg`'s last answer: deriving one deep-clones `Settings`, and the sampler asks for
+    /// it every tick.
+    derived_cfg: Mutex<Option<DerivedCfg>>,
     external_layout: AtomicBool,
     metered: AtomicBool,
     folder_index: AtomicUsize,
@@ -140,6 +143,16 @@ struct Pomo {
     round: u32,
     rounds: u32,
     on_break: bool,
+}
+
+/// `mode_cfg`'s answer and the three things it is a function of. The base `Arc` is kept so its
+/// address stays unique: without a live reference a freed `Settings` could be handed the same
+/// address again and make a stale entry look like a hit.
+struct DerivedCfg {
+    base: Arc<Settings>,
+    layout: bool,
+    mode: Option<modes::Mode>,
+    cfg: Arc<Settings>,
 }
 
 impl AppState {
@@ -1453,8 +1466,11 @@ fn active_mode(st: &AppState) -> Option<modes::Mode> {
     lock(&st.modes).effective(powerbank_on(st), armed)
 }
 
-fn mode_cfg(st: &AppState, mut cfg: Arc<Settings>) -> Arc<Settings> {
-    if let Some(snapshot) = cfg.layouts.selected(st.external_layout.load(Relaxed)).cloned() {
+/// The settings with the selected display layout, the folder-only apps and the active mode
+/// applied. Every difference is a deep clone of `Settings`, so `mode_cfg` caches the answer.
+fn derive_cfg(base: &Arc<Settings>, layout: bool, mode: Option<modes::Mode>) -> Arc<Settings> {
+    let mut cfg = Arc::clone(base);
+    if let Some(snapshot) = cfg.layouts.selected(layout).cloned() {
         snapshot.apply(Arc::make_mut(&mut cfg));
     }
     if cfg.hide.enabled && cfg.layouts.folders.iter().any(|folder| !folder.apps.is_empty()) {
@@ -1465,10 +1481,24 @@ fn mode_cfg(st: &AppState, mut cfg: Arc<Settings>) -> Arc<Settings> {
             }
         }
     }
-    if let Some(mode) = active_mode(st) {
+    if let Some(mode) = mode {
         mode.overlay(Arc::make_mut(&mut cfg));
     }
     cfg
+}
+
+/// `derive_cfg` memoised on the three inputs it reads: the base settings, the selected external
+/// layout and the active mode. The sampler calls this on every tick (and `effective_cfg` on
+/// every hide, hotkey and popover command), so without the cache each answer cost a full deep
+/// clone of `Settings` even when nothing about it could have changed since last tick.
+fn mode_cfg(st: &AppState, cfg: Arc<Settings>) -> Arc<Settings> {
+    let (layout, mode) = (st.external_layout.load(Relaxed), active_mode(st));
+    if let Some(hit) = lock(&st.derived_cfg).as_ref().filter(|d| d.layout == layout && d.mode == mode && Arc::ptr_eq(&d.base, &cfg)) {
+        return Arc::clone(&hit.cfg);
+    }
+    let out = derive_cfg(&cfg, layout, mode);
+    *lock(&st.derived_cfg) = Some(DerivedCfg { base: cfg, layout, mode, cfg: Arc::clone(&out) });
+    out
 }
 
 fn monitor_cost(st: &AppState, mode: Option<modes::Mode>) -> modes::Cost {
@@ -3990,6 +4020,7 @@ pub fn run() {
                 powerbank_prev: Mutex::new(None),
                 modes: Mutex::default(),
                 mode_effects: Mutex::default(),
+                derived_cfg: Mutex::new(None),
                 external_layout: AtomicBool::new(lid::external_displays() > 0),
                 metered: AtomicBool::new(false),
                 folder_index: AtomicUsize::new(0),

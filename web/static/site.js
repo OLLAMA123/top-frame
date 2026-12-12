@@ -1,177 +1,377 @@
-const select = (selector, root = document) => root.querySelector(selector);
-const selectAll = (selector, root = document) => [...root.querySelectorAll(selector)];
+// Top Frame site: small progressive enhancements. Everything works without it.
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const root = document.documentElement;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const fine = matchMedia('(hover: hover) and (pointer: fine)');
+const vt = fn => {
+  if (!document.startViewTransition || calm.matches || document.hidden) return fn(), null;
+  const t = document.startViewTransition(fn);
+  t.ready.catch(() => {});
+  t.finished.catch(() => {});
+  return t;
+};
+const plainClick = e => !(e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
 
-const primary = select('#primary-dl');
-const platform = navigator.userAgent;
-if (/Windows/i.test(platform)) {
-  primary.href = primary.dataset.win;
-  select('#primary-label').textContent = 'Download for Windows';
-} else if (/Linux|X11/i.test(platform) && !/Android/i.test(platform)) {
-  primary.href = primary.dataset.linux;
-  select('#primary-label').textContent = 'Download for Linux';
-} else if (/Android|iPhone|iPad|iPod/i.test(platform) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
-  primary.href = '#download';
-  select('#primary-label').textContent = 'See download options';
-}
+// ---- Visibility: reveals, in-view flags, header material, scrollspy --------
+const reveal = new IntersectionObserver(entries => {
+  for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); reveal.unobserve(e.target); }
+}, { rootMargin: '0px 0px -8% 0px', threshold: 0.12 });
+$$('[data-reveal]').forEach(el => reveal.observe(el));
 
-const copy = select('.copy');
-copy.hidden = false;
-let copyTimer;
-copy.addEventListener('click', async () => {
-  const command = document.getElementById(copy.dataset.copy);
-  try {
-    await navigator.clipboard.writeText(command.textContent);
-    copy.textContent = 'Copied';
-  } catch {
-    const selection = getSelection();
-    selection.selectAllChildren(command);
-    copy.textContent = 'Selected';
+const inview = new IntersectionObserver(entries => {
+  for (const e of entries) e.target.classList.toggle('inview', e.isIntersecting);
+});
+$$('.hero, .ticker, .bar-demo').forEach(el => inview.observe(el));
+
+const header = $('.site-header');
+const sentinel = document.createElement('div');
+sentinel.style.cssText = 'position:absolute;top:0;left:0;width:1px;height:32px;pointer-events:none';
+document.body.prepend(sentinel);
+new IntersectionObserver(([e]) => header.classList.toggle('scrolled', !e.isIntersecting)).observe(sentinel);
+
+const navLinks = $$('.desktop-nav a[href^="#"]');
+const spy = new IntersectionObserver(entries => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    navLinks.forEach(a => a.hash === '#' + e.target.id ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current'));
   }
-  clearTimeout(copyTimer);
-  copyTimer = setTimeout(() => { copy.textContent = 'Copy'; }, 1800);
-});
+}, { rootMargin: '-35% 0px -60% 0px' });
+navLinks.forEach(a => { const s = $(a.hash); if (s) spy.observe(s); });
 
-const chevron = select('#mb-chev');
-const menuIcons = select('#mb-hidden');
-chevron.hidden = false;
-chevron.addEventListener('click', () => {
-  const reveal = menuIcons.hidden;
-  menuIcons.hidden = !reveal;
-  chevron.setAttribute('aria-expanded', String(reveal));
-  chevron.setAttribute('aria-label', reveal ? 'Hide menu bar icons' : 'Reveal hidden menu bar icons');
-});
-
-const drawer = select('#feature-drawer');
-if (typeof drawer.showModal === 'function') {
-  const title = select('#drawer-title');
-  const shot = select('#drawer-shot');
-  const more = select('#drawer-more');
-  const number = select('#drawer-number');
-  const description = select('#drawer-desc');
-  const explorer = select('#explorer');
-  const spots = selectAll('.hotspot');
-  let opener;
-
-  const openFeature = (link) => {
-    const id = link.dataset.zone;
-    const article = document.getElementById('zone-' + id);
-    title.textContent = select('h3', article).textContent;
-    description.textContent = select('p', article).textContent;
-    number.textContent = 'Feature ' + id.padStart(2, '0') + ' / ' + spots.length;
-    shot.alt = 'Top Frame app screenshot for ' + title.textContent;
-    shot.src = select('a', article).href;
-    more.hash = article.dataset.module;
-    opener = link;
-    drawer.showModal();
+// ---- Theme: circular reveal from the toggle --------------------------------
+$('.theme-toggle').addEventListener('click', e => {
+  const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  const apply = () => {
+    if (next === 'dark') root.dataset.theme = 'dark'; else delete root.dataset.theme;
+    try { localStorage.setItem('top-frame-theme', next); } catch {}
   };
+  root.classList.add('vt-theme');
+  const t = vt(apply);
+  if (!t) return root.classList.remove('vt-theme');
+  const b = e.currentTarget.getBoundingClientRect();
+  const x = b.left + b.width / 2, y = b.top + b.height / 2;
+  const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  t.ready.then(() => root.animate(
+    { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
+    { duration: 560, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', pseudoElement: '::view-transition-new(root)' })).catch(() => {});
+  const done = () => root.classList.remove('vt-theme');
+  t.finished.then(done, done);
+});
 
-  selectAll('[data-zone]', explorer).forEach(link => {
-    link.setAttribute('aria-haspopup', 'dialog');
-    const spot = spots[Number(link.dataset.zone) - 1];
-    link.addEventListener('click', event => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      openFeature(link);
-    });
-    for (const type of ['pointerenter', 'focus']) link.addEventListener(type, () => spot.classList.add('highlighted'));
-    for (const type of ['pointerleave', 'blur']) link.addEventListener(type, () => spot.classList.remove('highlighted'));
-  });
+// ---- Disclosures (mobile nav, download menu) --------------------------------
+const disclosures = $$('details.disclosure');
+document.addEventListener('pointerdown', e => disclosures.forEach(d => { if (d.open && !d.contains(e.target)) d.open = false; }));
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  disclosures.forEach(d => { if (d.open) { d.open = false; $('summary', d).focus({ preventScroll: true }); } });
+  closeCpu();
+});
+disclosures.forEach(d => $('.popover', d).addEventListener('click', e => { if (e.target.closest('a')) d.open = false; }));
 
-  drawer.addEventListener('click', event => {
-    if (event.target === drawer && event.clientX < drawer.getBoundingClientRect().left) drawer.close();
+// ---- Platform detection and download picker ---------------------------------
+const radios = $$('.platform-options input');
+const pill = $('.platform-pill');
+const ua = (navigator.userAgentData?.platform || navigator.platform || navigator.userAgent).toLowerCase();
+const visitor = ua.includes('win') ? 'windows' : ua.includes('linux') && !ua.includes('android') ? 'linux' : 'macos';
+function movePill() {
+  const label = radios.find(r => r.checked)?.closest('label');
+  if (!label || !pill) return;
+  pill.style.setProperty('--x', label.offsetLeft + 'px');
+  pill.style.setProperty('--y', label.offsetTop + 'px');
+  pill.style.setProperty('--w', label.offsetWidth + 'px');
+  pill.style.setProperty('--h', label.offsetHeight + 'px');
+}
+function choose(platform) {
+  const r = radios.find(x => x.value === platform);
+  if (r && !r.checked) { r.checked = true; movePill(); }
+}
+radios.forEach(r => r.addEventListener('change', movePill));
+new ResizeObserver(movePill).observe($('.platform-options'));
+choose(visitor);
+
+// Windows and Linux visitors get their own primary button.
+const primary = {
+  windows: ['Download for Windows', 'Windows-x64-setup.exe', 'windows'],
+  linux: ['Download for Linux', 'Linux-x86_64.AppImage', 'linux'],
+}[visitor];
+const macButton = $('.mac-download');
+const closingButton = $('[data-dl]');
+if (primary) {
+  for (const a of [macButton, closingButton]) {
+    a.href = a.href.replace('macOS.dmg', primary[1]);
+    $('use', a).setAttribute('href', 'images/marks.svg#' + primary[2]);
+    const label = a === closingButton ? $('[data-dl-label]', a) : [...a.childNodes].find(n => n.nodeType === 3 && n.textContent.trim());
+    if (label) label.textContent = (a === closingButton ? '' : ' ') + primary[0];
+    a.removeAttribute('aria-haspopup');
+  }
+}
+const showHelp = e => { if (!primary && plainClick(e)) setTimeout(() => $('#install-help').showModal(), 350); };
+macButton.addEventListener('click', showHelp);
+closingButton.addEventListener('click', showHelp);
+
+function openTerminal() { choose('macos'); $$('#terminal details').forEach(d => { d.open = true; }); }
+const menuTargets = ['macos', 'windows', 'linux'];
+$$('.download-menu .popover a').forEach((a, i) => a.addEventListener('click', () => menuTargets[i] ? choose(menuTargets[i]) : openTerminal()));
+$('[data-brew]').addEventListener('click', openTerminal);
+
+// ---- Copy buttons -----------------------------------------------------------
+const CHECK = '<svg width="17" height="17" aria-hidden="true"><use href="#i-check"></use></svg>';
+$$('.commands').forEach(box => {
+  const btn = $('button', box), code = $('code', box), status = $('.copy-feedback', box);
+  const icon = btn.innerHTML;
+  let timer;
+  btn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      status.textContent = 'Copied';
+      btn.innerHTML = CHECK;
+      btn.classList.add('copied');
+    } catch {
+      getSelection().selectAllChildren(code);
+      status.textContent = 'Select and copy the commands manually.';
+    }
+    clearTimeout(timer);
+    timer = setTimeout(() => { status.textContent = ''; btn.innerHTML = icon; btn.classList.remove('copied'); }, 2600);
   });
-  drawer.addEventListener('close', () => {
-    shot.removeAttribute('src');
-    opener?.focus({ preventScroll: true });
-  });
-  more.addEventListener('click', event => {
-    const item = document.getElementById(more.hash.slice(1));
-    if (!item) return;
-    event.preventDefault();
-    drawer.close();
-    opener = null;
-    item.open = true;
-    item.scrollIntoView();
-    select('summary', item).focus({ preventScroll: true });
-  });
-  document.documentElement.classList.add('js');
+});
+
+// ---- Screenshots: feature preview and gallery -------------------------------
+const SHOTS = [
+  ['wide-dark', 'Detailed dashboard', 'Top Frame activity rings beside CPU, memory and network graphs in the wide dashboard'],
+  ['overview-dark', 'Overview in dark mode', 'Top Frame activity rings, CPU usage by core and memory use in dark mode'],
+  ['overview-light', 'Overview in light mode', 'CPU, memory, disk and battery activity rings and CPU details in light mode'],
+  ['simple-dark', 'Simple dashboard', 'Compact tiles for CPU, memory, GPU, disk, battery, ping and network speeds'],
+  ['network-dark', 'Network diagnostics', 'Latency plots with jitter, packet loss and DNS timings for several resolvers'],
+  ['processes-dark', 'Processes', 'Top processes by CPU, memory and disk activity'],
+  ['tools-dark', 'Tools', 'Keep awake options, coding agent activity, timers and menu bar icon status'],
+  ['command-palette-dark', 'Command palette', 'The command palette searching for awake with keep-awake actions available'],
+  ['settings-light', 'Settings in light mode', 'Keep awake session settings in an earlier release of Top Frame'],
+  ['settings-dark', 'Settings in dark mode', 'Dark appearance of keep awake settings in an earlier release of Top Frame'],
+];
+const shot = id => SHOTS.find(s => s[0] === id);
+const format = id => id === 'wide-dark' ? 'wide' : id.startsWith('settings') ? 'settings' : 'portrait';
+const size = id => ({ settings: [1880, 1280], wide: [2112, 1432], portrait: [792, 1512] })[format(id)];
+const src = id => `shots/${id}.avif`;
+const ready = url => { const im = new Image(); im.src = url; return im.decode().catch(() => {}); };
+function show(img, id) {
+  const [w, h] = size(id);
+  img.width = w; img.height = h;
+  img.src = src(id);
+  img.alt = shot(id)[2];
+  img.className = 'capture ' + format(id);
 }
 
-const galleryShot = select('#gallery-shot');
-const galleryCaption = select('#gallery-caption');
-const galleryLinks = selectAll('.gallery-list a');
-galleryLinks.forEach(link => link.addEventListener('click', event => {
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  event.preventDefault();
-  if (link.hasAttribute('aria-current')) return;
-  select('.gallery-list [aria-current]')?.removeAttribute('aria-current');
-  link.setAttribute('aria-current', 'true');
-  const label = link.textContent.trim();
-  galleryShot.classList.remove('swap');
-  galleryShot.src = link.href;
-  galleryShot.alt = 'Top Frame screenshot: ' + label;
-  galleryCaption.textContent = label;
+const previewLink = $('.preview-link');
+const previewImg = $('img', previewLink);
+const previewCaption = $('.shot-caption > span', previewLink);
+previewLink.dataset.id = 'overview-light';
+$$('.feature-list details').forEach(d => d.addEventListener('toggle', async () => {
+  const id = d.dataset.shot;
+  if (!d.open || previewLink.dataset.id === id) return;
+  previewLink.dataset.id = id;
+  await ready(src(id));
+  if (previewLink.dataset.id !== id) return;
+  vt(() => {
+    show(previewImg, id);
+    previewLink.href = `shots/${id}.webp`;
+    previewCaption.firstChild.textContent = shot(id)[1] + ' ';
+  });
 }));
-galleryShot.addEventListener('load', () => galleryShot.classList.add('swap'));
 
-// Demo: a command palette with the app's real commands; running one only describes what it does.
-(() => {
-  const cmds = [
-    ["Keep awake for 1 hour", "Power", "Your Mac stays awake for 60 minutes, then sleeps as usual."],
-    ["Run a speed test", "Network", "Measures download, upload and latency under load, then grades bufferbloat."],
-    ["Copy IP address", "Network", "Copies your local IP address to the clipboard."],
-    ["Switch DNS to Cloudflare", "Network", "Points DNS at 1.1.1.1 through macOS's own administrator prompt."],
-    ["Flush DNS cache", "Network", "Clears the macOS resolver cache."],
-    ["Reveal all menu bar icons", "Menu bar", "Shows every hidden icon until you hide them again."],
-    ["Open Processes", "Dashboard", "Jumps to the process list, sorted by CPU."],
-    ["Start Focus mode", "Modes", "Applies the Focus preset: fewer modules, quieter alerts."],
-    ["Charge to 100% once", "Power", "Lifts the charge limit for one full charge before a trip."],
-    ["Pause menu bar updates", "Menu bar", "Freezes every value and marks it as paused."],
-  ];
-  const q = document.getElementById("pal-q"), list = document.getElementById("pal-list"), out = document.getElementById("pal-out");
-  q.closest('.pal').hidden = false;
-  let sel = 0, shown = cmds;
-  const render = () => {
-    const t = q.value.trim().toLowerCase();
-    shown = cmds.filter(c => (c[0] + " " + c[1]).toLowerCase().includes(t)).slice(0, 6);
-    sel = Math.min(sel, Math.max(0, shown.length - 1));
-    list.replaceChildren(...(shown.length ? shown.map((c, i) => {
-      const li = document.createElement("li"), b = document.createElement("button");
-      b.type = "button"; b.innerHTML = `<span></span><small></small>`; b.firstChild.textContent = c[0]; b.lastChild.textContent = c[1];
-      b.addEventListener("click", () => run(c)); if (i === sel) li.className = "sel"; li.append(b); return li;
-    }) : [Object.assign(document.createElement("li"), { className: "empty", textContent: "No command matches. Try “dns” or “awake”." })]));
-  };
-  const run = c => { out.textContent = `Demo: ${c[2]}`; };
-  q.addEventListener("input", () => { sel = 0; render(); });
-  q.addEventListener("keydown", e => {
-    if (e.key === "ArrowDown" && shown.length) { sel = Math.min(sel + 1, shown.length - 1); render(); e.preventDefault(); }
-    else if (e.key === "ArrowUp") { sel = Math.max(sel - 1, 0); render(); e.preventDefault(); }
-    else if (e.key === "Enter" && shown[sel]) run(shown[sel]);
-  });
-  addEventListener("keydown", e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); q.focus(); q.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" }); } });
-  render();
-})();
-
-const motion = matchMedia('(min-width: 54rem) and (min-height: 36rem) and (prefers-reduced-motion: no-preference)');
-const ring = select('.hero-ring');
-const heroVisibility = new IntersectionObserver(([entry]) => {
-  ring.classList.toggle('sway', entry.isIntersecting);
-});
-const approach = new IntersectionObserver(entries => {
-  if (!motion.matches || !entries.some(entry => entry.isIntersecting)) return;
-  approach.disconnect();
-  import('./motion.js').then(module => module.startMotion(motion)).catch(() => {});
-}, { rootMargin: '0px 0px -55% 0px' });
-
-function watchScenes() {
-  approach.disconnect();
-  heroVisibility.disconnect();
-  ring.classList.remove('sway');
-  if (motion.matches && !navigator.connection?.saveData) {
-    heroVisibility.observe(ring);
-    approach.observe(select('#movement'));
-    approach.observe(select('#assembly'));
-  }
+const gallery = $('#gallery');
+const gImg = $('.gallery-viewport img', gallery);
+const dots = $('.gallery-dots', gallery);
+dots.innerHTML = '<li></li>'.repeat(SHOTS.length);
+let gIndex = 0;
+function paint() {
+  const [id, title] = SHOTS[gIndex];
+  show(gImg, id);
+  $('.gallery-name', gallery).textContent = title;
+  $('.gallery-count', gallery).textContent = `${gIndex + 1} of ${SHOTS.length} · Sample data`;
+  $('.full-size', gallery).href = `shots/${id}.webp`;
+  $$('li', dots).forEach((li, i) => li.classList.toggle('on', i === gIndex));
 }
-watchScenes();
-motion.addEventListener('change', watchScenes);
+async function step(dir, from = 0) {
+  gIndex = (gIndex + dir + SHOTS.length) % SHOTS.length;
+  const quick = calm.matches;
+  const out = gImg.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${from - dir * 80}px)`, opacity: 0 }],
+    { duration: quick ? 0 : 170, easing: 'ease-in', fill: 'forwards' });
+  await Promise.all([ready(src(SHOTS[gIndex][0])), out.finished]);
+  paint();
+  out.cancel();
+  if (!quick) gImg.animate([{ transform: `translateX(${dir * 80}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
+    { duration: 380, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+}
+function openGallery(id) {
+  gIndex = Math.max(0, SHOTS.findIndex(s => s[0] === id));
+  paint();
+  gallery.showModal();
+}
+const mainShot = () => matchMedia('(max-width: 40rem)').matches ? 'overview-dark' : 'wide-dark';
+$$('a[aria-haspopup="dialog"]').forEach(a => a.addEventListener('click', e => {
+  if (!plainClick(e) || a === macButton) return;
+  e.preventDefault();
+  const m = a.getAttribute('href').match(/shots\/([\w-]+)\.webp/);
+  openGallery(m && !a.classList.contains('product-preview') ? m[1] : mainShot());
+}));
+$$('[data-step]', gallery).forEach(b => b.addEventListener('click', () => step(+b.dataset.step)));
+gallery.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight') step(1);
+  if (e.key === 'ArrowLeft') step(-1);
+});
+
+// Swipe: the image follows the pointer 1:1, then commits by projected momentum.
+let drag = null;
+const viewport = $('.gallery-viewport', gallery);
+viewport.addEventListener('pointerdown', e => {
+  if (e.button) return;
+  viewport.setPointerCapture(e.pointerId);
+  drag = { x: e.clientX, dx: 0, t: e.timeStamp, v: 0 };
+});
+viewport.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dt = Math.max(1, e.timeStamp - drag.t);
+  drag.v = (dx - drag.dx) / dt * 1000;
+  drag.dx = dx;
+  drag.t = e.timeStamp;
+  gImg.style.transform = `translateX(${dx}px)`;
+});
+const release = () => {
+  if (!drag) return;
+  const { dx, v } = drag;
+  drag = null;
+  gImg.style.transform = '';
+  const projected = dx + (v / 1000) * 0.99 / (1 - 0.99);
+  if (Math.abs(projected) > 120) step(projected < 0 ? 1 : -1, dx);
+  else if (dx) gImg.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(0.34, 1.4, 0.64, 1)' });
+};
+viewport.addEventListener('pointerup', release);
+viewport.addEventListener('pointercancel', release);
+
+$$('dialog.modal').forEach(d => d.addEventListener('click', e => {
+  if (e.target === d || e.target.closest('[data-close]')) d.close();
+}));
+
+// ---- Menu bar demo ------------------------------------------------------------
+const bar = $('.mbar');
+const chev = $('.mbar-chev');
+const cpuBtn = $('button.mbar-stat');
+const cpuPop = $('#mbar-pop');
+let demoTouched = false;
+function setCollapsed(on) {
+  bar.dataset.collapsed = on;
+  chev.setAttribute('aria-expanded', !on);
+  chev.setAttribute('aria-label', on ? 'Show hidden menu bar icons' : 'Hide menu bar icons');
+}
+function closeCpu() { cpuPop.classList.remove('open'); cpuBtn.setAttribute('aria-expanded', 'false'); }
+chev.addEventListener('click', () => { demoTouched = true; setCollapsed(bar.dataset.collapsed !== 'true'); });
+cpuBtn.addEventListener('click', () => {
+  demoTouched = true;
+  const open = !cpuPop.classList.contains('open');
+  cpuPop.classList.toggle('open', open);
+  cpuBtn.setAttribute('aria-expanded', open);
+});
+document.addEventListener('pointerdown', e => { if (!bar.contains(e.target)) closeCpu(); });
+
+// Play the hide/reveal once when the bar first comes into view.
+new IntersectionObserver(([e], obs) => {
+  if (!e.isIntersecting || calm.matches) return;
+  obs.disconnect();
+  setTimeout(() => !demoTouched && setCollapsed(true), 900);
+  setTimeout(() => !demoTouched && setCollapsed(false), 2700);
+}, { threshold: 0.6 }).observe(bar);
+
+// Sample readings drift while the demo is on screen.
+const demo = $('.bar-demo');
+const live = { cpu: [12, '%', 4, 38, 0], down: [4.2, '', 0.4, 9.8, 1], ping: [14, '', 9, 31, 0] };
+setInterval(() => {
+  if (document.hidden || !demo.classList.contains('inview')) return;
+  for (const [k, r] of Object.entries(live)) {
+    r[0] = Math.min(r[3], Math.max(r[2], r[0] + (Math.random() - 0.5) * (r[3] - r[2]) * 0.25));
+    $(`[data-live="${k}"]`).textContent = r[0].toFixed(r[4]) + r[1];
+  }
+  if (cpuPop.classList.contains('open')) $$('.mbar-bars li', cpuPop).forEach(li => li.style.setProperty('--v', (0.05 + Math.random() * 0.7).toFixed(2)));
+}, 1600);
+
+// ---- Stats count up once -------------------------------------------------------
+const counter = new IntersectionObserver(entries => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    counter.unobserve(e.target);
+    const el = e.target, to = +el.dataset.count;
+    if (!to || calm.matches) continue;
+    const t0 = performance.now();
+    const tick = now => {
+      const p = Math.min(1, (now - t0) / 1300);
+      el.textContent = Math.round(to * (1 - (1 - p) ** 4));
+      if (p < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+}, { threshold: 0.6 });
+$$('[data-count]').forEach(el => counter.observe(el));
+
+// ---- Hero: the window leans toward the pointer ------------------------------------
+const tilt = $('.product-preview .tilt');
+if (fine.matches && !calm.matches) {
+  const hero = $('.hero');
+  let frame = 0;
+  hero.addEventListener('pointermove', e => {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const r = tilt.getBoundingClientRect();
+      tilt.style.setProperty('--rx', ((e.clientX - r.left - r.width / 2) / innerWidth * 6).toFixed(2) + 'deg');
+      tilt.style.setProperty('--ry', (-(e.clientY - r.top - r.height / 2) / innerHeight * 4).toFixed(2) + 'deg');
+    });
+  });
+  hero.addEventListener('pointerleave', () => { tilt.style.setProperty('--rx', '0deg'); tilt.style.setProperty('--ry', '0deg'); });
+}
+
+// ---- ⌘K quick navigation -------------------------------------------------------------
+const palette = $('#palette');
+const pInput = $('input', palette);
+const pList = $('#palette-list');
+const go = hash => { $(hash)?.scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth' }); history.replaceState(null, '', hash); };
+const ACTIONS = [
+  ['Features', 'Section', () => go('#features')],
+  ['Menu bar demo', 'Section', () => go('#menu-bar')],
+  ['Platforms', 'Section', () => go('#platforms')],
+  ['Download', 'Section', () => go('#download')],
+  ['Homebrew install', 'macOS', () => { openTerminal(); go('#terminal'); }],
+  ['Privacy & performance', 'Section', () => go('#privacy')],
+  ['FAQ', 'Section', () => go('#faq')],
+  ['Screenshots', 'Gallery', () => openGallery(mainShot())],
+  ['Switch theme', 'Appearance', () => $('.theme-toggle').click()],
+  ['Source code', 'GitHub', () => { location.href = 'https://github.com/OLLAMA123/top-frame'; }],
+  ['Changelog', 'GitHub', () => { location.href = 'https://github.com/OLLAMA123/top-frame/blob/main/CHANGELOG.md'; }],
+];
+let pItems = ACTIONS, pSel = 0;
+function select(i) {
+  pSel = (i + pItems.length) % pItems.length;
+  $$('li', pList).forEach((li, k) => li.setAttribute('aria-selected', k === pSel));
+  $('#pal-' + pSel)?.scrollIntoView({ block: 'nearest' });
+  pInput.setAttribute('aria-activedescendant', 'pal-' + pSel);
+}
+function renderPalette() {
+  const q = pInput.value.trim().toLowerCase();
+  pItems = ACTIONS.filter(([t, k]) => (t + ' ' + k).toLowerCase().includes(q));
+  pList.innerHTML = pItems.length
+    ? pItems.map(([t, k], i) => `<li role="option" id="pal-${i}" style="--i:${i}">${t}<span>${k}</span></li>`).join('')
+    : '<li class="empty">No matches</li>';
+  if (pItems.length) select(0); else pInput.removeAttribute('aria-activedescendant');
+}
+function runPalette(i) { const a = pItems[i]; if (!a) return; palette.close(); a[2](); }
+function openPalette() { pInput.value = ''; renderPalette(); palette.showModal(); pInput.focus(); }
+pInput.addEventListener('input', renderPalette);
+pInput.addEventListener('keydown', e => {
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && pItems.length) { e.preventDefault(); select(pSel + (e.key === 'ArrowDown' ? 1 : -1)); }
+  if (e.key === 'Enter') { e.preventDefault(); runPalette(pSel); }
+});
+pList.addEventListener('click', e => { const li = e.target.closest('li[role=option]'); if (li) runPalette(+li.id.slice(4)); });
+palette.addEventListener('click', e => { if (e.target === palette) palette.close(); });
+$('.palette-open').addEventListener('click', openPalette);
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); palette.open ? palette.close() : openPalette(); }
+});

@@ -4,6 +4,19 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.1.1
+
+**A new website.** No changes to the app itself.
+
+- The project site at ollama123.github.io/top-frame is rebuilt from the best of sixteen design
+  variations: the Alpine layout and mountain artwork, Aurora's alpenglow closing scene, a ⌘K quick
+  navigation, a hands-on menu bar demo, a platform matrix and a list of every connection the app
+  makes.
+- Lots of motion, kept cheap: scroll-linked effects run on the compositor, reveals use one
+  IntersectionObserver, nothing animates off screen, and reduced motion is respected. No
+  animation libraries; images are AVIF with WebP fallback.
+- Windows and Linux visitors get their own download button.
+
 ## 2.1.0
 
 **Hide exactly the icons you pick.** Turning hiding on no longer empties your menu bar: every app

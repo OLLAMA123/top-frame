@@ -662,3 +662,15 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .large-text .lanes, .large-text .tiles, .large-text .togs { grid-template-columns: minmax(0, 1fr); }
 .large-text .settings-heading, .large-text .rings { flex-wrap: wrap; }
 .large-text .card, .large-text .group { overflow-wrap: anywhere; }
+
+/* History samples need real boxes to display their proportional heights. */
+.history-chart { display: flex; align-items: flex-end; gap: 2px; height: 64px; margin-top: 10px; }
+.history-mark { flex: 1 1 0; min-width: 0; height: var(--v, 4%); border-radius: 3px 3px 1px 1px; background: linear-gradient(to top, var(--a), var(--b)); }
+.history-detail { margin-top: 6px; }
+.tool-subhead { font-size: 13px; margin: 16px 0 0; color: var(--fg2); }
+/* Process actions remain accessible on touch and keyboard; avoid the generic pill's top margin. */
+.proc-row { align-items: center; flex-wrap: wrap; }
+.proc-actions.pill { margin: 0 0 0 auto; gap: 4px; }
+.proc-nice { display: inline-flex; align-items: center; gap: 4px; }
+.proc-nice input { width: 54px; padding: 2px 4px; }
+.li:focus-within .qb { opacity: 1; }

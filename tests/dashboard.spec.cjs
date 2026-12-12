@@ -7,6 +7,8 @@ test("system history renders byte memory, event scrubber and charts", async ({ p
   await expect(page.getByText("Memory", { exact: true }).last()).toBeVisible();
   await expect(page.getByText("45.0 GB")).toBeVisible();
   await expect(page.getByText("System power · 24 hours")).toBeVisible();
+  await expect.poll(() => page.locator(".history-mark").first().evaluate((e) => e.offsetHeight)).toBeGreaterThan(0);
+  await expect(page.locator("#tf-icon-bolt path")).toHaveCount(1);
   await page.getByRole("combobox", { name: "Incident report format" }).selectOption("json");
   await page.getByRole("button", { name: "Export incident report" }).click();
   await expect(page.getByText("Incident report exported")).toBeVisible();
@@ -43,6 +45,9 @@ test("network tools rank DNS and show configured TLS target", async ({ page }) =
   await page.getByRole("button", { name: "Benchmark DNS" }).click();
   await expect(page.getByText("Ranked 3 resolvers")).toBeVisible();
   await expect(page.getByText("Cloudflare · 1.1.1.1 · fastest", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Use fastest" }).click();
+  await expect(page.getByText("Fastest resolver selected")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Host", exact: true })).toHaveValue("example.com");
   await expect(page.getByRole("textbox", { name: "Configured HTTPS target" })).toHaveValue("https://1.1.1.1/");
   await page.getByRole("button", { name: "Show active connections" }).click();
   await expect(page.getByText(/Xcode · 9921 · TCP/)).toBeVisible();
@@ -83,4 +88,51 @@ test("command palette finds a running menu bar app", async ({ page }) => {
   await page.keyboard.press("Meta+k");
   await page.getByRole("textbox", { name: "Search commands" }).fill("Xcode");
   await expect(page.getByRole("option", { name: /Xcode/ })).toBeVisible();
+});
+
+
+test("invalid speed history does not break tools and valid results survive", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("bw-speed", JSON.stringify([null, {}, { t: 1, d: "bad", u: 4 }, { t: 1, d: 120, u: 30 }])));
+  await page.goto("/index.html#mock-tools");
+  await expect(page.getByText("Recent results")).toBeVisible();
+  await expect(page.getByText(/↓ 120 · ↑ 30 Mbit\/s/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check for updates" })).toBeVisible();
+});
+
+test("clocks update after settings change and recover from a failed read", async ({ page }) => {
+  await page.goto("/index.html#mock");
+  const clocks = page.locator(".card").filter({ has: page.locator(".ct", { hasText: /^Clocks$/ }) });
+  await expect(clocks.getByText("Tokyo")).toBeVisible();
+  await page.evaluate(async () => {
+    const invoke = window.__TAURI__.core.invoke;
+    const settings = await invoke("rpc", { cmd: "settings_get" });
+    settings.clocks = ["Pacific/Honolulu"];
+    await invoke("rpc", { cmd: "settings_set", args: { settings } });
+  });
+  await expect(clocks.getByText("Honolulu")).toBeVisible({ timeout: 8000 });
+  await expect(clocks.getByText("Tokyo")).toHaveCount(0);
+  await page.evaluate(() => {
+    const original = window.__TAURI__.core.invoke; let fail = true;
+    window.__TAURI__.core.invoke = async (name, args) => {
+      if (args?.cmd === "settings_get" && fail) { fail = false; throw new Error("offline"); }
+      return original(name, args);
+    };
+  });
+  await expect(clocks).toBeHidden({ timeout: 8000 });
+  await expect(clocks.getByText("Honolulu")).toBeVisible({ timeout: 4000 });
+});
+
+test("dashboard uses the backend selected ping target", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("bw-view", "simple"));
+  await page.goto("/index.html#mock");
+  await page.evaluate(() => {
+    const original = window.__TAURI__.core.invoke;
+    window.__TAURI__.core.invoke = async (name, args) => {
+      const result = await original(name, args);
+      if (args?.cmd === "dash") { result.best_ping_target = result.ping.targets[1].host; result.ping.targets[1].last = 42; }
+      return result;
+    };
+  });
+  await expect(page.locator("#status-txt")).toHaveText("42 ms");
+  await expect(page.getByText(/8\.8\.8\.8 · .*% loss/)).toBeVisible();
 });

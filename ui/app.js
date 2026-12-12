@@ -254,6 +254,7 @@
     pause: '<path d="M9 6v12M15 6v12"/>',
     play: '<path d="M8 5.5v13l10.5-6.5z"/>',
     laptop: '<rect x="4.5" y="5" width="15" height="10.5" rx="1.6"/><path d="M2.5 19h19"/>',
+    bolt: '<path d="M13 2 5 13h6l-1 9 9-12h-6z"/>',
     power: '<path d="M12 3v8.5"/><path d="M6.6 6.9a8 8 0 1 0 10.8 0"/>',
     bell: '<path d="M6 16.5V11a6 6 0 1 1 12 0v5.5l1.6 2H4.4z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/>',
     eyeoff: '<path d="M3.5 3.5l17 17"/><path d="M10.7 5.1c.4-.1.8-.1 1.3-.1 5 0 8.4 3.9 9.5 7a14.5 14.5 0 0 1-2.6 3.8M6.2 6.9C4.4 8.3 3.2 10.2 2.5 12c1.1 3.1 4.5 7 9.5 7 1.4 0 2.7-.3 3.8-.8"/>',
@@ -414,7 +415,7 @@
     ["gpu", "GPU", (s) => (s.gpu == null ? null : [pct(s.gpu), s.gpu_temp != null ? tmp(s.gpu_temp) : s.gpu_name || "Graphics", lvl(s.gpu)])],
     ["disk", "Disk", (s) => { const p = (100 * s.disk_used) / Math.max(1, s.disk_total); return [pct(p), `${gbn(Math.max(0, s.disk_total - s.disk_used))} GB free`, lvl(p, 85, 95)]; }],
     ["batt", "Battery", (s, d) => { const b = s.battery; if (!b) return null; const lowBattery = !b.on_ac && !b.charging, threshold = d.battery_low_pct ?? d.alerts?.battery_low ?? 20, low = lowBattery && b.percent <= Math.max(5, Math.floor(threshold / 2)) ? "bad" : lowBattery && b.percent <= threshold ? "warn" : ""; const status = b.full ? "Charged" : b.charging ? (b.minutes != null ? hm(b.minutes) + " to full" : "Charging") : b.plugged && !b.on_ac ? "On battery (plugged)" : b.plugged ? "Plugged in" : b.minutes != null ? hm(b.minutes) + " left" : "On battery"; return [pct(b.percent), status, low]; }],
-    ["ping", "Ping", (s, d) => { const t = d.ping.targets[0]; if (!t) return null; const warn = d.loss_warn_pct ?? 3, bad = d.loss_bad_pct ?? 10; return [ms(t.last), `${t.host} · ${t.loss.toFixed(t.loss > 0 && t.loss < 1 ? 1 : 0)}% loss`, t.last == null && t.samples ? "bad" : t.loss >= bad ? "bad" : t.loss >= warn || t.last > (d.ping_warn_ms || 200) ? "warn" : ""]; }],
+    ["ping", "Ping", (s, d) => { const t = d.ping.targets.find((x) => x.host === d.best_ping_target) || d.ping.targets[0]; if (!t) return null; const warn = d.loss_warn_pct ?? 3, bad = d.loss_bad_pct ?? 10; return [ms(t.last), `${t.host} · ${t.loss.toFixed(t.loss > 0 && t.loss < 1 ? 1 : 0)}% loss`, t.last == null && t.samples ? "bad" : t.loss >= bad ? "bad" : t.loss >= warn || t.last > (d.ping_warn_ms || 200) ? "warn" : ""]; }],
     ["down", "Download", (s) => [rate(s.net_down) + "/s", "Today " + size(s.today_down), ""]],
     ["up", "Upload", (s) => [rate(s.net_up) + "/s", "Today " + size(s.today_up), ""]],
     ["temp", "CPU temp", (s) => (s.cpu_temp == null ? null : [tmp(s.cpu_temp), "", lvl(s.cpu_temp, 85, 95)])],
@@ -1121,7 +1122,7 @@
   async function pollProcs() {
     if (window.__hidden) return; // closed but kept ready: no process table reads nobody sees
     const p = await call("procs");
-    if (!ok(p)) return;
+    if (!ok(p) || window.__hidden || tab !== "proc") return;
     const host = $("#p-proc");
     if (p.error) { if (!tools.procErr) { tools.procErr = el("div", "msg err"); host.prepend(tools.procErr); } set(tools.procErr, p.error); }
     else if (tools.procErr) { tools.procErr.remove(); tools.procErr = null; }
@@ -1191,7 +1192,7 @@
       if (ok(r)) { showSpeed(r); saveSpeed(r); drawSpeed(); }
     }, "primary", "play"));
     const speedHist = el("div", "list");
-    const histGet = () => { try { return JSON.parse(localStorage.getItem("bw-speed") || "[]"); } catch (_) { return []; } };
+    const histGet = () => { try { const h = JSON.parse(localStorage.getItem("bw-speed") || "[]"); return Array.isArray(h) ? h.filter((x) => x && Number.isFinite(x.t) && Number.isFinite(x.d) && Number.isFinite(x.u) && Number.isFinite(new Date(x.t).getTime())) : []; } catch (_) { return []; } };
     const saveSpeed = (r) => { try { localStorage.setItem("bw-speed", JSON.stringify([{ t: Date.now(), d: r.down_mbps, u: r.up_mbps, g: r.grade }, ...histGet()].slice(0, 8))); } catch (_) { /* private mode */ } };
     const drawSpeed = () => {
       const h = histGet().slice(0, 5);
@@ -1317,7 +1318,7 @@
     // Network tools: is a port open, what does a name resolve to, wake a Mac or PC on the LAN.
     const nt = card("Network tools", "wrench", "--ping-a", "--net-b"), ntMsg = el("div", "msg"), ntOut = el("div", "list");
     const ntHost = el("input"), ntPort = el("input"), wol = el("input");
-    ntHost.type = "text"; ntHost.placeholder = "example.com"; ntHost.style.flex = "1"; ntHost.setAttribute("aria-label", "Host");
+    ntHost.type = "text"; ntHost.value = "example.com"; ntHost.placeholder = "example.com"; ntHost.style.flex = "1"; ntHost.setAttribute("aria-label", "Host");
     ntPort.type = "number"; ntPort.min = 1; ntPort.max = 65535; ntPort.value = 443; ntPort.style.cssText = "flex:none;width:84px"; ntPort.setAttribute("aria-label", "Port");
     wol.type = "text"; wol.placeholder = "MAC address  aa:bb:cc:dd:ee:ff"; wol.style.flex = "1"; wol.value = pref("wol", ""); wol.setAttribute("aria-label", "MAC address to wake");
     const busy = async (b, text, f) => { b.disabled = true; ntMsg.className = "msg"; ntMsg.textContent = text; try { await f(); } finally { b.disabled = false; } };
@@ -1335,7 +1336,7 @@
       const sorted = [...(Array.isArray(rows) ? rows : [])].sort((a, b) => (a.median_ms ?? Infinity) - (b.median_ms ?? Infinity));
       dnsOut.replaceChildren(...sorted.map((x, i) => {
         const line = liRow(`${x.resolver || x.key || x.server}${i === 0 ? " · fastest" : ""}`, `${x.median_ms == null ? "No result" : ms(x.median_ms)} median · ${x.samples || 0} samples`);
-        if (i === 0 && x.key) line.append(btn("Use fastest", async () => { const r = await call("dns_set", { key: x.key }); say(ntMsg, r, "Fastest resolver selected"); }, "mini"));
+        if (i === 0 && x.key && Number.isFinite(x.median_ms)) line.append(btn("Use fastest", async () => { const r = await call("dns_set", { preset: x.key }); say(ntMsg, r, "Fastest resolver selected"); }, "mini"));
         return line;
       })); say(ntMsg, rows, sorted.length ? `Ranked ${sorted.length} resolvers` : "No resolvers tested");
     })));
@@ -1464,10 +1465,10 @@
   function historyChart(c, rows, field, unit) {
     const chart = $(".history-chart", c); if (!chart) return;
     const values = (rows || []).filter((x) => Number.isFinite(x[field]));
+    c.querySelectorAll(".history-detail").forEach((n) => n.remove());
     if (!values.length) { chart.replaceChildren(el("div", "sub", "No history available")); return; }
     const max = Math.max(1, ...values.map((x) => x[field]));
     chart.replaceChildren(...values.slice(-120).map((x) => { const b = el("i", "history-mark"); b.style.setProperty("--v", Math.max(4, 100 * x[field] / max) + "%"); b.title = `${x.date || ""} · ${x[field]}${unit}`; return b; }));
-    c.querySelectorAll(".history-detail").forEach((n) => n.remove());
     const last = values.at(-1), detail = el("div", "sub history-detail"); detail.textContent = `${last.date || "Latest"} · ${last[field]}${unit}${last.cycles != null ? ` · ${last.cycles} cycles` : ""}${last.written_delta != null ? ` · ${size(last.written_delta)} written` : ""}`;
     chart.after(detail);
   }
@@ -1515,7 +1516,7 @@
     applyInstalledTheme(d.theme_install);
     lastDash = d;
     platformNote(d.platform);
-    const p = d.ping, first = p.targets.find((t) => t.last != null), state = p.captive.state, s = d.snap;
+    const p = d.ping, first = p.targets.find((t) => t.host === d.best_ping_target && t.last != null) || p.targets.find((t) => t.last != null), state = p.captive.state, s = d.snap;
     let cls = "off", txt = "No data";
     if (d.paused) { cls = "off"; txt = "Paused"; }
     else if (state === "offline" || (p.targets.length && !first && p.targets[0].samples > 0)) { cls = "bad"; txt = "Offline"; }
@@ -2286,7 +2287,7 @@
   }
 
   // ------------------------------------------------------------ boot
-  let clocksCache = null;
+  let clocksCache = null, clocksAt = 0;
   // The window stays hidden until the first frame exists (no white flash).
   // WebKit pauses requestAnimationFrame in a window that was never shown, so the timer is what
   // actually fires there (before, the window waited for the 2 s fallback in the tray process).
@@ -2305,11 +2306,13 @@
   async function tickOnce() {
     applyTheme();
     syncUnits();
-    clocksCache ??= call("settings_get"); // in parallel with the first dash
+    if (!clocksCache || Date.now() - clocksAt >= 5000) { clocksAt = Date.now(); clocksCache = call("settings_get"); }
+    const clocksRequest = clocksCache; // fetch alongside dash, and retry failures on the next tick
     const d = await call("dash");
-    if (!ok(d)) { if (!lastDash) { set($("#sub"), "Can't reach the menu bar app"); shown(); } return; }
-    const s = await clocksCache;
-    d.clocks = ok(s) ? s.clocks || [] : [];
+    if (!ok(d)) { if (ov.clk) hide(ov.clk, true); if (!lastDash) { set($("#sub"), "Can't reach the menu bar app"); shown(); } return; }
+    const s = await clocksRequest;
+    if (!ok(s) && clocksCache === clocksRequest) clocksCache = null;
+    d.clocks = ok(s) && Array.isArray(s.clocks) ? s.clocks : [];
     if (smart == null) { smart = ""; call("smart").then((r) => { if (ok(r) && r) smart = r; }); }
     scheduleRender(d);
     if (window.__FOCUS && !focusModule.done) { focusModule.done = true; focusModule(window.__FOCUS); }

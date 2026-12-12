@@ -662,3 +662,5 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .large-text .lanes, .large-text .tiles, .large-text .togs { grid-template-columns: minmax(0, 1fr); }
 .large-text .settings-heading, .large-text .rings { flex-wrap: wrap; }
 .large-text .card, .large-text .group { overflow-wrap: anywhere; }
+/* A portable build hides the controls that need macOS (see platformNote in app.js). */
+.portable [data-mac] { display: none !important; }

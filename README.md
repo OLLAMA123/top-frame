@@ -220,12 +220,29 @@ Download the latest `.dmg` from [Releases](https://github.com/OLLAMA123/top-fram
 xattr -dr com.apple.quarantine "/Applications/Top Frame.app"
 ```
 
+### Windows and Linux
+
+Windows and Linux builds ship from the release that adds them, next to the dmg. They run a smaller
+set of features; [docs/PLATFORMS.md](docs/PLATFORMS.md) lists exactly which ones.
+
+- **Windows 10 or 11:** download `Top-Frame-<version>-Windows-x64-setup.exe` (or the `.msi`) from
+  [Releases](https://github.com/OLLAMA123/top-frame/releases) and run it. The build is not code-signed,
+  so SmartScreen may ask you to choose **More info › Run anyway**.
+- **Debian or Ubuntu:** `sudo apt install ./Top-Frame-<version>-Linux-amd64.deb`.
+- **Any other Linux:** download the `.AppImage`, run `chmod +x` on it and start it. The tray icon
+  needs a tray host; GNOME shows it only with the AppIndicator extension, and keep awake needs systemd.
+
 ### Build from source
 
 ```bash
 git clone https://github.com/OLLAMA123/top-frame && cd top-frame
 npm install && npm run tauri build      # needs Rust (rustup) and the Xcode command line tools
 ```
+
+Windows and Linux builds need the same Rust toolchain. On Windows, `npm run tauri build` makes the
+NSIS and MSI installers (Visual Studio Build Tools with the C++ workload). On Linux, install the
+WebKitGTK 4.1, GTK 3 and appindicator development packages first (see `.github/workflows/release.yml`
+for the exact list), then run the same command.
 
 <details>
 <summary><b>Gatekeeper, notarization and "damaged"</b></summary>

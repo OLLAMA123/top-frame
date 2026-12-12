@@ -235,7 +235,8 @@ fn safe_control_target(pid: u32) -> Result<(), String> {
     sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&[process]), true, sysinfo::ProcessRefreshKind::nothing());
     let p = sys.process(process).ok_or("process not found")?;
     let uid = crate::platform::proc::current_uid();
-    if p.user_id().is_none_or(|owner| owner.to_string() != uid.to_string()) {
+    let owner = crate::platform::proc::process_owner(pid).or_else(|| p.user_id().and_then(|o| o.to_string().parse().ok()));
+    if owner != Some(uid) {
         return Err("process is not owned by this user".into());
     }
     Ok(())

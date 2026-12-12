@@ -1032,6 +1032,8 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
+    // Plugins run inside macOS's sandbox-exec. Elsewhere they refuse to run, by design.
+    #[cfg(target_os = "macos")]
     #[test]
     fn installed_script_runs_with_isolated_environment_and_private_outputs() {
         let script = "#!/bin/sh\n[ \"$HOME\" = \"$TOPFRAME_CACHE\" ] && printf 'HOME_OK '\n[ \"$PATH\" = '/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin' ] && printf 'PATH_OK '\n[ -z \"${DYLD_INSERT_LIBRARIES:-}\" ] && printf 'DYLD_CLEAR '\n[ -z \"${LD_PRELOAD:-}\" ] && printf 'LD_CLEAR '\n[ -z \"${BASH_ENV:-}\" ] && printf 'BASH_ENV_CLEAR '\nif /bin/cat \"$PLUGIN_OUTSIDE_PROBE\" > \"$TOPFRAME_CACHE/readprobe\"; then printf 'OUTSIDE_READ_ALLOWED '; else printf 'OUTSIDE_READ_BLOCKED '; fi\nif printf hacked > \"$PLUGIN_OUTSIDE_PROBE\"; then printf 'OUTSIDE_WRITE_ALLOWED '; else printf 'OUTSIDE_WRITE_BLOCKED '; fi\nnet_err=$(/usr/bin/curl -q -sS --connect-timeout 1 --max-time 2 http://127.0.0.1:9/ 2>&1)\nif printf '%s' \"$net_err\" | /usr/bin/grep -q 'Operation not permitted'; then printf 'NETWORK_BLOCKED '; else printf 'NETWORK_UNEXPECTED '; fi\nprintf '%s\\n' \"$PLUGIN_TEST_SECRET\"\n";
@@ -1060,6 +1062,7 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn timed_out_installed_script_is_killed_and_paused() {
         let (root, source) =
@@ -1109,6 +1112,7 @@ mod tests {
         assert!(safe_href("file:///etc/passwd", None).is_none());
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn a_pasted_plugin_installs_disabled_then_runs_and_prints_a_menu_bar_line() {
         let base = std::env::temp_dir().join(format!(

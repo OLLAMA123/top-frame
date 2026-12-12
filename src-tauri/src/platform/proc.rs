@@ -276,6 +276,22 @@ pub fn attach_console() {
     unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
 }
 
+/// The real uid that owns process `pid`, where it can be read cheaply (Linux: `/proc`). Other
+/// platforms return `None` and the caller falls back to what sysinfo reports.
+pub fn process_owner(pid: u32) -> Option<u32> {
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+        // `Uid:` lists real, effective, saved and filesystem ids; the first one is the owner.
+        status.lines().find_map(|l| l.strip_prefix("Uid:")).and_then(|r| r.split_whitespace().next()?.parse().ok())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
 /// Random bytes from the operating system.
 pub fn random_bytes(buf: &mut [u8]) -> io::Result<()> {
     getrandom::fill(buf).map_err(|e| io::Error::other(e.to_string()))

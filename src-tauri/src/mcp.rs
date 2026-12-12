@@ -204,8 +204,12 @@ mod tests {
         let second = issue_token(&path).unwrap();
         assert!(!authorized(&path, Some(&first)));
         assert!(authorized(&path, Some(&second)));
-        crate::platform::proc::set_mode(&path, 0o644).unwrap();
-        assert!(!authorized(&path, Some(&second)));
+        // Mode bits do not exist on Windows; there the per-user folder is the protection.
+        #[cfg(unix)]
+        {
+            crate::platform::proc::set_mode(&path, 0o644).unwrap();
+            assert!(!authorized(&path, Some(&second)));
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 

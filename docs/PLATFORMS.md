@@ -1,45 +1,68 @@
 # Platforms
 
-Top Frame is a macOS app. This page is the honest state of the Windows and Linux work: what is
-already portable, what the boundary looks like, and what is left.
+Top Frame is a macOS app first. The same Rust core also builds and runs on Windows and Linux, with
+a smaller feature set. This page is the honest state of each platform: what works, what is a
+stand-in, and what is not there at all.
 
-**Windows and Linux are not supported yet.** A release for them would not run. What exists today is
-the foundation the port is built on, and a measured list of what is missing.
+The status below is what the code and the CI workflows show. The Windows and Linux builds are
+compiled, linted and unit-tested on GitHub's runners (`Platforms` workflow). They have not been
+exercised by hand on a desktop session, so treat the runtime column as "expected to work, verify on
+your machine" until you have run it.
 
-## What is true today
+## Status
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| Builds from this tree | yes | no | no |
-| Tray / menu bar item | yes | planned | planned |
-| Dashboard, settings, plugins, history, alerts, CLI, MCP | yes | shared code, not yet building | shared code, not yet building |
-| System stats, sensors, battery, Wi-Fi | yes | no | no |
-| Hide menu bar icons | yes | not applicable | not applicable |
-| Keep awake, charge limit, lid action | yes | no | no |
+| Builds, lints and passes its tests (CI) | yes | yes | yes |
+| Installers | dmg | NSIS `setup.exe`, `msi` | `deb`, `AppImage` |
+| Tray item | menu bar, one item per module | one tray icon, tooltip shows the bar | one tray icon, tooltip shows the bar (needs a tray host) |
+| Dashboard, settings, history, alerts, CLI, MCP | yes | yes | yes |
+| CPU, memory, disk, network totals and rates | yes | yes (sysinfo) | yes (sysinfo) |
+| Battery and power source | yes | yes (`GetSystemPowerStatus`) | yes (`/sys/class/power_supply`) |
+| Keep awake | yes (`caffeinate`) | yes (`SetThreadExecutionState`) | yes (`systemd-inhibit`, needs systemd) |
+| Ping and DNS probes | yes | yes (ICMP, with TCP 443 fallback) | yes (ICMP, with TCP 443 fallback) |
+| Per-app network, Wi-Fi details, sensors | yes | no | no |
+| Hide and reveal menu bar icons | yes | not applicable | not applicable |
+| Charge limit, lid action, power helper | yes | no | no |
+| Menu bar folders, layouts, app icons | yes | no | no |
+| Plugins | yes | needs a POSIX `sh`, not run in CI | needs `sh`, not run in CI |
+| Dashboard shows only what the platform can do | yes | yes (the "Portable build" note lists the rest) | yes |
 
-"Shared code, not yet building" is the important cell. The dashboard, settings, plugin runtime,
-history, alerts, CLI and MCP layer are written to be platform-neutral, but they still reach for
-macOS APIs in a few places, so the crate does not compile elsewhere yet.
+`topframe platform` prints the same contract: the `capabilities()` values the dashboard reads.
+
+## What the Windows and Linux builds do not have yet
+
+- **No menu bar.** Windows and Linux get one tray icon. Its tooltip carries the same text the macOS
+  bar shows, and a click opens the dashboard. Per-module tray items, folders and icon hiding are
+  macOS features.
+- **Sensors, Wi-Fi details, per-app network.** Temperatures and fans, the Wi-Fi name and signal, and
+  the per-app traffic table have no reader on these platforms yet. Those dashboard cards stay empty.
+- **Power control.** The charge limit, the lid action and the power helper are macOS only.
+- **Network interface addresses.** The interface list (and the VPN detection built on it) is empty
+  off macOS for now. Totals and rates still work.
+- **Mac actions.** Dark mode, Finder toggles, Now Playing and Time Machine status are macOS only.
+  The dashboard does not offer them on other platforms.
+- **Resource limits for plugins.** On Windows, plugin commands run without CPU, file size or open
+  file limits. Their timeout and their own process tree are still enforced. Plugin scripts need a
+  POSIX shell and are not tested on Windows.
+- **Private socket for `topframe mcp --socket`.** Stdio MCP works everywhere. The socket variant is
+  Unix only.
 
 ## The boundary
 
 `src-tauri/src/platform/` owns the contract:
 
 - `platform::capabilities()` returns a `Capabilities` struct: one boolean per platform-bound feature
-  plus the OS id. It is compiled from the target triple, not detected at runtime, so a portable
-  build cannot claim a feature it does not have.
+  plus the OS id. It is compiled from the target triple, not detected at runtime, so a build cannot
+  claim a feature it does not have.
+- `platform::proc` holds the small operating system helpers (signals, process groups, resource
+  limits, owner and mode checks, the home folder, random bytes). Each one says in its doc comment
+  what it does on Windows.
+- `platform::power` holds the battery reader and keep-awake on Windows and Linux.
+- `platform/stubs/` holds the Windows and Linux stand-ins for macOS-only modules, so the shared code
+  compiles unchanged. Each stub says what it returns instead of the real reading.
 - `platform::unsupported_action()` maps a CLI action to the capability that gates it, and the CLI
   refuses it with a plain message rather than failing somewhere deeper.
-- The dashboard reads `capabilities()` from the `dash` payload and shows a **Portable build** card
-  listing exactly what is missing, instead of offering switches that do nothing.
-- `topframe platform` prints the same contract, including when the app is not running:
-
-  ```console
-  $ topframe platform
-  Full native support.
-
-  { "os": "macos", "native": true, "system_stats": true, ... }
-  ```
 
 A `Capabilities` field flips to `true` on a platform **after** that feature works there. Until then
 the UI says so.
@@ -49,48 +72,28 @@ sensors, Windows does not yet), while runtime checks inside a module are per mac
 icon hiding, macOS 26.4 on a laptop for the charge limit, a lid for the lid action). The dashboard
 shows both.
 
-## The gap, measured
+## How the Windows and Linux pieces work
 
-`cargo check --target x86_64-pc-windows-msvc` on 2.1.0 reports **161 errors across 18 files**. They
-fall into four groups, all mechanical:
+- **IPC.** macOS and Linux keep the Unix socket in the per-user temp folder (mode 0600). Windows
+  listens on `127.0.0.1` on a random port and writes the port and a random 256-bit token to an
+  endpoint file in the per-user temp folder. Every connection must send the token first. See
+  `docs/SECURITY_ARCHITECTURE.md`.
+- **Keep awake.** On Windows the sleep block is held by a copy of the app started with
+  `--keep-awake`, which ends when the app stops it. On Linux it is `systemd-inhibit` around `sleep`.
+- **Build flags.** The Windows GUI build does not own a console. `topframe <command>` attaches to
+  the terminal it was started from, so its output shows in `cmd` and PowerShell.
 
-| Group | Examples | Roughly |
-| --- | --- | --- |
-| Unix process control | `libc::kill`, `setpgid`, `setpriority`, `getrusage`, `SIGSTOP` | ~30 sites |
-| Resource limits and identity | `setrlimit`, `rlim_t`, `getuid`, `geteuid`, `getppid` | ~15 sites |
-| Unix-only std and tokio | `std::os::unix::process::CommandExt`, `tokio::net::UnixListener` | ~10 sites |
-| Objective-C in shared files | `objc2` imports in `widget`, `layouts`, `modes`, `bar` | ~20 sites |
+## Verifying a port
 
-The rest is fallout: modules the macOS shell owns and other files still import (`agents`, `iokit`,
-`lid`, `system`, `extras`, `mach`), plus names that only exist on macOS (`localtime_r`).
-
-The `Platforms` GitHub workflow compiles the tree for both targets on a schedule and publishes this
-list as an artifact, so the number going down is visible.
-
-## What 3.0 means
-
-3.0 is the release where Windows and Linux actually run: tray item, dashboard, settings and system
-stats on each, with `Capabilities` set truthfully per platform. The version only moves to 3.0 when
-that is true, not when the work starts.
-
-The order the port should go in, cheapest first:
-
-1. **Shims for the Unix calls** (`kill`, limits, identity, local time). Mostly no-ops or
-   `windows-sys` equivalents, and they unblock the shared core in one pass.
-2. **The RPC transport**: replace the Unix socket with loopback TCP plus a token file on Windows.
-   The protocol does not change.
-3. **The shared core compiles** for Windows and Linux, checked in CI as a blocking job.
-4. **System stats** through `sysinfo`, which already reports CPU, memory, disk and network on all
-   three platforms. Windows then has a dashboard worth looking at.
-5. **The tray and the tray menus**, the part that is genuinely different per platform.
-6. **Windows and Linux specifics**: battery and power via `windows-sys` and `/sys`, keep-awake via
-   `SetThreadExecutionState` and `systemd-inhibit`.
-
-Icon hiding is macOS-only by nature: Windows and Linux do not have a menu bar to manage, so that
-column stays empty rather than becoming a broken feature.
+- `cargo check --target x86_64-pc-windows-msvc` and `--target x86_64-unknown-linux-gnu` compile the
+  shared core. The `Platforms` workflow runs format, clippy with `-D warnings`, and the test suite
+  on `windows-latest` and `ubuntu-latest`. It is a merge gate.
+- The `Release` workflow builds the Windows and Linux installers and checks that they run
+  `--version`. It publishes them next to the dmg.
+- Locally, a Linux cross-check needs `pkg-config` to answer for the GTK and WebKit libraries. CI
+  installs the real ones.
 
 ## Helping
 
-If you want to take a slice, the first two items above need no design discussion and the workflow
-artifact tells you exactly which files are involved. Open an issue naming the file you want and the
-group you are taking.
+Open an issue naming the feature and the platform. The next useful pieces are a real Linux tray
+host check, the interface address list, and sensors on Linux (`/sys/class/hwmon`).

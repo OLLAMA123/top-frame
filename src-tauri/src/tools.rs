@@ -941,7 +941,8 @@ mod tests {
 
     /// Runs the helper script unprivileged (its `pmset` calls just fail) with a private pipe and
     /// only ever sends harmless commands: it must ignore junk, then end on `quit`.
-    #[cfg(unix)]
+    // The helper is the macOS LaunchDaemon's shell script (pmset and its pipe).
+    #[cfg(target_os = "macos")]
     #[test]
     fn power_helper_ignores_junk_and_quits() {
         use std::fs;
@@ -971,6 +972,7 @@ mod tests {
 
     /// The install command carries the files itself; run its write step unprivileged into a
     /// private folder (chown to root fails, so stop before it) and compare byte for byte.
+    #[cfg(unix)]
     #[test]
     fn helper_files_travel_inside_the_install_command() {
         let dir = std::env::temp_dir().join(format!("bw-rootwrite-test-{}", std::process::id()));
@@ -1052,6 +1054,7 @@ mod tests {
         assert!(!is_newer("1.2", "1.2.0"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn timeout_kills_slow_commands() {
         let t0 = Instant::now();

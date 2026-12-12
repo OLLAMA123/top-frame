@@ -396,7 +396,10 @@
   const diagBtn = (msg) => btn("Copy diagnostics", async () => { const r = await call("diagnostics"); msg.textContent = ok(r) && (await copyText(r)) ? "Copied" : "Could not copy"; });
   const card = (title, ico, a, b, right) => {
     const c = tpl(`<section class="card" style="--a:var(${a});--b:var(${b});--c:var(${a})"><div class="ch">${badge(ico, a, b)}<div class="ct"></div><div class="grow"></div><div class="cv" data-r="cv"></div></div></section>`);
-    $(".ct", c).textContent = title; const r = refs(c); if (right != null) r.cv.textContent = right; c.cv = r.cv; return c;
+    $(".ct", c).textContent = title; const r = refs(c); if (right != null) r.cv.textContent = right; c.cv = r.cv;
+    // Cards that only exist on macOS: hidden on a portable build (see `.portable [data-mac]`).
+    if (["Charge limit", "Lid action", "Mac", "Now playing"].includes(title)) c.dataset.mac = "1";
+    return c;
   };
   /** A card that starts hidden with one empty div as its body (filled by swap()). */
   const bodyCard = (...a) => { const c = card(...a); c.hidden = true; c.body = el("div"); c.append(c.body); return c; };
@@ -536,7 +539,8 @@
     const app = $(".app"); if (!app || $(".cmdk", app)) return;
     const box = tpl(`<div class="cmdk" role="dialog" aria-label="Commands"><div class="cmdk-p"><div class="cmdk-q">${icon("search")}<input type="text" placeholder="Search commands" aria-label="Search commands" spellcheck="false"><kbd>esc</kbd></div><div class="cmdk-l" role="listbox"></div></div></div>`);
     // Most used first; a search also matches keywords and aliases, and use breaks ties.
-    const freq = cmdFreq(); let all = COMMANDS().map((c, i) => [c, i]).sort((a, b) => (freq[b[0][2]] || 0) - (freq[a[0][2]] || 0) || a[1] - b[1]).map(([c]) => c);
+    const freq = cmdFreq(); const portable = document.documentElement.classList.contains("portable");
+    let all = COMMANDS().filter((c) => !portable || !MAC_ACTIONS.some(([, label]) => label === c[2]) && !/^(Hide menu bar|Reveal hidden|Show every icon|Settings › Lid action)/.test(c[2])).map((c, i) => [c, i]).sort((a, b) => (freq[b[0][2]] || 0) - (freq[a[0][2]] || 0) || a[1] - b[1]).map(([c]) => c);
     const q = $("input", box), list = $(".cmdk-l", box);
     let shown = all, sel = 0;
     const score = (t, c) => {
@@ -1532,6 +1536,7 @@
   // A portable build says what it cannot do yet, once, at the top of the dashboard. On macOS this
   // never renders: `platform.native` is true and no card is added.
   function platformNote(plat) {
+    document.documentElement.classList.toggle("portable", !!plat && !plat.native);
     const host = $("#p-ov"); if (!host) return;
     const existing = $("#platform-note");
     if (!plat || plat.native) { existing?.remove(); return; }

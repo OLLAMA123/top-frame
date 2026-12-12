@@ -852,6 +852,8 @@ mod tests {
         assert_eq!(*v.last().unwrap(), (HIST + 9) as f32);
     }
 
+    // Interface names are macOS's (en0, utun3, bridge0): the other platforms have their own.
+    #[cfg(target_os = "macos")]
     #[test]
     fn traffic_interfaces() {
         assert!(counts_for_traffic("en0"));
@@ -919,6 +921,8 @@ mod tests {
         assert!(snap.mem_total > 0 && snap.mem_used <= snap.mem_total);
         assert!(snap.cpu >= 0.0);
         assert!(!snap.cores.is_empty());
+        // The user / system / idle split comes from the Mach ticks: macOS only.
+        #[cfg(target_os = "macos")]
         assert!((snap.cpu_user + snap.cpu_system + snap.cpu_idle - 100.0).abs() < 1.0);
         assert!(!snap.disks.is_empty(), "no volumes");
         let _ = std::fs::remove_file(path);

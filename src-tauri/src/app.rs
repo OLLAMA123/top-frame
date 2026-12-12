@@ -179,8 +179,8 @@ fn menu_rows(cfg: &Settings, s: &stats::Snapshot, v: &ping::View) -> Vec<String>
         None => "Battery    —".into(),
     };
     let saved = match &s.cycles {
-        Some(c) => format!("Avoided    {:.2} cycles · {:.0}/30 d", c.saved_cycles, c.per_30d),
-        None => "Avoided    —".into(),
+        Some(c) => format!("Saved (est.)    {:.1} to {:.1} cycles, net of calendar wear", c.saved_low, c.saved_high),
+        None => "Saved (est.)    —".into(),
     };
     let best =
         v.targets.iter().filter(|t| t.last.is_some()).min_by(|a, b| a.last.partial_cmp(&b.last).unwrap_or(std::cmp::Ordering::Equal));

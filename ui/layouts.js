@@ -52,6 +52,7 @@
         to.apps.push(id);
         settings.hide.visible = settings.hide.visible.filter((app) => app !== id);
         settings.hide.always_hidden = settings.hide.always_hidden.filter((app) => app !== id);
+        settings.hide.hidden = (settings.hide.hidden || []).filter((app) => app !== id);
       }
       change();
     };
@@ -123,7 +124,7 @@
         const value = name("Snapshot name", names);
         if (!value) return;
         Object.defineProperty(layout.snapshots, value, { enumerable: true, configurable: true, writable: true,
-          value: { bar: [...settings.bar], visible: [...settings.hide.visible], always_hidden: [...settings.hide.always_hidden] } });
+          value: { bar: [...settings.bar], visible: [...settings.hide.visible], always_hidden: [...settings.hide.always_hidden], hidden: [...(settings.hide.hidden || [])] } });
         change();
       }));
       for (const title of names) {
@@ -133,6 +134,7 @@
           settings.bar = [...snap.bar];
           settings.hide.visible = [...snap.visible];
           settings.hide.always_hidden = [...snap.always_hidden];
+          if (snap.hidden) settings.hide.hidden = [...snap.hidden];
           change();
           status.textContent = "Restored " + title + ".";
         }), button("Delete", () => {

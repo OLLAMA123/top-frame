@@ -215,3 +215,13 @@ test("DNS latency rows switch to a public resolver in one click", async ({ page 
   await page.getByRole("button", { name: "Use 1.1.1.1 as DNS" }).click();
   await expect(page.getByText("DNS: cloudflare")).toBeVisible();
 });
+
+test("hide icons keeps unsorted apps visible and hides only the picked ones", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const lanes = page.locator(".lanes .lane");
+  await expect(lanes.nth(0).getByText("Tailscale")).toBeVisible(); // unsorted: Visible while "Keep other apps visible" is on
+  await expect(lanes.nth(2).getByText("Spotify")).toBeVisible();
+  await lanes.nth(0).locator(".achip", { hasText: "Tailscale" }).getByRole("button", { name: "›" }).click();
+  await expect(lanes.nth(1).getByText("Tailscale")).toBeVisible();
+});

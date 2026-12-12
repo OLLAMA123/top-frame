@@ -277,10 +277,16 @@ pub struct HideSettings {
     pub enabled: bool,
     /// Seconds before icons hide again after a reveal; 0 = never.
     pub auto_rehide_s: u32,
-    /// Apps whose icons are always shown (Dimble's "Visible" section). Everything else is
-    /// "Hidden" and comes back on a reveal.
+    /// Apps whose icons are always shown (Dimble's "Visible" section).
     #[serde(alias = "keep_visible")]
     pub visible: Vec<String>,
+    /// Apps you picked to hide: they come back on a reveal (Dimble's "Hidden" section).
+    pub hidden: Vec<String>,
+    /// Where apps you have not sorted go: true keeps them visible, so only the apps you pick are
+    /// hidden; false hides every app that is not in Visible (the Dimble way). Unset in settings
+    /// written before 2.1: `sanitize` keeps those that curated a Visible list on the Dimble way.
+    #[serde(default)] // missing reads as None (not the struct default), so `sanitize` can migrate
+    pub show_new: Option<bool>,
     /// Apps that only come back on "reveal all" (Dimble's "Always Hidden" section).
     pub always_hidden: Vec<String>,
     /// Allowed system items while hidden, 0..=8 (macOS 27+).
@@ -307,6 +313,8 @@ impl Default for HideSettings {
             enabled: false,
             auto_rehide_s: 10,
             visible: vec![],
+            hidden: vec![],
+            show_new: Some(true),
             always_hidden: vec![],
             system_items: (0..=8).collect(),
             hover: false,
@@ -749,13 +757,21 @@ impl Settings {
         h.system_items.dedup();
         h.visible.retain(|b| valid_bundle_id(b));
         h.always_hidden.retain(|b| valid_bundle_id(b));
+        h.hidden.retain(|b| valid_bundle_id(b));
         dedupe(&mut h.visible);
         dedupe(&mut h.always_hidden);
-        // One section per app: Visible wins over Always Hidden.
+        dedupe(&mut h.hidden);
+        // One section per app: Visible wins over Always Hidden, which wins over Hidden.
         let visible = h.visible.clone();
         h.always_hidden.retain(|b| !visible.contains(b));
+        let (visible, always) = (h.visible.clone(), h.always_hidden.clone());
+        h.hidden.retain(|b| !visible.contains(b) && !always.contains(b));
         h.visible.truncate(200);
         h.always_hidden.truncate(200);
+        h.hidden.truncate(200);
+        // Settings from before 2.1: a curated Visible list means the Dimble way; an empty one hid
+        // every app at start (the "everything disappears" report), so unsorted apps now stay.
+        h.show_new.get_or_insert(h.visible.is_empty());
     }
 
     /// Missing or corrupt files fall back to defaults; a settings file must never block start-up.
@@ -994,9 +1010,14 @@ mod tests {
 
     #[test]
     fn partial_json_keeps_defaults() {
-        let s: Settings = serde_json::from_str(r#"{"bar_labels":false,"unknown":1,"hide":{"keep_visible":["x.y"]}}"#).unwrap();
+        let mut s: Settings = serde_json::from_str(r#"{"bar_labels":false,"unknown":1,"hide":{"keep_visible":["x.y"]}}"#).unwrap();
+        s.sanitize();
         assert!(!s.bar_labels);
         assert_eq!(s.ping_interval_s, 2);
         assert_eq!(s.hide.visible, vec!["x.y"]); // old field name still reads
+        assert_eq!(s.hide.show_new, Some(false), "a curated Visible list keeps hiding the rest");
+        let mut s: Settings = serde_json::from_str(r#"{"hide":{"enabled":true,"visible":[]}}"#).unwrap();
+        s.sanitize();
+        assert_eq!(s.hide.show_new, Some(true), "nothing kept visible: unsorted apps stay");
     }
 }

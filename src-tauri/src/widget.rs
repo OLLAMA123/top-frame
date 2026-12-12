@@ -247,7 +247,9 @@ fn draw_part(p: &Part, x: f64, f: &Fonts) {
             let first = COLS - shown.len();
             let (base, tall) = (5.0, 26.0);
             for i in 0..COLS {
-                let (bx, v) = (x + i as f64 * 3.0, if i < first { 0.0 } else { level(shown[i - first], *max) });
+                // A lost sample (NaN) leaves an empty column instead of a stub at the baseline.
+                let Some(sample) = i.checked_sub(first).map(|j| shown[j]).filter(|v| v.is_finite()) else { continue };
+                let (bx, v) = (x + i as f64 * 3.0, level(sample, *max));
                 let alpha = 0.40 + 0.60 * i as f64 / (COLS - 1) as f64;
                 fill_rrect(bx, base, 2.0, (tall * v).max(3.0), 1.0, alpha);
             }
@@ -256,21 +258,35 @@ fn draw_part(p: &Part, x: f64, f: &Fonts) {
             let shown = newest(vals, COLS * 2);
             let n = shown.len().max(2);
             let (base, tall, w) = (6.0, 22.0, CHART_W - 4.0);
-            let pts: Vec<(f64, f64)> = if shown.len() < 2 {
-                vec![(x + 2.0, base), (x + 2.0 + w, base)]
+            // Lost samples (NaN) split the line into runs, so a gap shows instead of a dip to zero.
+            let runs: Vec<Vec<(f64, f64)>> = if shown.len() < 2 {
+                vec![vec![(x + 2.0, base), (x + 2.0 + w, base)]]
             } else {
-                shown.iter().enumerate().map(|(i, v)| (x + 2.0 + w * i as f64 / (n - 1) as f64, base + tall * level(*v, *max))).collect()
+                let mut runs: Vec<Vec<(f64, f64)>> = vec![vec![]];
+                for (i, v) in shown.iter().enumerate() {
+                    if !v.is_finite() {
+                        runs.push(vec![]);
+                        continue;
+                    }
+                    runs.last_mut().expect("one run").push((x + 2.0 + w * i as f64 / (n - 1) as f64, base + tall * level(*v, *max)));
+                }
+                runs.retain(|r| !r.is_empty());
+                runs
             };
-            // area under the line, then the line, then a dot on the newest sample
-            let area = polyline(&pts);
-            let (last, first_pt) = (pts[pts.len() - 1], pts[0]);
-            area.lineToPoint(NSPoint::new(last.0, base - 1.0));
-            area.lineToPoint(NSPoint::new(first_pt.0, base - 1.0));
-            area.closePath();
-            ink(0.22).setFill();
-            area.fill();
-            stroke(&polyline(&pts), 2.2, 1.0);
-            disc(last.0, last.1, 2.2, 1.0);
+            // area under each run, then the line, then a dot on the newest sample
+            for pts in &runs {
+                let area = polyline(pts);
+                let (last, first_pt) = (pts[pts.len() - 1], pts[0]);
+                area.lineToPoint(NSPoint::new(last.0, base - 1.0));
+                area.lineToPoint(NSPoint::new(first_pt.0, base - 1.0));
+                area.closePath();
+                ink(0.22).setFill();
+                area.fill();
+                stroke(&polyline(pts), 2.2, 1.0);
+            }
+            if let (Some(last), true) = (runs.last().and_then(|r| r.last()), shown.last().is_some_and(|v| v.is_finite())) {
+                disc(last.0, last.1, 2.2, 1.0);
+            }
         }
         Part::Ring(frac) => {
             let (cx, r, lw) = (x + 7.5 * S, 6.2 * S, 3.0);
@@ -686,6 +702,16 @@ mod tests {
             assert!(alpha_sum(&img) > 0, "{p:?} drew nothing");
             assert!(img.w >= 2 && img.rgba.len() == (img.w * img.h * 4) as usize);
         }
+    }
+
+    #[test]
+    fn lost_samples_draw_no_bars_or_line() {
+        // NaN is a lost probe (#117): nothing at the baseline, unlike the 0 ms it used to plot.
+        let nan = std::sync::Arc::<[f32]>::from([f32::NAN, f32::NAN, f32::NAN]);
+        assert_eq!(alpha_sum(&compose(&[Part::Bars { vals: nan.clone(), max: 100.0 }])), 0);
+        assert_eq!(alpha_sum(&compose(&[Part::Line { vals: nan, max: 100.0 }])), 0);
+        let holed = std::sync::Arc::<[f32]>::from([10.0, f32::NAN, 90.0]);
+        assert!(alpha_sum(&compose(&[Part::Line { vals: holed, max: 100.0 }])) > 0, "the surviving points still draw");
     }
 
     #[test]

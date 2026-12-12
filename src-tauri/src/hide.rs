@@ -52,6 +52,8 @@ pub struct Status {
     pub mode: Mode,
     pub backend: &'static str,
     pub note: String,
+    /// Input Monitoring granted. Without it hover, click-away and middle-click never fire (#114).
+    pub input_monitoring: bool,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -113,6 +115,10 @@ pub fn apply(cfg: &HideSettings, mode: Mode) -> Result<(), String> {
         // Only releasing the assertion makes macOS put other apps' icons back: allowing them in a
         // new assertion leaves them off the bar (#30). `rehide_always` then hides the Always
         // Hidden apps again once the rest are back.
+        // shortcut: every icon is released until `rehide_always` runs (~700 ms), so Always Hidden
+        // items can flash during a reveal (#67). A single live assertion that allows all but
+        // Always Hidden would avoid that, but #30 shows a re-allowed item does not come back, and
+        // this cannot be checked without macOS 27: upgrade once that is verified.
         deactivate();
         set_mode(Mode::Revealed);
         return Ok(());
@@ -152,6 +158,52 @@ pub fn status() -> Status {
         } else {
             "Needs macOS 27 or later: older versions have no system hiding mechanism.".into()
         },
+        input_monitoring: crate::mouse::input_monitoring(),
+    }
+}
+
+/// `cfg` with the apps of the menu bar folders added to Always Hidden. A reveal then keeps them
+/// out of the bar: their folder's tray item stands in for them, as #72 asks (folder apps must not
+/// spill back out on a normal reveal).
+pub fn with_folder_apps(cfg: &HideSettings, folder_apps: &[String]) -> HideSettings {
+    let mut out = cfg.clone();
+    for id in folder_apps {
+        if !out.always_hidden.contains(id) {
+            out.always_hidden.push(id.clone());
+        }
+    }
+    out
+}
+
+/// Debounced view of the running apps. Apps launching and quitting change which status items
+/// macOS must hide, so the menu bar is re-applied for a change once it has been seen on two
+/// checks in a row (#73, #68). The first look is only the baseline.
+#[derive(Default)]
+pub struct AppWatch {
+    seen: Option<Vec<String>>,
+    pending: Option<Vec<String>>,
+}
+
+impl AppWatch {
+    /// One check of the running apps. True when the set changed and the change held.
+    pub fn observe(&mut self, mut now: Vec<String>) -> bool {
+        now.sort();
+        now.dedup();
+        if self.seen.is_none() {
+            self.seen = Some(now);
+            return false;
+        }
+        if self.seen.as_ref() == Some(&now) {
+            self.pending = None;
+            false
+        } else if self.pending.as_ref() == Some(&now) {
+            self.seen = Some(now);
+            self.pending = None;
+            true
+        } else {
+            self.pending = Some(now);
+            false
+        }
     }
 }
 
@@ -363,6 +415,30 @@ mod tests {
         assert_eq!(hidden, vec![OWN_ID.to_string(), "com.vis".to_string()]);
         let (_, revealed) = allowlist(&cfg, OWN_ID, Mode::Revealed, &running);
         assert_eq!(revealed, vec![OWN_ID.to_string(), "com.vis".to_string(), "com.other".to_string()]);
+    }
+
+    #[test]
+    fn folder_apps_stay_out_of_a_reveal() {
+        let cfg = HideSettings { always_hidden: vec!["com.secret".into()], ..Default::default() };
+        let out = with_folder_apps(&cfg, &["com.folder".into(), "com.secret".into()]);
+        assert_eq!(out.always_hidden, vec!["com.secret".to_string(), "com.folder".to_string()]);
+        let running: Vec<String> = ["com.folder", "com.other"].iter().map(|s| s.to_string()).collect();
+        let (_, revealed) = allowlist(&out, OWN_ID, Mode::Revealed, &running);
+        assert_eq!(revealed, vec![OWN_ID.to_string(), "com.other".to_string()]);
+        assert_eq!(cfg.always_hidden, vec!["com.secret".to_string()], "the saved settings are not changed");
+    }
+
+    #[test]
+    fn app_changes_count_once_they_settle() {
+        let s = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let mut w = AppWatch::default();
+        assert!(!w.observe(s(&["a"])), "the first look is the baseline");
+        assert!(!w.observe(s(&["a"])));
+        assert!(!w.observe(s(&["a", "b"])), "one check is not enough");
+        assert!(w.observe(s(&["b", "a"])), "seen twice in a row (order does not matter)");
+        assert!(!w.observe(s(&["b", "a"])), "nothing new since");
+        assert!(!w.observe(s(&["a"])), "a change back is a new pending change");
+        assert!(!w.observe(s(&["a", "b"])), "flapping resets the debounce");
     }
 
     #[test]

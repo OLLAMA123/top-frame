@@ -145,6 +145,7 @@ mod linux {
             amperage_ma,
             on_ac: ac,
             design_mah: num(&dir.join("charge_full_design")).map(|c| (c / 1000.0) as u32),
+            design_mv: num(&dir.join("voltage_min_design")).map(|uv| (uv / 1000.0) as u32),
             design_cycles: None,
             acc_energy: None,
             acc_power: None,

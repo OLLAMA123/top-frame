@@ -21,6 +21,7 @@ pub struct Battery {
     pub amperage_ma: Option<i32>,
     pub on_ac: bool,
     pub design_mah: Option<u32>,
+    pub design_mv: Option<u32>,
     pub design_cycles: Option<u32>,
     pub acc_energy: Option<u64>,
     pub acc_power: Option<u64>,

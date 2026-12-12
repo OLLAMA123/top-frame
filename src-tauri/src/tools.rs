@@ -324,8 +324,7 @@ pub fn speed_test_cancel() -> bool {
     // microseconds, so a recycled pid is not a practical risk here.
     let Some(pid) = *speed_slot() else { return false };
     SPEED_CANCEL.store(true, Relaxed);
-    // SAFETY: plain signal to the child this module started.
-    unsafe { libc::kill(pid as i32, libc::SIGKILL) == 0 }
+    crate::platform::proc::kill(pid as i32, crate::platform::proc::SIGKILL) == 0
 }
 
 // ---------------------------------------------------------------- per-process network and energy

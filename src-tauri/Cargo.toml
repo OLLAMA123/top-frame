@@ -1,6 +1,6 @@
 [package]
 name = "topframe"
-version = "2.4.0"
+version = "2.0.0"
 description = "One tiny menu bar app: hide icons, watch your network, monitor your Mac."
 authors = ["Top Frame contributors"]
 license = "GPL-3.0-or-later"
@@ -31,8 +31,13 @@ sysinfo = { version = "0.40", default-features = false, features = ["system", "d
 surge-ping = "0.9"
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "time", "io-util", "sync", "macros", "process"] }
 libc = "0.2"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+getrandom = "0.3"
+chrono ={ version = "0.4", default-features = false, features = ["clock", "std"] }
 chrono-tz = "0.10"
+
+[target.'cfg(windows)'.dependencies]
+# Battery (GetSystemPowerStatus) and keep-awake (SetThreadExecutionState) only.
+windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_Power"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"

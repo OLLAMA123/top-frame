@@ -8,7 +8,6 @@ use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
     io::{self, BufRead, BufReader, Write},
-    os::unix::fs::OpenOptionsExt,
     path::Path,
 };
 
@@ -45,10 +44,13 @@ fn rows<T: DeserializeOwned>(path: &Path) -> io::Result<Vec<T>> {
         return Err(io::Error::other("recording exceeded its size cap"));
     }
     let mut out = Vec::new();
-    for line in BufReader::new(file).lines() {
-        if let Ok(item) = serde_json::from_str(&line?) {
+    let mut reader = BufReader::new(file);
+    let mut line = String::new();
+    while reader.read_line(&mut line)? > 0 {
+        if let Ok(item) = serde_json::from_str(line.trim_end()) {
             out.push(item);
         }
+        line.clear();
     }
     Ok(out)
 }
@@ -56,7 +58,7 @@ fn rows<T: DeserializeOwned>(path: &Path) -> io::Result<Vec<T>> {
 fn append<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     let mut bytes = serde_json::to_vec(value)?;
     bytes.push(b'\n');
-    let mut f = OpenOptions::new().append(true).create(true).mode(0o600).open(path)?;
+    let mut f = crate::platform::proc::with_mode(OpenOptions::new().append(true).create(true), 0o600).open(path)?;
     if f.metadata()?.len().saturating_add(bytes.len() as u64) > MAX_FILE {
         return Err(io::Error::other("recording reached its size cap"));
     }
@@ -78,7 +80,9 @@ pub struct Recorder {
     date: Option<String>,
     pruned_day: Option<u64>,
     marks: u8,
-    network_lost: bool,
+    /// Rising edges seen since the last written sample. Kept across buckets so a condition that
+    /// starts between two samples is still marked on the next one (#115).
+    pending_marks: u8,
     pub charge_limit: Option<u8>,
     pub top: Option<TopProcs>,
     pub leak_tracker: LeakTracker,
@@ -93,14 +97,12 @@ impl Recorder {
         let bucket = now / 10;
         let marks =
             u8::from(s.cpu > 90.0) | (u8::from(s.thermal >= 2) << 1) | (u8::from(s.mem_pressure >= 3) << 2) | (u8::from(outage) << 3);
-        let new_marks = (marks & !self.marks) | (u8::from(self.network_lost) << 3);
+        self.pending_marks |= marks & !self.marks;
         self.marks = marks;
         if self.bucket == Some(bucket) {
-            self.network_lost |= outage;
             return Ok(());
         }
-        self.bucket = Some(bucket);
-        self.network_lost = false;
+        let new_marks = self.pending_marks;
         fs::create_dir_all(dir)?;
         let label = ["High CPU", "Thermal pressure", "Critical memory pressure", "Network outage"];
         let battery = s.battery.as_ref();
@@ -122,6 +124,8 @@ impl Recorder {
             marks: label.into_iter().enumerate().filter_map(|(i, name)| (new_marks & (1 << i) != 0).then_some(name)).collect(),
         };
         append(&segment(dir, now), &sample)?;
+        self.bucket = Some(bucket);
+        self.pending_marks = 0;
         if let Some(b) = battery {
             let date = history::local_date(now);
             if self.date.as_deref() != Some(date.as_str()) {
@@ -312,6 +316,25 @@ pub fn battery(dir: &Path) -> io::Result<Vec<BatteryDay>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transitions_between_buckets_are_retained_once() {
+        let dir = std::env::temp_dir().join(format!("topframe-dvr-marks-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let mut r = Recorder::default();
+        let mut s = Snapshot::default();
+        r.record(&dir, 1, &s, false).unwrap();
+        s.cpu = 95.0;
+        r.record(&dir, 2, &s, false).unwrap();
+        s.cpu = 0.0;
+        r.record(&dir, 3, &s, true).unwrap();
+        r.record(&dir, 10, &s, false).unwrap();
+        r.record(&dir, 20, &s, false).unwrap();
+        let rows = timeline(&dir, 20, 1440).unwrap();
+        assert_eq!(rows[1]["marks"], serde_json::json!(["High CPU", "Network outage"]));
+        assert_eq!(rows[2]["marks"], serde_json::json!([]));
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn one_sample_per_bucket_and_rolling_query() {

@@ -45,7 +45,14 @@
 
 ---
 
-## Top Frame 2.0
+## What's new in 2.0
+
+The reliability release: about 60 audit issues fixed, new Swap, Thermal, Disk I/O and VPN tiles,
+one-click DNS switching, a cancellable speed test, an honest battery-wear band, and **preview builds
+for Windows and Linux** ([platform status](docs/PLATFORMS.md)). See
+[the release notes](CHANGELOG.md#200).
+
+## Top Frame 1.0
 
 Create menu bar folders and display-triggered layout snapshots under **Settings → Hide Icons**.
 Use **Tools → Modes** or `topframe mode` for temporary monitoring and power presets. **Settings › Plugins**
@@ -55,7 +62,7 @@ shows recorded system history once you turn it on.
 The local bridge is available through `topframe mcp`. The default five tools read machine status
 over stdio. Optional writes require the Settings toggle, a token from `topframe mcp token` provided
 in `TOPFRAME_MCP_TOKEN`, and a confirmation on the Mac for every write. See [Modes](docs/MODES.md)
-and [the release notes](CHANGELOG.md#200).
+and [the release notes](CHANGELOG.md#100).
 
 ## Why Top Frame
 
@@ -220,12 +227,29 @@ Download the latest `.dmg` from [Releases](https://github.com/OLLAMA123/top-fram
 xattr -dr com.apple.quarantine "/Applications/Top Frame.app"
 ```
 
+### Windows and Linux
+
+Windows and Linux builds ship from the release that adds them, next to the dmg. They run a smaller
+set of features; [docs/PLATFORMS.md](docs/PLATFORMS.md) lists exactly which ones.
+
+- **Windows 10 or 11:** download `Top-Frame-<version>-Windows-x64-setup.exe` (or the `.msi`) from
+  [Releases](https://github.com/OLLAMA123/top-frame/releases) and run it. The build is not code-signed,
+  so SmartScreen may ask you to choose **More info › Run anyway**.
+- **Debian or Ubuntu:** `sudo apt install ./Top-Frame-<version>-Linux-amd64.deb`.
+- **Any other Linux:** download the `.AppImage`, run `chmod +x` on it and start it. The tray icon
+  needs a tray host; GNOME shows it only with the AppIndicator extension, and keep awake needs systemd.
+
 ### Build from source
 
 ```bash
 git clone https://github.com/OLLAMA123/top-frame && cd top-frame
 npm install && npm run tauri build      # needs Rust (rustup) and the Xcode command line tools
 ```
+
+Windows and Linux builds need the same Rust toolchain. On Windows, `npm run tauri build` makes the
+NSIS and MSI installers (Visual Studio Build Tools with the C++ workload). On Linux, install the
+WebKitGTK 4.1, GTK 3 and appindicator development packages first (see `.github/workflows/release.yml`
+for the exact list), then run the same command.
 
 <details>
 <summary><b>Gatekeeper, notarization and "damaged"</b></summary>
@@ -358,7 +382,7 @@ How the pieces fit together, and what each process is allowed to do: **[docs/SEC
 - **Icon hiding is experimental.** It uses a private macOS 27 API (`MenuBarClientCore` assessment mode, the same mechanism Dimble relies on). The call is accepted on macOS 27.2.1 and the Hidden / Revealed / All switching works, but the visual result — including whether Top Frame's own items stay visible while others are hidden — is **not fully verified** by the author (no screen-recording or accessibility access while developing). Hotkeys, `topframe reveal` and `topframe://reveal-all` always work even if the icons are gone. Apple may change the API in any point release. Hiding can only work per app, as in Dimble, and running from an unbundled dev binary has no bundle id and hides its own items too.
 - **Not notarized.** The build is ad-hoc signed; see the Gatekeeper note above.
 - **Apple silicon first.** Release builds are universal but have only been tested on arm64.
-- **macOS only, for now.** Windows and Linux are in progress, not supported: the shared half (dashboard, settings, plugins, history, CLI, MCP) is written to be portable, but the crate does not compile for those targets yet, so there is no download for them. `topframe platform` prints what the build in front of you can actually do. See [docs/PLATFORMS.md](docs/PLATFORMS.md) for the state of the port and what 3.0 means.
+- **macOS first; Windows and Linux are previews.** Since 2.0 each release ships a Windows installer (`setup.exe`, `msi`) and Linux packages (`deb`, `AppImage`). They are built and tested in CI but not yet tried by hand, and they have one tray icon, no sensors, no icon hiding, no charge control and no plugins. `topframe platform` prints what the build in front of you can actually do. See [docs/PLATFORMS.md](docs/PLATFORMS.md).
 - **Some Control Center extras** (AirDrop, Focus, a running timer) are removed by macOS itself while hiding is active and return when it ends.
 - **Notifications** are delivered with `osascript`, so macOS attributes them to *Script Editor*.
 - **Wi-Fi network names** need a one-time Location Services permission (macOS rule); Top Frame never reads your location. Fan control is not offered.
@@ -373,7 +397,7 @@ Found a visual problem with icon hiding, or a fix? **We want to hear it** — op
 | Doc | What |
 |---|---|
 | [CHANGELOG.md](CHANGELOG.md) | Every release and its notes (the same text as the Releases page) |
-| [ROADMAP.md](ROADMAP.md) | Where the project is going: big ideas and the 2.0 platform and beyond |
+| [ROADMAP.md](ROADMAP.md) | Where the project is going: big ideas and the 1.0 platform and beyond |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | The two-process design, sampling and status items |
 | [docs/RAM.md](docs/RAM.md) | Memory and CPU numbers, and how to reproduce them |
 | [docs/COMPARISON.md](docs/COMPARISON.md) | Feature-by-feature parity with the apps it replaces |

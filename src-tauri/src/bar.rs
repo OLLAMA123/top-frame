@@ -15,8 +15,9 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+#[cfg(target_os = "macos")]
+use tauri::image::Image;
 use tauri::{
-    image::Image,
     menu::Menu,
     tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
     AppHandle, Wry,
@@ -158,10 +159,18 @@ pub fn style_of<'a>(cfg: &'a Settings, module: &str) -> &'a str {
     cfg.widgets.get(module).map_or_else(|| default_style(module), String::as_str)
 }
 
+fn quantize_frac(frac: f32) -> f32 {
+    if !frac.is_finite() {
+        return 0.0;
+    }
+    (frac.clamp(0.0, 1.0) * 200.0).round() / 200.0
+}
+
 /// Adds the chart, capsule or ring for `style` next to `block`. Styles that need a history fall
 /// back to a capsule for modules that have none.
 fn styled(style: &str, block: Part, hist: &Arc<[f32]>, max: f32, frac: f32) -> Vec<Part> {
     let style = if hist.is_empty() && matches!(style, "bars" | "line") { "gauge" } else { style };
+    let frac = quantize_frac(frac);
     match style {
         "text" => vec![block],
         "line" => vec![block, Part::Line { vals: hist.clone(), max }],
@@ -300,7 +309,9 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
         }
         "ping" => match ping_text(cfg, v) {
             Some(text) => {
-                let hist: Arc<[f32]> = v.targets.first().map(|t| t.hist.iter().map(|h| h.unwrap_or(0.0)).collect()).unwrap_or_default();
+                // A lost probe is NaN ("no sample"), drawn as a gap; 0 would read as a 0 ms reply (#117).
+                let hist: Arc<[f32]> =
+                    v.targets.first().map(|t| t.hist.iter().map(|h| h.unwrap_or(f32::NAN)).collect()).unwrap_or_default();
                 let loss = v.targets.iter().map(|t| t.loss).fold(0.0, f32::max);
                 let warn = text.starts_with('⚠');
                 let (value, name) = if text == "offline" {
@@ -527,13 +538,18 @@ pub fn combined(cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) -> Face
 }
 
 /// Which status items exist for these settings, left to right.
+///
+/// Order rule (#85, #104): the bar follows the order of the Settings list. `items` mode gives
+/// each listed module its own item. `single` mode puts the one combined item where the first
+/// stat module is listed (at the front when none is), and every extra keeps its listed place
+/// around it. The chevron is always the leftmost item, in both modes.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn item_modules(cfg: &Settings) -> Vec<String> {
-    let mut modules = if cfg.bar_mode == "items" && !cfg.bar.is_empty() {
+    let mut modules: Vec<String> = if cfg.bar_mode == "items" && !cfg.bar.is_empty() {
         cfg.bar.clone()
     } else {
-        let mut m = vec![MAIN.to_string()];
-        m.extend(cfg.bar.iter().filter(|m| is_extra(m)).cloned());
-        m
+        let (before, after) = cfg.bar.split_at(cfg.bar.iter().position(|m| !is_extra(m)).unwrap_or(0));
+        before.iter().cloned().chain([MAIN.to_string()]).chain(after.iter().filter(|m| is_extra(m)).cloned()).collect()
     };
     if cfg.hide.enabled && cfg.hide.chevron && hide::supported() {
         modules.insert(0, CHEVRON.to_string());
@@ -541,6 +557,7 @@ pub fn item_modules(cfg: &Settings) -> Vec<String> {
     modules
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 struct Item {
     module: String,
     tray: TrayIcon<Wry>,
@@ -614,6 +631,7 @@ fn face_for(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ct
 ///
 /// macOS puts the newest item leftmost, so items are created last to first. The first
 /// (leftmost) item hosts the native right-click menu.
+#[cfg(target_os = "macos")]
 pub fn rebuild(app: &AppHandle, bar: &mut Bar, cfg: &Settings, menu: &Menu<Wry>) -> tauri::Result<()> {
     for it in bar.items.drain(..) {
         app.remove_tray_by_id(it.tray.id().as_ref());
@@ -670,6 +688,7 @@ pub fn rebuild(app: &AppHandle, bar: &mut Bar, cfg: &Settings, menu: &Menu<Wry>)
 
 /// Pushes fresh widgets. Main thread (AppKit drawing and status item calls). Only touches an
 /// item when its picture changed.
+#[cfg(target_os = "macos")]
 pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) {
     // Status-item updates share one AppKit composition pass.
     let transaction = objc2::runtime::AnyClass::get(c"CATransaction");
@@ -742,8 +761,43 @@ fn set_picture(tray: &TrayIcon, img: widget::Img) {
             };
         }
     }
+    // Windows and Linux draw no picture yet: the tray shows its tooltip text instead.
     #[cfg(not(target_os = "macos"))]
-    let _ = tray.set_icon_templated(Some(Image::new_owned(img.rgba, img.w, img.h)));
+    let _ = (tray, img);
+}
+
+/// Windows and Linux: one tray icon that carries the bar as its tooltip. A click opens the
+/// dashboard and the right-click menu is the same one macOS shows. Main thread.
+#[cfg(not(target_os = "macos"))]
+pub fn rebuild(app: &AppHandle, bar: &mut Bar, _cfg: &Settings, menu: &Menu<Wry>) -> tauri::Result<()> {
+    for it in bar.items.drain(..) {
+        app.remove_tray_by_id(it.tray.id().as_ref());
+    }
+    let mut builder = TrayIconBuilder::with_id(format!("bar-{MAIN}"))
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(click_handler(MAIN.to_string()))
+        .tooltip("Top Frame")
+        .menu(menu);
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    let tray = builder.build(app)?;
+    bar.items.push(Item { module: MAIN.to_string(), tray, parts: Vec::new(), picture: 0, tip: "Top Frame".into(), tip_at: Instant::now() });
+    Ok(())
+}
+
+/// Windows and Linux: refreshes the tooltip with the bar's text, throttled like macOS's tips.
+#[cfg(not(target_os = "macos"))]
+pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) {
+    let Some(it) = bar.items.first_mut() else { return };
+    let f = face_for(MAIN, cfg, s, v, ctx);
+    if it.tip != f.tip && it.tip_at.elapsed() >= TIP_EVERY {
+        // Windows caps a tooltip at 127 characters.
+        let tip: String = f.tip.chars().take(120).collect();
+        let _ = it.tray.set_tooltip(Some(tip.as_str()));
+        it.tip = f.tip;
+        it.tip_at = Instant::now();
+    }
 }
 
 /// Screen rectangle of the leftmost status item, to anchor the dashboard when it is opened
@@ -783,12 +837,20 @@ pub fn debug_rects(bar: &Bar) -> String {
     format!("set_icon {} calls avg {avg:.2} ms\n{items}", ICON_N.load(Relaxed))
 }
 
-/// Shows `paused` on the first value item while sampling is paused. Main thread.
+/// Items that show measurements, so they read `paused` while sampling is paused. Chevron, extras
+/// and the time-only items keep working.
+fn paused_item(module: &str) -> bool {
+    module != CHEVRON && !is_extra(module) && !matches!(module, "clock" | "date" | "timer" | "awake" | "privacy")
+}
+
+/// Shows `paused` on every measurement item while sampling is paused, so no live number is
+/// left on the bar. Items hidden by their own rules stay hidden. Main thread. `update` replaces
+/// these again once monitoring resumes, because the parts no longer match.
 pub fn mark_paused(bar: &mut Bar) {
-    if let Some(it) = bar.items.iter_mut().find(|i| i.module != CHEVRON) {
+    for it in bar.items.iter_mut().filter(|i| paused_item(&i.module) && !i.parts.is_empty()) {
         let parts = vec![Part::Value { text: "paused".into(), reserve: "paused" }];
         if parts == it.parts {
-            return;
+            continue;
         }
         let img = widget::compose(&parts);
         let key = hash(&img.rgba);
@@ -798,6 +860,15 @@ pub fn mark_paused(bar: &mut Bar) {
         }
         it.parts = parts;
     }
+}
+
+/// One entry per status item, in order, for `doctor`: the module and whether it draws now.
+pub fn summary(bar: &Bar) -> String {
+    bar.items
+        .iter()
+        .map(|it| format!("{} {}", it.module, if it.parts.is_empty() { "hidden" } else { "shown" }))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 #[cfg(test)]
@@ -991,6 +1062,26 @@ mod tests {
         cfg.bar_mode = "items".into();
         cfg.bar.clear();
         assert_eq!(item_modules(&cfg), vec![MAIN]);
+    }
+
+    #[test]
+    fn single_item_keeps_the_listed_order_of_extras() {
+        let mut cfg = Settings { bar_mode: "single".into(), ..Settings::default() };
+        cfg.bar = ["sep:1", "cpu", "app:com.apple.Safari", "mem", "sep:2"].map(String::from).to_vec();
+        assert_eq!(item_modules(&cfg), ["sep:1", MAIN, "app:com.apple.Safari", "sep:2"]);
+        cfg.bar = ["cpu", "sep:1", "mem"].map(String::from).to_vec();
+        assert_eq!(item_modules(&cfg), [MAIN, "sep:1"], "the combined item takes the first stat module's place");
+        cfg.bar = ["sep:1"].map(String::from).to_vec();
+        assert_eq!(item_modules(&cfg), [MAIN, "sep:1"], "no stat module listed: the combined item leads");
+        cfg.bar_mode = "items".into();
+        cfg.bar = ["cpu", "sep:1", "mem"].map(String::from).to_vec();
+        assert_eq!(item_modules(&cfg), ["cpu", "sep:1", "mem"], "items mode follows the list exactly");
+    }
+
+    #[test]
+    fn paused_marks_measurements_only() {
+        assert!(paused_item("cpu") && paused_item(MAIN) && paused_item("ping"));
+        assert!(!paused_item(CHEVRON) && !paused_item("sep:1") && !paused_item("app:x") && !paused_item("clock"));
     }
 
     #[test]

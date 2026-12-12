@@ -130,6 +130,10 @@ impl Capabilities {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
+pub mod power;
+pub mod proc;
+
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(not(target_os = "macos"))]
@@ -194,7 +198,8 @@ mod tests {
             assert_eq!(c.summary(), "Full native support.");
         } else {
             assert!(!c.native);
-            assert!(!c.system_stats);
+            assert!(c.system_stats && c.battery && c.keep_awake, "the portable core is on Windows and Linux");
+            assert!(!c.sensors && !c.icon_hiding && !c.charge_limit);
             assert!(c.summary().contains("Not available yet"));
         }
     }

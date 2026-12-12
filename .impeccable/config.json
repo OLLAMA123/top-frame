@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "pulsing-dot",
+        "value": "*",
+        "files": [
+          "ui/index.html"
+        ],
+        "createdAt": "2026-12-12T02:22:05.295Z",
+        "reason": "claude: the header status dot shows live ping state (green/amber/red, updated every second); pre-existing design"
+      },
+      {
+        "rule": "ai-color-palette",
+        "value": "*",
+        "files": [
+          "ui/index.html"
+        ],
+        "createdAt": "2026-12-12T02:22:05.320Z",
+        "reason": "claude: purple/cyan come from user-selectable themes (Dracula, Synthwave, Ocean) in themes.css; pre-existing, intentional"
+      }
+    ]
+  }
+}

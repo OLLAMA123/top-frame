@@ -108,10 +108,10 @@ html[data-m=solid], html[data-m=solid] body { background: var(--panel); }
 .seg .thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / var(--tabs, 4)); border-radius: 99px; background: var(--lens); box-shadow: var(--rim), 0 3px 10px rgba(0, 0, 0, .15); transition: transform .5s cubic-bezier(.3, 1.3, .4, 1); }
 .seg .thumb.go { animation: lens .55s cubic-bezier(.3, 1.2, .4, 1); }
 @keyframes lens { 0% { scale: 1 1; } 38% { scale: 1.16 .92; } 100% { scale: 1 1; } }
-.seg button { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 3px; padding: 8px 0; border: 0; border-radius: 99px; background: none; font-size: 9.5px; font-weight: 600; color: var(--fg2); transition: color .2s; white-space: nowrap; }
+.seg button { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 3px; padding: 8px 0; border: 0; border-radius: 99px; background: none; font-size: clamp(11px, 2.8vw, 12.5px); font-weight: 600; color: var(--fg2); transition: color .2s; white-space: nowrap; }
 .seg button:hover { color: var(--fg); }
 .seg button.on { color: var(--fg); }
-.seg button .ic { font-size: 11px; opacity: .85; }
+.seg button .ic { font-size: 12.5px; opacity: .85; }
 .seg button.on .ic { color: var(--accent); opacity: 1; }
 
 main { flex: 1; min-height: 0; position: relative; }
@@ -168,7 +168,7 @@ html[data-m=glass] .app > .ft, html[data-m=frosted] .app > .ft { background: var
 .spark { display: block; width: 100%; height: 42px; overflow: visible; color: var(--c, var(--accent)); }
 .spark.sm { height: 30px; }
 .spark .line { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.spark .marks line { stroke: var(--bad); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.spark .marks { fill: none; stroke: var(--bad); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
 .sparkwrap .dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--c, var(--accent)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c, var(--accent)) 25%, transparent), 0 0 8px color-mix(in srgb, var(--c, var(--accent)) 60%, transparent); transition: left .4s, top .4s; }
 .sparkwrap::before { content: ""; position: absolute; z-index: 2; left: 0; top: 0; bottom: 0; width: 1px; opacity: 0; background: var(--fg2); transform: translateX(var(--hx, 0)); transition: opacity .12s; pointer-events: none; }
 .sparkwrap.scrubbing::before { opacity: .75; }
@@ -662,3 +662,34 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .large-text .lanes, .large-text .tiles, .large-text .togs { grid-template-columns: minmax(0, 1fr); }
 .large-text .settings-heading, .large-text .rings { flex-wrap: wrap; }
 .large-text .card, .large-text .group { overflow-wrap: anywhere; }
+
+/* ---------- 2.5: rows with actions, sub-headings, history charts, plugin env ---------- */
+.li .qbs { display: inline-flex; gap: 4px; margin-left: auto; margin-right: 8px; }
+.li .qb.more { padding: 1px 6px; }
+.li .qb.more .ic { width: 14px; height: 14px; }
+.li.open .qb, .li:focus-within .qb { opacity: 1; }
+.proc-row { flex-wrap: wrap; }
+.proc-row > .proc-actions { display: none; flex-basis: 100%; order: 9; margin: 6px 0 2px; gap: 4px; flex-wrap: wrap; align-items: center; }
+.proc-row.open > .proc-actions { display: flex; }
+.proc-nice { display: inline-flex; gap: 4px; align-items: center; margin-left: auto; }
+.proc-nice input { width: 52px; }
+.tool-subhead { margin: 16px 0 6px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--fg2); }
+.muted { color: var(--fg2); font-size: 12px; margin: 0 0 8px; line-height: 1.45; }
+.plugin-env { margin: 8px 0; }
+.plugin-env > summary { cursor: pointer; color: var(--fg2); font-size: 12px; font-weight: 600; list-style: none; }
+.plugin-env > summary::-webkit-details-marker { display: none; }
+.plugin-env > summary::before { content: "▸"; display: inline-block; width: 1em; transition: transform .15s; }
+.plugin-env[open] > summary::before { transform: rotate(90deg); }
+.plugin-env-fields { display: grid; gap: 6px; margin: 8px 0; }
+.plugin-env-fields label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; align-items: center; font-size: 12px; }
+.plugin-env-fields input { min-width: 0; width: 100%; }
+.history-chart { display: flex; align-items: flex-end; gap: 2px; height: 64px; margin: 10px 0 6px; }
+.history-mark { flex: 1 1 0; min-width: 1px; height: var(--v); background: linear-gradient(to top, var(--a, var(--accent)), var(--b, var(--accent))); border-radius: 2px 2px 0 0; opacity: .85; }
+.history-mark:hover { opacity: 1; }
+.history-detail { margin-top: 4px; }
+.plugin-env-fields label { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; }
+.plugin-env-clear { display: inline-flex; gap: 4px; align-items: center; color: var(--fg2); font-size: 11px; }
+.perm-hint { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+
+/* A portable build hides the controls that need macOS (see platformNote in app.js). */
+.portable [data-mac] { display: none !important; }

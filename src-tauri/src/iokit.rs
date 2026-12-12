@@ -99,6 +99,8 @@ pub struct Battery {
     pub on_ac: bool,
     /// Pack capacities in mAh, and the rated cycle life when the pack reports it.
     pub design_mah: Option<u32>,
+    /// The pack's rated voltage (`DesignVoltage`), millivolts. Absent on some Macs.
+    pub design_mv: Option<u32>,
     pub design_cycles: Option<u32>,
     /// Controller energy counters: accumulated system energy (µWh), accumulated input power,
     /// and the batch count that says how much time those deltas cover.
@@ -160,6 +162,12 @@ fn parse_battery(p: &Props) -> Option<Battery> {
         amperage_ma: Some(ma),
         on_ac: is_on_ac(plugged, ma),
         design_mah: design.and_then(|v| u32::try_from(v).ok()),
+        design_mv: data
+            .as_ref()
+            .and_then(|d| d.int("DesignVoltage"))
+            .or_else(|| p.int("DesignVoltage"))
+            .and_then(|v| u32::try_from(v).ok())
+            .filter(|v| *v > 0),
         design_cycles: p.int("DesignCycleCount9C").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0),
         acc_energy: counter("AccumulatedSystemEnergyConsumed"),
         acc_power: counter("AccumulatedSystemPowerIn"),

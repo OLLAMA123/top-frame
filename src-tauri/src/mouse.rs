@@ -4,6 +4,7 @@
 //! follows mouse moves for hover reveal: a move monitor wakes the process on every move.
 
 /// A screen in global coordinates (origin bottom left) plus its menu bar height.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Zone {
     pub x: f64,
@@ -14,20 +15,24 @@ pub struct Zone {
 }
 
 /// Right part of the menu bar, where the status items live: the hover trigger.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn in_trigger_zone(p: (f64, f64), z: &Zone, right_frac: f64) -> bool {
     p.1 >= z.y + z.h - z.bar_h && p.1 <= z.y + z.h && p.0 >= z.x + z.w * (1.0 - right_frac) && p.0 <= z.x + z.w
 }
 
 /// Anywhere on the screen clearly below the menu bar.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn below_bar(p: (f64, f64), z: &Zone) -> bool {
     p.0 >= z.x && p.0 <= z.x + z.w && p.1 >= z.y && p.1 < z.y + z.h - z.bar_h - 4.0
 }
 
 /// Inside the menu bar of one of the screens.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn in_bar(p: (f64, f64), z: &Zone) -> bool {
     p.0 >= z.x && p.0 <= z.x + z.w && p.1 >= z.y + z.h - z.bar_h && p.1 <= z.y + z.h
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub enum Event {
     Entered,
@@ -75,11 +80,6 @@ pub fn quartz_screen(p: (f64, f64)) -> [f64; 4] {
     [r.origin.x, r.origin.y, r.size.width, r.size.height]
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn quartz_screen(_: (f64, f64)) -> [f64; 4] {
-    [0.0; 4]
-}
-
 /// Whether a click at Quartz point `p` landed on an ordinary window or the desktop. Clicks in a
 /// menu, a menu bar app's popover or panel (any raised window level) are not "clicking away":
 /// hiding then would pull the icon out from under the menu you are using.
@@ -98,12 +98,15 @@ pub fn empty_space_on_screen(p: (f64, f64), windows: &[(i64, [f64; 4])], screen:
     empty_space_internal(p, windows, Some(screen))
 }
 
+/// kCGStatusWindowLevel: status items sit here.
+const STATUS_LEVEL: i64 = 25;
+
 fn empty_space_internal(p: (f64, f64), windows: &[(i64, [f64; 4])], screen: Option<[f64; 4]>) -> bool {
-    const STATUS: i64 = 25; // kCGStatusWindowLevel
-    const POPUP_MENU: i64 = 101; // kCGPopUpMenuWindowLevel
-    let on_item = windows.iter().any(|(l, [x, y, w, h])| *l == STATUS && p.0 >= *x && p.0 <= x + w && p.1 >= *y && p.1 <= y + h);
+    let on_item = windows.iter().any(|(l, [x, y, w, h])| *l == STATUS_LEVEL && p.0 >= *x && p.0 <= x + w && p.1 >= *y && p.1 <= y + h);
+    // Any window above the status level is a menu or panel (kCGPopUpMenuWindowLevel 101 is only
+    // one of them: Control Center and other menu bar panels use other levels, #96).
     let popup = windows.iter().any(|(l, [x, y, w, h])| {
-        *l == POPUP_MENU && screen.is_none_or(|[sx, sy, sw, sh]| *x < sx + sw && *x + *w > sx && *y < sy + sh && *y + *h > sy)
+        *l > STATUS_LEVEL && screen.is_none_or(|[sx, sy, sw, sh]| *x < sx + sw && *x + *w > sx && *y < sy + sh && *y + *h > sy)
     });
     !on_item && !popup
 }
@@ -133,6 +136,9 @@ mod imp {
     extern "C" {
         fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> CFArrayRef;
         fn CGEventGetLocation(event: *mut std::ffi::c_void) -> CGPoint;
+        /// Input Monitoring (listen-event access). Without it no global event monitor fires.
+        fn CGPreflightListenEventAccess() -> bool;
+        fn CGRequestListenEventAccess() -> bool;
     }
 
     #[repr(C)]
@@ -142,9 +148,9 @@ mod imp {
         y: f64,
     }
 
-    /// (layer, [x, y, w, h]) of every on-screen window. Needs no Screen Recording permission:
-    /// only layers and bounds are read, never titles.
-    pub fn windows() -> Vec<(i64, [f64; 4])> {
+    /// (layer, owner pid, [x, y, w, h]) of every on-screen window. Needs no Screen Recording
+    /// permission: only layers, owners and bounds are read, never titles.
+    fn window_list() -> Vec<(i64, i64, [f64; 4])> {
         // kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements
         // SAFETY: documented CoreGraphics call; the array is adopted under the create rule.
         let raw = unsafe { CGWindowListCopyWindowInfo(1 | 16, 0) };
@@ -157,18 +163,47 @@ mod imp {
         list.iter()
             .filter_map(|d| {
                 let layer = num(&d, "kCGWindowLayer")? as i64;
+                let pid = num(&d, "kCGWindowOwnerPID")? as i64;
                 let b = d.find(CFString::from_static_string("kCGWindowBounds"))?.downcast::<CFDictionary>()?;
                 // SAFETY: re-typing a dictionary we just proved is one; the get rule retains it.
                 let b = unsafe { CFDictionary::<CFString, CFType>::wrap_under_get_rule(b.as_concrete_TypeRef()) };
-                Some((layer, [num(&b, "X")?, num(&b, "Y")?, num(&b, "Width")?, num(&b, "Height")?]))
+                Some((layer, pid, [num(&b, "X")?, num(&b, "Y")?, num(&b, "Width")?, num(&b, "Height")?]))
             })
             .collect()
+    }
+
+    /// (layer, [x, y, w, h]) of every on-screen window.
+    pub fn windows() -> Vec<(i64, [f64; 4])> {
+        window_list().into_iter().map(|(layer, _, rect)| (layer, rect)).collect()
+    }
+
+    /// How many of Top Frame's own status-item windows macOS has placed (status level, some
+    /// width). Other apps' status items do not count: the hide setup waits for ours (#74).
+    pub fn own_status_items_placed() -> usize {
+        let me = i64::from(std::process::id());
+        // An unplaced item sits at the bottom of the screen with no height (see `bar::unplaced`).
+        window_list().iter().filter(|(layer, pid, [_, _, w, h])| *layer == STATUS_LEVEL && *pid == me && *w > 0.0 && *h > 0.0).count()
+    }
+
+    /// Whether Input Monitoring is granted. Without it the global monitor is installed but never
+    /// called, so hover and click-away silently do nothing (#114).
+    pub fn input_monitoring() -> bool {
+        // SAFETY: parameterless CoreGraphics query.
+        unsafe { CGPreflightListenEventAccess() }
+    }
+
+    /// Asks macOS for Input Monitoring (the system prompt shows only while it is undecided).
+    pub fn request_input_monitoring() -> bool {
+        // SAFETY: parameterless CoreGraphics request.
+        unsafe { CGRequestListenEventAccess() }
     }
 
     thread_local! {
         static MONITOR: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
         static ZONES: RefCell<Option<(Instant, Vec<Zone>)>> = const { RefCell::new(None) };
         static INSIDE: Cell<bool> = const { Cell::new(false) };
+        /// `moves` of the monitor that can deliver events (installed and permitted), else None.
+        static LIVE: Cell<Option<bool>> = const { Cell::new(None) };
     }
 
     fn zones(mtm: MainThreadMarker) -> Vec<Zone> {
@@ -198,8 +233,14 @@ mod imp {
 
     /// Main thread only. Replaces a previous monitor.
     /// `moves`: also follow the pointer (hover reveal). Without it only clicks wake the process.
+    /// Returns false when events cannot arrive (no Input Monitoring). A live monitor with the same
+    /// options is kept as it is, so saving unrelated settings does not reset the pointer state
+    /// (a pointer resting in the bar would otherwise need to leave and re-enter it, #96).
     pub fn install(moves: bool, on_event: impl Fn(Event) + 'static) -> bool {
         let Some(mtm) = MainThreadMarker::new() else { return false };
+        if LIVE.with(|l| l.get()) == Some(moves) {
+            return true;
+        }
         uninstall();
         INSIDE.with(|i| i.set(false));
         let block = RcBlock::new(move |e: NonNull<NSEvent>| {
@@ -239,12 +280,14 @@ mod imp {
             mask |= NSEventMask::MouseMoved;
         }
         let monitor = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(mask, &block);
-        let ok = monitor.is_some();
+        let ok = monitor.is_some() && input_monitoring();
         MONITOR.with(|m| *m.borrow_mut() = monitor);
+        LIVE.with(|l| l.set(ok.then_some(moves)));
         ok
     }
 
     pub fn uninstall() {
+        LIVE.with(|l| l.set(None));
         MONITOR.with(|m| {
             if let Some(monitor) = m.borrow_mut().take() {
                 // SAFETY: `monitor` came from addGlobalMonitorForEventsMatchingMask.
@@ -264,9 +307,18 @@ mod imp {
     pub fn windows() -> Vec<(i64, [f64; 4])> {
         vec![]
     }
+    pub fn own_status_items_placed() -> usize {
+        0
+    }
+    pub fn input_monitoring() -> bool {
+        false
+    }
+    pub fn request_input_monitoring() -> bool {
+        false
+    }
 }
 
-pub use imp::{install, uninstall, windows};
+pub use imp::{input_monitoring, install, own_status_items_placed, request_input_monitoring, uninstall, windows};
 
 #[cfg(test)]
 mod tests {
@@ -287,6 +339,12 @@ mod tests {
         assert!(empty_space((700.0, 10.0), &[item]));
         assert!(!empty_space((910.0, 10.0), &[item]), "on a status item");
         assert!(!empty_space((700.0, 10.0), &[item, (101, [0.0, 24.0, 200.0, 300.0])]), "a menu opened");
+        assert!(!empty_space((700.0, 10.0), &[(26, [0.0, 24.0, 200.0, 300.0])]), "a panel above the status level (#96)");
+        assert!(!empty_space((700.0, 10.0), &[(102, [0.0, 24.0, 200.0, 300.0])]), "an overlay level");
+        assert!(
+            empty_space((700.0, 10.0), &[(24, [0.0, 0.0, 1000.0, 24.0]), (0, [0.0, 0.0, 1000.0, 800.0])]),
+            "the menu bar and windows are not menus"
+        );
         assert!(empty_space_on_screen((1700.0, 10.0), &[(101, [0.0, 24.0, 200.0, 300.0])], [1000.0, 0.0, 1000.0, 800.0]));
         assert!(!empty_space_on_screen((1700.0, 10.0), &[(101, [1500.0, 24.0, 200.0, 300.0])], [1000.0, 0.0, 1000.0, 800.0]));
         assert!(in_bar((500.0, 790.0), &Z) && !in_bar((500.0, 700.0), &Z));

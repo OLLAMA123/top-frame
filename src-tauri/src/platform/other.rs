@@ -21,12 +21,14 @@ pub fn base() -> Capabilities {
         native: false,
         tray_hosting: true,
         shared_core: true,
-        system_stats: false,
+        // sysinfo reads CPU, memory, disks and interfaces everywhere; battery and keep-awake have
+        // a platform reader (Windows power API, Linux sysfs and systemd-inhibit).
+        system_stats: true,
         sensors: false,
-        battery: false,
+        battery: true,
         wifi: false,
         icon_hiding: false,
-        keep_awake: false,
+        keep_awake: true,
         charge_limit: false,
         lid_action: false,
         privileged_helper: false,

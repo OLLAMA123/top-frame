@@ -426,11 +426,22 @@ impl Report {
     }
 }
 
+/// How long the IOReport subscription survives without a full (dashboard) read.
+const REPORT_IDLE: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Whether an IOReport subscription last sampled at `last` is still worth keeping. Light
+/// (menu bar) reads keep it, so the next dashboard read has a previous sample to diff.
+fn report_kept(last: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    last.is_some_and(|t| now.saturating_duration_since(t) < REPORT_IDLE)
+}
+
 /// Keeps the SMC connection and IOReport subscription open between readings.
 #[derive(Default)]
 pub struct Reader {
     smc: Option<Option<Smc>>,
     report: Option<Option<Report>>,
+    /// Last full read; the subscription is dropped once it has been unused for `REPORT_IDLE`.
+    full_at: Option<std::time::Instant>,
 }
 
 impl Reader {
@@ -449,23 +460,36 @@ impl Reader {
                 out.system_w = smc.read("PSTR").filter(|w| *w > 0.0 && *w < 500.0);
             }
         }
-        if !full {
-            self.report = None;
-        } else if let Some(r) = self.report.get_or_insert_with(Report::open).as_mut() {
-            r.sample(&mut out);
+        if full {
+            self.full_at = Some(std::time::Instant::now());
+            if let Some(r) = self.report.get_or_insert_with(Report::open).as_mut() {
+                r.sample(&mut out);
+            }
+        } else if !report_kept(self.full_at, std::time::Instant::now()) {
+            // Light reads skip IOReport sampling but keep the subscription alive (#94).
+            (self.report, self.full_at) = (None, None);
         }
         out
     }
 
     /// Drops the connection and subscription (dashboard closed).
     pub fn close(&mut self) {
-        (self.smc, self.report) = (None, None);
+        (self.smc, self.report, self.full_at) = (None, None, None);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn report_survives_light_reads_until_idle() {
+        let now = std::time::Instant::now();
+        let mins = |m: u64| now.checked_sub(std::time::Duration::from_secs(60 * m)).unwrap_or(now);
+        assert!(report_kept(Some(mins(1)), now), "a light read right after a dashboard read keeps it");
+        assert!(!report_kept(Some(mins(11)), now), "unused for 10 minutes: dropped");
+        assert!(!report_kept(None, now));
+    }
 
     #[test]
     fn decodes_smc_types() {

@@ -8,6 +8,9 @@
 
 #[cfg(target_os = "macos")]
 mod agents;
+#[cfg(not(target_os = "macos"))]
+#[path = "platform/stubs/agents.rs"]
+mod agents;
 mod alerts;
 mod app;
 mod bar;
@@ -16,23 +19,41 @@ mod cycles;
 mod dns;
 #[cfg(target_os = "macos")]
 mod dock;
+#[cfg(not(target_os = "macos"))]
+#[path = "platform/stubs/dock.rs"]
+mod dock;
 mod dvr;
 #[cfg(target_os = "macos")]
+mod extras;
+#[cfg(not(target_os = "macos"))]
+#[path = "platform/stubs/extras.rs"]
 mod extras;
 mod fmt;
 mod hide;
 mod history;
 #[cfg(target_os = "macos")]
 mod iokit;
+#[cfg(not(target_os = "macos"))]
+#[path = "platform/stubs/iokit.rs"]
+mod iokit;
 mod layouts;
 #[cfg(target_os = "macos")]
 mod lid;
+#[cfg(not(target_os = "macos"))]
+#[path = "platform/stubs/lid.rs"]
+mod lid;
 #[cfg(target_os = "macos")]
+mod mach;
+#[cfg(not(target_os = "macos"))]
+#[path = "platform/stubs/mach.rs"]
 mod mach;
 mod mcp;
 mod modes;
 mod mouse;
 #[cfg(target_os = "macos")]
+mod netapps;
+#[cfg(not(target_os = "macos"))]
+#[path = "platform/stubs/netapps.rs"]
 mod netapps;
 mod network_tools;
 mod ping;
@@ -44,6 +65,9 @@ mod sensors;
 mod settings;
 mod stats;
 #[cfg(target_os = "macos")]
+mod system;
+#[cfg(not(target_os = "macos"))]
+#[path = "platform/stubs/system.rs"]
 mod system;
 mod tools;
 mod ui;
@@ -201,9 +225,15 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        #[cfg(windows)]
+        Some("--keep-awake") => platform::power::run_keep_awake(&args[2..]),
         Some("--help" | "-h") => print!("{HELP}"),
         Some("--version" | "-V") => println!("topframe {}", env!("CARGO_PKG_VERSION")),
-        Some(cmd) if COMMANDS.contains(&cmd) => std::process::exit(cli(cmd, (args.len() > 2).then(|| args[2..].join(" ")).as_deref())),
+        Some(cmd) if COMMANDS.contains(&cmd) => {
+            #[cfg(windows)]
+            platform::proc::attach_console();
+            std::process::exit(cli(cmd, (args.len() > 2).then(|| args[2..].join(" ")).as_deref()))
+        }
         _ => app::run(),
     }
 }

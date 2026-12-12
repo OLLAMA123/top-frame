@@ -14,26 +14,13 @@ use sysinfo::{
     Components, CpuRefreshKind, DiskRefreshKind, Disks, Gpus, MemoryRefreshKind, ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System,
 };
 
-#[cfg(target_os = "macos")]
 use crate::iokit;
-#[cfg(not(target_os = "macos"))]
-mod iokit {
-    pub type Battery = serde_json::Value;
-    #[derive(serde::Serialize, Clone, Default)]
-    pub struct Device;
-    pub fn battery() -> Option<Battery> {
-        None
-    }
-    pub fn bluetooth() -> Vec<Device> {
-        vec![]
-    }
-}
 
 #[cfg(target_os = "macos")]
 use crate::sensors::Reader as SensorReader;
 #[cfg(not(target_os = "macos"))]
 #[derive(Default)]
-struct SensorReader;
+struct SensorReader(());
 #[cfg(not(target_os = "macos"))]
 impl SensorReader {
     fn read(&mut self, _: bool) -> Sensors {
@@ -211,6 +198,7 @@ pub struct Want {
     /// UI is open: also read per-core load, interfaces, Wi-Fi, sensors and Bluetooth.
     pub detail: bool,
     /// Count traffic per app (`netapps`).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub net_apps: bool,
     /// Fans, power and clocks for a menu bar item (the dashboard reads them anyway).
     pub sensors: bool,
@@ -263,10 +251,16 @@ pub struct Sampler {
     /// Last Wi-Fi reading: about 4 ms each, for a name and signal that change slowly.
     wifi: Option<Wifi>,
     sensors: SensorReader,
+    /// The last sensor reading and whether it was taken with `detail`: one IOReport sample plus
+    /// ~20 SMC round trips, so the dashboard's 1 s tick reuses it between refreshes.
+    sensors_cache: Option<Sensors>,
+    sensors_detail: bool,
     #[cfg(target_os = "macos")]
     net_apps: crate::netapps::Tracker,
+    #[cfg(target_os = "macos")]
     net_apps_at: Option<Instant>,
     /// Interface bytes since the last per-app reading.
+    #[cfg(target_os = "macos")]
     net_apps_bytes: u64,
     #[cfg(target_os = "macos")]
     quota_monitor: crate::netapps::QuotaMonitor,
@@ -300,10 +294,26 @@ fn mem_pressure() -> u8 {
 
 /// Interfaces that carry real traffic. Summing VPN/tunnel/bridge interfaces would count
 /// the same bytes twice.
+#[cfg(target_os = "macos")]
 fn counts_for_traffic(name: &str) -> bool {
     name.starts_with("en") || name.starts_with("pdp_ip") || name.starts_with("eth") || name.starts_with("wl")
 }
 
+/// Every interface but loopback and the virtual bridges (Docker, WSL, Hyper-V switches), which
+/// would count the same bytes a second time.
+#[cfg(not(target_os = "macos"))]
+fn counts_for_traffic(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    !(lower == "lo"
+        || lower.contains("loopback")
+        || lower.starts_with("docker")
+        || lower.starts_with("veth")
+        || lower.starts_with("br-")
+        || lower.starts_with("virbr")
+        || lower.contains("vethernet"))
+}
+
+#[cfg(target_os = "macos")]
 fn is_link_local(a: &std::net::IpAddr) -> bool {
     match a {
         std::net::IpAddr::V4(v) => v.is_link_local(),
@@ -431,9 +441,13 @@ impl Sampler {
             comps: None,
             wifi: None,
             sensors: SensorReader::default(),
+            sensors_cache: None,
+            sensors_detail: false,
             #[cfg(target_os = "macos")]
             net_apps: crate::netapps::Tracker::default(),
+            #[cfg(target_os = "macos")]
             net_apps_at: None,
+            #[cfg(target_os = "macos")]
             net_apps_bytes: 0,
             #[cfg(target_os = "macos")]
             quota_monitor: crate::netapps::QuotaMonitor::default(),
@@ -450,12 +464,23 @@ impl Sampler {
         self.quota_monitor.evaluate_totals(date, &self.usage.apps, limits)
     }
 
+    /// Per-app network quotas need per-app byte counts, which only macOS reads so far.
+    #[cfg(not(target_os = "macos"))]
+    pub fn quota_alerts(&mut self, _date: &str, _limits: &std::collections::HashMap<String, u64>) -> Vec<crate::netapps::QuotaAlert> {
+        Vec::new()
+    }
+
     pub fn tick(&mut self, want: &Want) -> Arc<Snapshot> {
         let dt = self.last.elapsed().as_secs_f64().max(0.05);
         self.last = Instant::now();
         self.n += 1;
 
-        self.sys.refresh_memory();
+        let mem = mach::memory();
+        if mem.is_some() {
+            self.sys.refresh_memory_specifics(MemoryRefreshKind::nothing().with_swap());
+        } else {
+            self.sys.refresh_memory();
+        }
 
         // CPU from the Mach tick counters (total, user / system / idle, per core). sysinfo reads
         // the same counters again, so it only runs when they are not available yet.
@@ -558,7 +583,6 @@ impl Sampler {
         }
 
         let cpu = if from_ticks { (100.0 - self.load.idle).clamp(0.0, 100.0) } else { self.sys.global_cpu_usage() };
-        let mem = mach::memory();
         let mem_total = self.sys.total_memory();
         // Activity Monitor's "Memory Used" when the Mach numbers are available.
         let mem_used = mem.map_or_else(|| self.sys.used_memory(), |m| m.used().min(mem_total));
@@ -611,7 +635,7 @@ impl Sampler {
             today_down: self.usage.down,
             today_up: self.usage.up,
             apps_today: if want.detail { history::top_apps(&self.usage.apps, 8) } else { vec![] },
-            apps_total: self.usage.apps.values().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1)),
+            apps_total: if want.detail { self.usage.apps.values().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1)) } else { (0, 0) },
             ..Snapshot::default()
         };
 
@@ -646,9 +670,20 @@ impl Sampler {
             self.comps = None;
         }
         if want.sensors || want.detail {
-            s.sensors = Some(self.sensors.read(want.detail));
+            // One IOReport sample plus ~20 SMC round trips, for fans, rails and clocks that move
+            // slowly: every 5th detail tick, the policy the temperatures above use. The dashboard
+            // ticks at 1 s; the menu bar path ticks at `bar_interval_s` already and still reads
+            // every time, and a detail change reads at once instead of waiting for the slot.
+            let due = self.sensors_cache.is_none() || !want.detail || self.sensors_detail != want.detail || self.n % 5 == 1;
+            if due {
+                let reading = self.sensors.read(want.detail);
+                self.sensors_cache = Some(reading);
+                self.sensors_detail = want.detail;
+            }
+            s.sensors = self.sensors_cache.clone();
         } else {
             self.sensors.close();
+            self.sensors_cache = None;
         }
         if want.wifi || want.detail {
             // Every 3rd tick, or at once when nothing is cached yet (also while disconnected).
@@ -707,16 +742,31 @@ fn read_temps(c: &Components) -> Vec<Temp> {
     t
 }
 
+fn contains_ascii_nocase(haystack: &str, needle: &[u8]) -> bool {
+    haystack.as_bytes().windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle))
+}
+
 /// Average of the CPU-ish and GPU-ish sensors (Apple Silicon names them `PMU tdie*`,
 /// `*ACC*`, `GPU*`; Intel Macs say `CPU`/`GPU`).
 pub fn summarize_temps(t: &[Temp]) -> (Option<f32>, Option<f32>) {
-    let avg = |pred: &dyn Fn(&str) -> bool| {
-        let v: Vec<f32> = t.iter().filter(|x| pred(&x.label.to_lowercase())).map(|x| x.c).collect();
-        (!v.is_empty()).then(|| v.iter().sum::<f32>() / v.len() as f32)
-    };
-    let gpu = avg(&|l| l.contains("gpu"));
-    let cpu = avg(&|l| l.contains("cpu") || l.contains("tdie") || l.contains("pacc") || l.contains("eacc") || l.contains("soc"));
-    (cpu, gpu)
+    let (mut cpu_sum, mut cpu_n, mut gpu_sum, mut gpu_n) = (0.0_f32, 0u32, 0.0_f32, 0u32);
+    for x in t {
+        let l = &x.label;
+        if contains_ascii_nocase(l, b"gpu") {
+            gpu_sum += x.c;
+            gpu_n += 1;
+        }
+        if contains_ascii_nocase(l, b"cpu")
+            || contains_ascii_nocase(l, b"tdie")
+            || contains_ascii_nocase(l, b"pacc")
+            || contains_ascii_nocase(l, b"eacc")
+            || contains_ascii_nocase(l, b"soc")
+        {
+            cpu_sum += x.c;
+            cpu_n += 1;
+        }
+    }
+    ((cpu_n > 0).then(|| cpu_sum / cpu_n as f32), (gpu_n > 0).then(|| gpu_sum / gpu_n as f32))
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -792,20 +842,25 @@ impl Procs {
             .map(|(pid, p)| {
                 let io = p.disk_usage();
                 let mut group_pid = pid.as_u32();
-                let mut seen = std::collections::HashSet::new();
-                while seen.insert(group_pid) {
+                for _ in 0..32 {
                     let Some(Some(parent)) = parent_map.get(&group_pid).map(|x| x.0) else { break };
-                    if parent <= 1 || !parent_map.contains_key(&parent) {
+                    if parent <= 1 || parent == group_pid || !parent_map.contains_key(&parent) {
                         break;
                     }
                     group_pid = parent;
                 }
+                let name = parent_map.get(&pid.as_u32()).map(|x| x.1.clone()).unwrap_or_else(|| p.name().to_string_lossy().into_owned());
+                let group_name = if group_pid == pid.as_u32() {
+                    name.clone()
+                } else {
+                    parent_map.get(&group_pid).map(|x| x.1.clone()).unwrap_or_else(|| name.clone())
+                };
                 Proc {
                     pid: pid.as_u32(),
-                    name: p.name().to_string_lossy().into_owned(),
+                    name,
                     parent_pid: p.parent().map(|pp| pp.as_u32()),
                     group_pid,
-                    group_name: parent_map.get(&group_pid).map(|x| x.1.clone()).unwrap_or_else(|| p.name().to_string_lossy().into_owned()),
+                    group_name,
                     start_secs: p.start_time(),
                     cpu: p.cpu_usage(),
                     mem: footprint(pid.as_u32()).unwrap_or_else(|| p.memory()),
@@ -814,10 +869,17 @@ impl Procs {
             })
             .collect();
         let top = |key: &dyn Fn(&Proc) -> f64| {
-            let mut v = all.clone();
-            v.sort_by(|a, b| key(b).total_cmp(&key(a)));
-            v.truncate(n);
-            v
+            if n == 0 || all.is_empty() {
+                return Vec::new();
+            }
+            let mut idx: Vec<usize> = (0..all.len()).collect();
+            let cmp = |&a: &usize, &b: &usize| key(&all[b]).total_cmp(&key(&all[a]));
+            if idx.len() > n {
+                idx.select_nth_unstable_by(n - 1, cmp);
+                idx.truncate(n);
+            }
+            idx.sort_unstable_by(cmp);
+            idx.into_iter().map(|i| all[i].clone()).collect()
         };
         TopProcs { cpu: top(&|p| p.cpu as f64), mem: top(&|p| p.mem as f64), disk: top(&|p| p.io) }
     }
@@ -838,6 +900,8 @@ mod tests {
         assert_eq!(*v.last().unwrap(), (HIST + 9) as f32);
     }
 
+    // Interface names are macOS's (en0, utun3, bridge0): the other platforms have their own.
+    #[cfg(target_os = "macos")]
     #[test]
     fn traffic_interfaces() {
         assert!(counts_for_traffic("en0"));
@@ -905,8 +969,12 @@ mod tests {
         assert!(snap.mem_total > 0 && snap.mem_used <= snap.mem_total);
         assert!(snap.cpu >= 0.0);
         assert!(!snap.cores.is_empty());
+        // The user / system / idle split comes from the Mach ticks: macOS only.
+        #[cfg(target_os = "macos")]
         assert!((snap.cpu_user + snap.cpu_system + snap.cpu_idle - 100.0).abs() < 1.0);
         assert!(!snap.disks.is_empty(), "no volumes");
+        // The second detail tick reuses the cached sensor reading; it must still be there.
+        assert!(snap.sensors.is_some(), "sensors missing from a detail tick");
         let _ = std::fs::remove_file(path);
     }
 

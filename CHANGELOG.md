@@ -1,9 +1,109 @@
 # Changelog
 
-Every release, newest first. **2.x is the current line.** Everything before it is one block, because
-the old 1.x labels were era names, not releases people installed.
+Every release, newest first. **2.x is the current line**, starting with the first Windows and Linux builds. 1.x
+is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
+one block of 0.x releases.
 
-## 2.4.0
+## 2.0.0
+
+**Windows and Linux, and the reliability release.** The whole open bug backlog — about 60 issues from the audit — is fixed or
+answered, four open pull requests are merged, and the dashboard gets a few small features that use
+data Top Frame already had.
+
+### New
+
+- **Simple view tiles:** Swap, Thermal state, Disk I/O and VPN (Settings › Dashboard).
+- **One-click DNS switch:** hover a public resolver in the Network tab's DNS latency card and press
+  **Use**; the fastest one is marked.
+- **Speed test:** a **Cancel** button, **Run anyway** when the network is marked metered, readable
+  failures (timeouts, networkQuality errors with their own message), and a 150 s limit instead of 120 s.
+- **Honest battery wear (#135):** "cycles saved on AC" is now a band, net of the calendar wear of
+  sitting at a high charge, using the pack's own design voltage and measured AC hours. It can be
+  negative, and the card says so.
+- **Input Monitoring hint:** Settings › Hide icons says when hover, middle click and click-away cannot
+  work without it, with a button that asks macOS.
+- **Command palette:** Copy IP address.
+
+### Windows and Linux (preview)
+
+- The shared Rust core now builds for **Windows** (NSIS `setup.exe` and `msi`) and **Linux** (`deb`
+  and `AppImage`). Each release publishes them next to the dmg.
+- One tray icon whose tooltip carries the menu bar text; a click opens the same dashboard, settings,
+  history, alerts, CLI and MCP bridge.
+- CPU, memory, disk, network rates, battery, keep awake, ping and DNS work. Sensors, Wi-Fi details,
+  per-app network, icon hiding, charge control and plugins (which need the macOS sandbox) stay
+  macOS only; the dashboard hides what a
+  platform cannot do.
+- They are built and unit-tested in CI on every pull request, but not yet tried by hand on a
+  desktop. See [docs/PLATFORMS.md](docs/PLATFORMS.md) and please report what you find.
+
+### Fixed — dashboard and settings
+
+- The Ping tile and the header use the healthiest target, like the menu bar (#87, #102).
+- Actions that answer with nothing (Flush DNS, Quick Look reset, media keys, Pomodoro, Stop timer) no
+  longer say "Failed" (#77, #84).
+- **Use fastest** after a DNS benchmark sends the right argument and never offers the system resolver
+  or one that did not answer (#76, #103).
+- Network tools start with a host, so Check port and Look up work on first use (#110).
+- Process actions sit behind a **⋯** button per row instead of wrapping every row; priority offers
+  0–20 only, because raising priority needs an administrator (#91, #101, #108).
+- Speed test: elapsed time instead of a guessed phase, missing upload or data shown as "—" / unknown,
+  and malformed history can no longer blank the Network tab (#61–#66, #70, #92).
+- The Power card shows voltage-, current- and GPU-clock-only sensors (#69).
+- Quiet hours can end at 24:00 (#89). **Reset section** resets every control in Network and Appearance
+  (#79).
+- Plugin gallery themes install; plugin environment variables can be cleared (#82, #112).
+- Settings search builds each section once instead of on every keystroke (#88).
+- Closing Settings waits for the last change to save (#95).
+- World clocks refresh while the dashboard is open; a failed read keeps the last list (#109, #122).
+- Reopening the dashboard on a card focuses it after the fresh data, not under the old tab (#121).
+- Appearance and dashboard preferences apply in every open window at once (#120).
+- Tiles keep their tooltip and highlight, and do not rebuild after a drag (#80); a menu bar click on
+  a module switches back to Overview (#81).
+- MCP activity shows real times instead of 1970 (#78); System history shows its charts and the power
+  icon (#97, #98); Network tools sub-headings use the app's style (#111).
+- The palette's "Run a speed test" opens the Network tab, where the test lives.
+- Mode: **Undo automatic switch** only appears after an automatic switch. Tab labels are readable.
+
+### Fixed — menu bar, hiding, history
+
+- **Show every icon** stays until you hide again; only a normal reveal hides again on its own (#113).
+- A queued startup hide can no longer fire over a manual reveal, and it waits for Top Frame's own
+  icons (#119, #74).
+- Apps launched while icons are hidden are hidden too, and apps launched during a reveal stay
+  visible (#73, #68). Folder apps stay in their folder on a normal reveal (#72).
+- Open menus and panels at any window level are no longer mistaken for empty menu bar space; hover
+  survives settings saves (#96, #90).
+- Pause marks every menu bar value as paused instead of being painted over (#116).
+- The ping graph shows a gap for lost probes instead of a drop to 0 ms (#117).
+- `topframe doctor` reports the live status items and hide state, and "lost" for dead targets (#118).
+- The menu bar order matches Settings in single-item mode (#85, #104).
+- System history records High CPU, Thermal pressure and memory events between buckets (#115).
+- Sensors keep their IOReport subscription between light reads (#94).
+
+### Fixed — network
+
+- DNS shows and benchmarks the real resolvers from `scutil --dns`, not the local 127.0.0.1 stub (#105).
+- The DNS benchmark runs resolvers in parallel, deduplicated, with a real median (#99, #93).
+- Top network names apps by their bundle and no longer counts a new socket's lifetime bytes as one
+  burst (#83).
+- Metered-network refusals say which network and where to change it (#107).
+
+### Performance
+
+- Process sampling never overlaps, and filtering reuses the last sample (#71).
+- The derived settings are memoised instead of cloned every tick (#125); cheaper temperature summary,
+  process top-N and template cloning (#100).
+- Missed ping markers reuse one SVG path (#136, thanks @samckaplan).
+
+### Known limits
+
+- Always hidden icons can still flash during an ordinary reveal on macOS 27 (#67, #30); it needs a
+  test on real hardware.
+- The calendar-wear constants come from published Li-ion data, not your pack; the band is wide on
+  purpose.
+
+## 1.4.0
 
 **Install an app by typing one word.** A top-bar-compatible app no longer needs a plugin file —
 Top Frame writes the bridge itself, on your Mac.
@@ -28,7 +128,7 @@ Top Frame writes the bridge itself, on your Mac.
   cannot drift apart.
 - `topframe plugin install` help now reads `SOURCE`: an app code, a folder, plugin JSON, or `gallery:ID`.
 
-## 2.3.1
+## 1.3.1
 
 **A guide for app developers, reachable from the app.** Making a separate app show up in Top Frame
 is now documented end to end, and you can print the guide straight from the CLI.
@@ -41,7 +141,7 @@ is now documented end to end, and you can print the guide straight from the CLI.
 - **`topframe guide`** prints that guide in the terminal, with or without the app running.
 - **Settings → Plugins → App guide** opens it in your browser.
 
-## 2.3.0
+## 1.3.0
 
 **Paste a plugin.** A plugin no longer needs a folder. Paste one JSON object — the manifest fields
 plus its own script — and Top Frame writes the package itself.
@@ -66,7 +166,7 @@ plus its own script — and Top Frame writes the package itself.
   64 KiB, and the script must land as a fresh file at mode `0700` — no symlinks, no absolute paths,
   no `..`. Pasted plugins still install disabled and run only on an explicit click.
 
-## 2.2.0
+## 1.2.0
 
 **Foundations for Windows and Linux.** No new macOS features and no behaviour change on the Mac: this
 is the platform boundary, made explicit, plus the measurement of what the port still needs.
@@ -93,9 +193,9 @@ is the platform boundary, made explicit, plus the measurement of what the port s
   the remaining error list as a build artifact. Today that is 161 errors across 18 files, all
   mechanical: Unix process control, resource limits, Unix-only std and tokio types, and Objective-C
   imports in files that are otherwise portable.
-- 3.0 is the release where Windows and Linux actually run. The version moves then, not now.
+- The version moves to 2.0 with the release where Windows and Linux actually ship.
 
-## 2.1.0
+## 1.1.0
 
 **Tools, sorted.** The Tools tab was a 16-card column where toggles, power controls and diagnostics
 sat in whatever order they were written. It is now five labelled clusters, and the tab bar finally
@@ -112,7 +212,7 @@ divides its width by the number of tabs.
   and the highlight pill was a sixth of the width, so the group looked lopsided with a gap on the
   right. The bar now divides evenly by the number of tabs it has, and the pill follows.
 
-## 2.0.1
+## 1.0.1
 
 A small release with two changes people asked for.
 
@@ -127,7 +227,7 @@ A small release with two changes people asked for.
   (Overview, Network, Processes, Tools, ⌘1 to ⌘4), and both pages now live under **Settings › System
   history** and **Settings › Plugins**. Same content, same export, and ⌘K still finds them.
 
-## 2.0.0
+## 1.0.0
 
 **The platform (0.18 – 0.20).** Menu bar folders, a plugin runtime and gallery, runtime modes, a local
 MCP bridge, and a full docs and trust overhaul.
@@ -179,7 +279,7 @@ MCP bridge, and a full docs and trust overhaul.
 - **Settings backups** now roll over before an import, and app updates keep the backup.
 - **The changelog order** was fixed so releases read newest-first.
 
-## Before 2.0
+## Before 1.0
 
 **1.2 · Themes and Christmas (0.16 – 0.17).** A full theme system, live modules, more tools and alerts, and
 the Christmas lights.

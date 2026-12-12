@@ -5,7 +5,8 @@ CPU.** Ideas are welcome; the smallest version of an idea is the one that ships.
 
 ## Setup
 
-You need **Rust (stable)** and the **Xcode command line tools**. macOS only for now.
+You need **Rust (stable)** and the **Xcode command line tools** on macOS. Windows and Linux build
+from the same tree; see [docs/PLATFORMS.md](docs/PLATFORMS.md) for what each one supports.
 
 ```bash
 git clone https://github.com/OLLAMA123/top-frame && cd top-frame
@@ -13,6 +14,18 @@ npm install                      # only pulls the Tauri CLI
 cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol
 cargo run  --manifest-path src-tauri/Cargo.toml --features custom-protocol      # the tray process
 ```
+
+**Windows:** Rust with the MSVC toolchain and the Visual Studio C++ build tools. Run the same commands
+in PowerShell. `cargo check --target x86_64-pc-windows-msvc` cross-checks from another machine (it
+needs LLVM's `llvm-rc` on the path for the resource step).
+
+**Linux:** Rust plus the WebKitGTK 4.1, GTK 3 and libayatana-appindicator development packages. The
+exact `apt` list is in `.github/workflows/platforms.yml`. Put `pkg-config` on the path, or the
+GTK-based crates fail to build.
+
+Platform code lives in `src-tauri/src/platform/`. Unix calls go through `platform::proc`, and a
+macOS-only module gets a Windows/Linux stand-in in `platform/stubs/`. Keep the macOS path compiling:
+`cargo clippy --features custom-protocol -- -D warnings` must pass on every platform you touch.
 
 Debug build with a visible window and status-item logs:
 

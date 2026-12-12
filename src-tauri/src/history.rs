@@ -17,14 +17,11 @@ pub fn unix_now_ms() -> u64 {
 
 /// Local calendar date, `YYYY-MM-DD`.
 pub fn local_date(unix: u64) -> String {
-    // SAFETY: localtime_r fills a caller-owned struct; both pointers are valid.
-    let (y, m, d) = unsafe {
-        let t = unix as libc::time_t;
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&t, &mut tm);
-        (tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday)
-    };
-    format!("{y:04}-{m:02}-{d:02}")
+    use chrono::{Local, TimeZone};
+    match Local.timestamp_opt(unix as i64, 0).single() {
+        Some(t) => t.format("%Y-%m-%d").to_string(),
+        None => String::new(),
+    }
 }
 
 fn load_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
@@ -67,10 +64,17 @@ pub const APPS_PER_DAY: usize = 20;
 
 /// Apps by traffic, largest first.
 pub fn top_apps(apps: &BTreeMap<String, (u64, u64)>, n: usize) -> Vec<(String, u64, u64)> {
-    let mut v: Vec<(String, u64, u64)> = apps.iter().map(|(k, (d, u))| (k.clone(), *d, *u)).collect();
-    v.sort_by(|a, b| (b.1 + b.2).cmp(&(a.1 + a.2)).then_with(|| a.0.cmp(&b.0)));
-    v.truncate(n);
-    v
+    if n == 0 || apps.is_empty() {
+        return Vec::new();
+    }
+    let mut v: Vec<(&String, u64, u64)> = apps.iter().map(|(k, (d, u))| (k, *d, *u)).collect();
+    let cmp = |a: &(&String, u64, u64), b: &(&String, u64, u64)| (b.1 + b.2).cmp(&(a.1 + a.2)).then_with(|| a.0.cmp(b.0));
+    if v.len() > n {
+        v.select_nth_unstable_by(n - 1, cmp);
+        v.truncate(n);
+    }
+    v.sort_unstable_by(cmp);
+    v.into_iter().map(|(k, d, u)| (k.clone(), d, u)).collect()
 }
 
 impl Usage {
@@ -105,6 +109,7 @@ impl Usage {
     }
 
     /// Adds per-app traffic to today (call after `add`, which handles the day change).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn add_apps(&mut self, apps: &[(String, u64, u64)]) {
         for (name, d, u) in apps {
             let e = self.apps.entry(name.clone()).or_default();

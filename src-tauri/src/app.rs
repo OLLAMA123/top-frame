@@ -15,6 +15,7 @@ use crate::{
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
+    cell::RefCell,
     collections::VecDeque,
     path::PathBuf,
     process::Child,
@@ -111,6 +112,9 @@ pub struct AppState {
     powerbank_prev: Mutex<Option<PowerbankPrev>>,
     modes: Mutex<modes::Runtime>,
     mode_effects: Mutex<ModeEffects>,
+    /// `mode_cfg`'s last answer: deriving one deep-clones `Settings`, and the sampler asks for
+    /// it every tick.
+    derived_cfg: Mutex<Option<DerivedCfg>>,
     external_layout: AtomicBool,
     metered: AtomicBool,
     folder_index: AtomicUsize,
@@ -139,6 +143,16 @@ struct Pomo {
     round: u32,
     rounds: u32,
     on_break: bool,
+}
+
+/// `mode_cfg`'s answer and the three things it is a function of. The base `Arc` is kept so its
+/// address stays unique: without a live reference a freed `Settings` could be handed the same
+/// address again and make a stale entry look like a hit.
+struct DerivedCfg {
+    base: Arc<Settings>,
+    layout: bool,
+    mode: Option<modes::Mode>,
+    cfg: Arc<Settings>,
 }
 
 impl AppState {
@@ -179,8 +193,8 @@ fn menu_rows(cfg: &Settings, s: &stats::Snapshot, v: &ping::View) -> Vec<String>
         None => "Battery    —".into(),
     };
     let saved = match &s.cycles {
-        Some(c) => format!("Avoided    {:.2} cycles · {:.0}/30 d", c.saved_cycles, c.per_30d),
-        None => "Avoided    —".into(),
+        Some(c) => format!("Saved (est.)    {:.1} to {:.1} cycles, net of calendar wear", c.saved_low, c.saved_high),
+        None => "Saved (est.)    —".into(),
     };
     let best =
         v.targets.iter().filter(|t| t.last.is_some()).min_by(|a, b| a.last.partial_cmp(&b.last).unwrap_or(std::cmp::Ordering::Equal));
@@ -225,15 +239,17 @@ fn menu_rows(cfg: &Settings, s: &stats::Snapshot, v: &ping::View) -> Vec<String>
 /// `▁▃▅█` blocks for latencies, `·` for a lost probe.
 fn sparkline(hist: &[Option<f32>]) -> String {
     const BLOCKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-    let ok: Vec<f32> = hist.iter().flatten().copied().collect();
-    let (lo, hi) = (ok.iter().copied().fold(f32::MAX, f32::min), ok.iter().copied().fold(0.0, f32::max));
-    hist.iter()
-        .map(|v| match v {
+    let (lo, hi) = hist.iter().flatten().fold((f32::MAX, 0.0_f32), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+    let mut out = String::with_capacity(hist.len() * 3);
+    for v in hist {
+        let ch = match v {
             None => '·',
             Some(_) if hi - lo < 0.5 => BLOCKS[1],
             Some(v) => BLOCKS[(((v - lo) / (hi - lo)) * 7.0).round().clamp(0.0, 7.0) as usize],
-        })
-        .collect()
+        };
+        out.push(ch);
+    }
+    out
 }
 
 /// The menu rows as plain text (`topframe stats`, "Copy Stats").
@@ -258,7 +274,12 @@ fn refresh(app: &AppHandle, st: &AppState, cfg: &Arc<Settings>, s: Arc<stats::Sn
                 }
             }
         }
-        bar::update(&mut lock(&st.bar), &cfg, &s, &v, &ctx);
+        // Checked live, not from `cfg`: a refresh queued before a pause must not paint numbers over it (#116).
+        if lock(&st.cfg).paused {
+            bar::mark_paused(&mut lock(&st.bar));
+        } else {
+            bar::update(&mut lock(&st.bar), &cfg, &s, &v, &ctx);
+        }
     });
 }
 
@@ -1447,8 +1468,11 @@ fn active_mode(st: &AppState) -> Option<modes::Mode> {
     lock(&st.modes).effective(powerbank_on(st), armed)
 }
 
-fn mode_cfg(st: &AppState, mut cfg: Arc<Settings>) -> Arc<Settings> {
-    if let Some(snapshot) = cfg.layouts.selected(st.external_layout.load(Relaxed)).cloned() {
+/// The settings with the selected display layout, the folder-only apps and the active mode
+/// applied. Every difference is a deep clone of `Settings`, so `mode_cfg` caches the answer.
+fn derive_cfg(base: &Arc<Settings>, layout: bool, mode: Option<modes::Mode>) -> Arc<Settings> {
+    let mut cfg = Arc::clone(base);
+    if let Some(snapshot) = cfg.layouts.selected(layout).cloned() {
         snapshot.apply(Arc::make_mut(&mut cfg));
     }
     if cfg.hide.enabled && cfg.layouts.folders.iter().any(|folder| !folder.apps.is_empty()) {
@@ -1459,10 +1483,24 @@ fn mode_cfg(st: &AppState, mut cfg: Arc<Settings>) -> Arc<Settings> {
             }
         }
     }
-    if let Some(mode) = active_mode(st) {
+    if let Some(mode) = mode {
         mode.overlay(Arc::make_mut(&mut cfg));
     }
     cfg
+}
+
+/// `derive_cfg` memoised on the three inputs it reads: the base settings, the selected external
+/// layout and the active mode. The sampler calls this on every tick (and `effective_cfg` on
+/// every hide, hotkey and popover command), so without the cache each answer cost a full deep
+/// clone of `Settings` even when nothing about it could have changed since last tick.
+fn mode_cfg(st: &AppState, cfg: Arc<Settings>) -> Arc<Settings> {
+    let (layout, mode) = (st.external_layout.load(Relaxed), active_mode(st));
+    if let Some(hit) = lock(&st.derived_cfg).as_ref().filter(|d| d.layout == layout && d.mode == mode && Arc::ptr_eq(&d.base, &cfg)) {
+        return Arc::clone(&hit.cfg);
+    }
+    let out = derive_cfg(&cfg, layout, mode);
+    *lock(&st.derived_cfg) = Some(DerivedCfg { base: cfg, layout, mode, cfg: Arc::clone(&out) });
+    out
 }
 
 fn monitor_cost(st: &AppState, mode: Option<modes::Mode>) -> modes::Cost {
@@ -1492,7 +1530,7 @@ fn mode_action(st: &AppState, name: &str) -> Result<Value, String> {
     let effective = active_mode(st);
     let rt = lock(&st.modes);
     to_json(json!({
-        "requested": rt.requested(), "effective": effective, "pending": rt.pending(),
+        "requested": rt.requested(), "effective": effective, "pending": rt.pending(), "automatic": rt.automatic(),
         "cost": if powerbank_on(st) { modes::Cost::Minimal } else { monitor_cost(st, effective) },
         "available": modes::Mode::ALL
     }))
@@ -1582,6 +1620,7 @@ fn spawn_sampler(app: AppHandle) {
             let mut charge_at: Option<Instant> = None;
             let debug = std::env::var_os("TOPFRAME_DEBUG").is_some();
             let (mut n, mut prev_captive, mut trimmed, mut watched) = (0u32, String::new(), Instant::now(), Instant::now());
+            let mut apps_watched = Instant::now();
             loop {
                 n += 1;
                 if debug && n % 5 == 3 {
@@ -1626,9 +1665,10 @@ fn spawn_sampler(app: AppHandle) {
                         && cfg.alerts.bluetooth_low
                         && bluetooth_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(30));
                     let has = |m: &str| !quiet && cfg.bar.iter().any(|b| b == m);
+                    let chart = |m: &str| has(m) && matches!(bar::style_of(&cfg, m), "bars" | "line");
                     let aw = &cfg.awake;
                     let want = stats::Want {
-                        charts: [has("cpu"), has("mem"), has("gpu"), has("net"), false],
+                        charts: [chart("cpu"), chart("mem"), chart("gpu"), chart("net"), false],
                         quiet,
                         gpu: has("gpu") || dvr_due || cfg.agent_history && cost == modes::Cost::Normal,
                         battery: quiet
@@ -1661,7 +1701,7 @@ fn spawn_sampler(app: AppHandle) {
                         bluetooth: bluetooth_due,
                     };
                     // Drains whatever the system frameworks autorelease on this run-loop-less thread.
-                    let snap = objc2::rc::autoreleasepool(|_| sampler.tick(&want));
+                    let snap = crate::platform::proc::autorelease(|| sampler.tick(&want));
                     *st.snap.write().unwrap_or_else(|e| e.into_inner()) = snap.clone();
                     on_battery = snap.battery.as_ref().is_some_and(|b| !b.on_ac && !b.charging);
                     if !quiet {
@@ -1815,6 +1855,16 @@ fn spawn_sampler(app: AppHandle) {
                 if !powerbank_on(&st) && cost != modes::Cost::Minimal && watched.elapsed() >= Duration::from_secs(20) {
                     watched = Instant::now();
                     watch_icons(&a);
+                }
+                // Apps launching during a reveal or in Hidden mode (#73, #68): checked every 2 s, and
+                // only while hiding is on.
+                if cfg.hide.enabled
+                    && !powerbank_on(&st)
+                    && cost != modes::Cost::Minimal
+                    && apps_watched.elapsed() >= Duration::from_secs(2)
+                {
+                    apps_watched = Instant::now();
+                    watch_apps(&a);
                 }
                 // Long-running processes slowly collect freed-but-kept heap pages; hand them back.
                 if trimmed.elapsed() >= Duration::from_secs(300) {
@@ -2272,17 +2322,71 @@ fn rebuild_bar(app: &AppHandle) {
     });
 }
 
-/// Hides (or reveals) once macOS has placed the status items: an assertion made before that
-/// swallows Top Frame's own icons for good, so the app looks like it never started.
+/// Hides (or reveals) once macOS has placed Top Frame's own status items: an assertion made
+/// before that swallows them for good, so the app looks like it never started. Waits for our
+/// windows only (#74), up to 3 s. Any hide change in the meantime cancels this (#119).
 fn hide_after_placed(app: &AppHandle, mode: hide::Mode) {
     let a = app.clone();
-    // A reveal (or any other hide change) within the wait wins over this delayed hide.
     let gen = app.state::<AppState>().hide_gen.load(Relaxed);
     tauri::async_runtime::spawn(async move {
-        // shortcut: fixed wait for macOS to place new items (well under a second here); poll the item frames if 2 s ever proves short.
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        let started = Instant::now();
+        while mouse::own_status_items_placed() == 0 && started.elapsed() < Duration::from_secs(3) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            if a.state::<AppState>().hide_gen.load(Relaxed) != gen {
+                return;
+            }
+        }
+        // Placement is seen before the frames settle: a short pause keeps the assertion from
+        // landing mid-layout.
+        tokio::time::sleep(Duration::from_millis(300)).await;
         if hide::mode() == hide::Mode::All && a.state::<AppState>().hide_gen.load(Relaxed) == gen {
             hide_post(&a, mode);
+        }
+    });
+}
+
+thread_local! {
+    /// Main thread only: the debounced view of the running apps for `watch_apps`.
+    static APP_WATCH: RefCell<hide::AppWatch> = RefCell::new(hide::AppWatch::default());
+}
+
+/// Bundle ids of the apps in the menu bar folders.
+fn folder_apps(st: &AppState) -> Vec<String> {
+    lock(&st.cfg).layouts.folders.iter().flat_map(|f| f.apps.iter().cloned()).collect()
+}
+
+/// The hide rules the menu bar applies: folder apps count as Always Hidden, so a reveal keeps them
+/// in their folder (#72).
+fn hide_rules(st: &AppState, rules: &HideSettings) -> HideSettings {
+    hide::with_folder_apps(rules, &folder_apps(st))
+}
+
+/// Re-applies hiding when apps launch or quit, since macOS then has new status items to place
+/// (#73, #68). Hidden: the assertion is made again for the current set, whether or not an
+/// Always Hidden list exists. Revealed: Always Hidden apps are hidden again, which also lets a
+/// newly launched app show. Main thread.
+fn watch_apps(app: &AppHandle) {
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let st = a.state::<AppState>();
+        let cfg = st.effective_cfg();
+        let mode = hide::mode();
+        // A Meeting holds its own, stricter assertion (`sync_mode`); the normal one must not replace it.
+        if !cfg.hide.enabled || !hide::supported() || mode == hide::Mode::All || active_mode(&st) == Some(modes::Mode::Meeting) {
+            return;
+        }
+        let running = hide::running_apps(false).into_iter().map(|app| app.id).collect();
+        if !APP_WATCH.with(|w| w.borrow_mut().observe(running)) {
+            return;
+        }
+        debug("menu bar: running apps changed, applying hiding again");
+        let rules = hide_rules(&st, &cfg.hide);
+        let result = match mode {
+            hide::Mode::Revealed => hide::rehide_always(&rules),
+            _ => hide::apply(&rules, mode),
+        };
+        if let Err(e) = result {
+            eprintln!("topframe: hide: {e}");
         }
     });
 }
@@ -2312,9 +2416,10 @@ fn watch_icons(app: &AppHandle) {
 // ------------------------------------------------------------------ hide (Dimble)
 
 /// Switches the menu bar to `mode`. Main thread only.
-fn do_hide(app: &AppHandle, mode: hide::Mode, cfg: &HideSettings) -> Result<(), String> {
-    let result = hide::apply(cfg, mode);
+fn do_hide(app: &AppHandle, mode: hide::Mode, settings: &HideSettings) -> Result<(), String> {
     let st = app.state::<AppState>();
+    let cfg = hide_rules(&st, settings);
+    let result = hide::apply(&cfg, mode);
     if mode == hide::Mode::Revealed && result.is_ok() && cfg.enabled && !cfg.always_hidden.is_empty() {
         // The reveal released every icon; once macOS has put them back, hide Always Hidden again.
         let (a, gen) = (app.clone(), st.hide_gen.load(Relaxed));
@@ -2325,8 +2430,9 @@ fn do_hide(app: &AppHandle, mode: hide::Mode, cfg: &HideSettings) -> Result<(), 
             }
             let a2 = a.clone();
             let _ = a.run_on_main_thread(move || {
-                let cfg = a2.state::<AppState>().effective_cfg().hide.clone();
-                if let Err(e) = hide::rehide_always(&cfg) {
+                let st = a2.state::<AppState>();
+                let rules = hide_rules(&st, &st.effective_cfg().hide);
+                if let Err(e) = hide::rehide_always(&rules) {
                     eprintln!("topframe: hide: {e}");
                 }
             });
@@ -2364,7 +2470,13 @@ fn schedule_rehide(app: &AppHandle, gen: u64, secs: u32) {
     });
 }
 
-/// Goes to `mode`; anything but `Hidden` hides again after the configured delay.
+/// Seconds until an automatic re-hide, if the mode has one. Only a normal reveal is temporary:
+/// Reveal all (`All`) stays until the next action (#113).
+fn rehide_delay(mode: hide::Mode, secs: u32) -> Option<u32> {
+    (mode == hide::Mode::Revealed && secs > 0).then_some(secs)
+}
+
+/// Goes to `mode`. A normal reveal hides again after the configured delay.
 pub fn hide_to(app: &AppHandle, mode: hide::Mode) {
     if !hide::supported() {
         return;
@@ -2373,7 +2485,7 @@ pub fn hide_to(app: &AppHandle, mode: hide::Mode) {
     let secs = lock(&st.cfg).hide.auto_rehide_s;
     let gen = st.hide_gen.fetch_add(1, Relaxed) + 1;
     hide_post(app, mode);
-    if mode != hide::Mode::Hidden {
+    if let Some(secs) = rehide_delay(mode, secs) {
         schedule_rehide(app, gen, secs);
     }
 }
@@ -2721,9 +2833,19 @@ fn diagnostics(st: &AppState) -> String {
     let (s, cfg) = (st.snapshot(), lock(&st.cfg).clone());
     let v = lock(&st.ping).view();
     let b = s.battery.as_ref().map_or("no battery".to_string(), |b| format!("{:.0}%, {} cycles", b.percent, b.cycles.unwrap_or(0)));
-    let net = v.targets.iter().map(|t| format!("{} avg {} loss {:.0}%", t.host, fmt::ms(t.avg), t.loss)).collect::<Vec<_>>().join("; ");
+    // A target without a reply has no latency: "lost", not 0 ms (#118).
+    let net = v
+        .targets
+        .iter()
+        .map(|t| {
+            let rtt = if t.last.is_none() { "lost".to_string() } else { format!("avg {}", fmt::ms(t.avg)) };
+            format!("{} {} loss {:.0}%", t.host, rtt, t.loss)
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    let items = bar::summary(&lock(&st.bar));
     format!(
-        "Top Frame {}\n{} on {}\nCPU {:.0}% (user {:.0} / system {:.0}), {} P + {} E cores\nMemory {} of {} (app {}, wired {}, compressed {}), swap {}\nDisk {} of {}\nBattery {}\nNetwork ↓ {}/s ↑ {}/s, {}\nHide icons: {} (supported: {})\nMenu bar: {}",
+        "Top Frame {}\n{} on {}\nCPU {:.0}% (user {:.0} / system {:.0}), {} P + {} E cores\nMemory {} of {} (app {}, wired {}, compressed {}), swap {}\nDisk {} of {}\nBattery {}\nNetwork ↓ {}/s ↑ {}/s, {}\nHide icons: {} in settings, live {:?} (supported: {}, input monitoring: {})\nMenu bar items: {}",
         env!("CARGO_PKG_VERSION"),
         s.os,
         s.host,
@@ -2745,8 +2867,10 @@ fn diagnostics(st: &AppState) -> String {
         fmt::rate(s.net_up),
         if net.is_empty() { "no ping data".to_string() } else { net },
         if cfg.hide.enabled { "on" } else { "off" },
+        hide::mode(),
         hide::supported(),
-        cfg.bar.join(", "),
+        mouse::input_monitoring(),
+        if items.is_empty() { "none".to_string() } else { items },
     )
 }
 
@@ -2823,7 +2947,7 @@ fn ping_json(p: &ping::View) -> Value {
 }
 
 fn save_export(name: &str, text: &str) -> Result<String, String> {
-    use std::{io::Write, os::unix::fs::OpenOptionsExt};
+    use std::io::Write;
     let valid = (1..=80).contains(&name.len())
         && !name.starts_with('.')
         && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
@@ -2831,18 +2955,18 @@ fn save_export(name: &str, text: &str) -> Result<String, String> {
     if !valid || text.len() > 8 << 20 {
         return Err("unsupported export file name or size".into());
     }
-    let dir = std::env::var_os("HOME").map(PathBuf::from).ok_or("no home folder")?.join("Downloads");
+    let dir = crate::platform::proc::home().ok_or("no home folder")?.join("Downloads");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let (stem, ext) = name.rsplit_once('.').ok_or("missing file extension")?;
     for n in 0..100 {
         let path = dir.join(if n == 0 { name.to_owned() } else { format!("{stem}-{n}.{ext}") });
-        match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
+        match crate::platform::proc::with_mode(std::fs::OpenOptions::new().write(true).create_new(true), 0o600).open(&path) {
             Ok(mut file) => {
                 if let Err(e) = file.write_all(text.as_bytes()) {
                     let _ = std::fs::remove_file(&path);
                     return Err(e.to_string());
                 }
-                let _ = std::process::Command::new("/usr/bin/open").arg("-R").arg(&path).status();
+                crate::platform::proc::reveal(&path);
                 return Ok(path.display().to_string());
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -2857,9 +2981,7 @@ async fn dvr_json(path: PathBuf, minutes: u64) -> Result<Value, String> {
 }
 
 fn process_rss() -> Option<u64> {
-    // SAFETY: rusage is a plain C record; getrusage writes one record for the caller.
-    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
-    (unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) } == 0).then_some(usage.ru_maxrss as u64)
+    crate::platform::proc::peak_rss()
 }
 
 fn folder_action(app: &AppHandle, st: &AppState, arg: &str) -> Result<Value, String> {
@@ -3138,6 +3260,7 @@ fn quit_target(pid: i64) -> Option<i32> {
 /// `topframe://` (and legacy `barwatch://`) links can be opened by any web page or app. They must not arm the lid action
 /// (it powers the Mac off on lid close) or change the battery charge limit; disarming, skipping
 /// and cancelling stay allowed.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn url_allowed(action: &str, arg: &str) -> bool {
     match action {
         // Not from a web page: an install-and-restart, or a layout read from a file path.
@@ -3381,10 +3504,10 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let pid = args["pid"].as_i64().and_then(quit_target).ok_or("refusing to control that process")? as u32;
             if cmd == "proc_signal" {
                 let signal = match str_arg(&args, "signal")? {
-                    "term" => libc::SIGTERM,
-                    "kill" => libc::SIGKILL,
-                    "stop" => libc::SIGSTOP,
-                    "cont" => libc::SIGCONT,
+                    "term" => crate::platform::proc::SIGTERM,
+                    "kill" => crate::platform::proc::SIGKILL,
+                    "stop" => crate::platform::proc::SIGSTOP,
+                    "cont" => crate::platform::proc::SIGCONT,
                     _ => return Err("use term, kill, stop or cont".into()),
                 };
                 blocking(move || network_tools::signal_process(pid, signal)).await??;
@@ -3539,11 +3662,14 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             to_json(blocking(move || tools::traceroute(&host)).await??)
         }
         "speed_test" => {
-            if st.metered.load(Relaxed) || powerbank_on(&st) {
-                return Err("speed test paused on this connection or in power bank mode".into());
+            let ssid = st.snapshot().wifi.as_ref().and_then(|w| w.ssid.clone());
+            let force = args["force"].as_bool().unwrap_or(false);
+            if let Some(why) = tools::speed_refusal(st.metered.load(Relaxed), powerbank_on(&st), force, ssid.as_deref()) {
+                return Err(why);
             }
             to_json(blocking(tools::speed_test).await??)
         }
+        "speed_test_cancel" => to_json(tools::speed_test_cancel()),
         "wifi_power" => {
             let on = bool_arg(&args, "on")?;
             blocking(move || tools::wifi_power(on)).await??;
@@ -3588,6 +3714,12 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             to_json("DNS cache flushed")
         }
         "hide_status" => to_json(hide::status()),
+        // Shows macOS's Input Monitoring prompt while it is undecided; the result is read back from
+        // `hide_status.input_monitoring` (#114).
+        "request_input_monitoring" => {
+            on_main(app, mouse::request_input_monitoring).await.ok_or("timed out talking to the menu bar")?;
+            to_json(hide::status())
+        }
         "hide_mode" => {
             if !hide::supported() {
                 return Err(hide::status().note);
@@ -3601,10 +3733,11 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 return to_json(hide::status());
             }
             let cfg = lock(&st.cfg).hide.clone();
+            // Bumps the generation first, so a hide still queued by `rebuild_bar` or `hide_enable` cannot fire over this (#119).
             let gen = st.hide_gen.fetch_add(1, Relaxed) + 1;
             let (a, secs) = (app.clone(), cfg.auto_rehide_s);
             on_main(app, move || do_hide(&a, mode, &cfg)).await.ok_or("timed out talking to the menu bar")??;
-            if mode != hide::Mode::Hidden {
+            if let Some(secs) = rehide_delay(mode, secs) {
                 schedule_rehide(app, gen, secs);
             }
             to_json(hide::status())
@@ -3640,7 +3773,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let pid = args.get("pid").and_then(Value::as_i64).ok_or("missing pid")?;
             let pid = quit_target(pid).ok_or("refusing to quit that process")?;
             // SAFETY: a plain SIGTERM; the kernel refuses processes this user does not own.
-            if unsafe { libc::kill(pid, libc::SIGTERM) } == 0 {
+            if crate::platform::proc::kill(pid, crate::platform::proc::SIGTERM) == 0 {
                 to_json("asked to quit")
             } else {
                 Err(std::io::Error::last_os_error().to_string())
@@ -3889,6 +4022,7 @@ pub fn run() {
                 powerbank_prev: Mutex::new(None),
                 modes: Mutex::default(),
                 mode_effects: Mutex::default(),
+                derived_cfg: Mutex::new(None),
                 external_layout: AtomicBool::new(lid::external_displays() > 0),
                 metered: AtomicBool::new(false),
                 folder_index: AtomicUsize::new(0),
@@ -4012,6 +4146,7 @@ pub fn run() {
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => ui::open(app, "popover", None),
         // `topframe://toggle`, `topframe://reveal-all`, `topframe://timer?minutes=25`, ... (`barwatch://` from before the rename still works)
+        #[cfg(target_os = "macos")]
         RunEvent::Opened { urls } => {
             for url in urls.iter().filter(|u| matches!(u.scheme(), "topframe" | "barwatch")) {
                 let action = url.host_str().unwrap_or("").to_string();
@@ -4039,6 +4174,14 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_normal_reveal_hides_again_by_itself() {
+        assert_eq!(rehide_delay(hide::Mode::Revealed, 10), Some(10));
+        assert_eq!(rehide_delay(hide::Mode::Revealed, 0), None, "re-hide set to never");
+        assert_eq!(rehide_delay(hide::Mode::All, 10), None, "reveal all stays until the next action (#113)");
+        assert_eq!(rehide_delay(hide::Mode::Hidden, 10), None);
+    }
 
     #[test]
     fn proc_quit_never_signals_everything() {

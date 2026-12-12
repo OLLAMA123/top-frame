@@ -1,11 +1,12 @@
 # Changelog
 
-Every release, newest first. **2.x is the current line.** Everything before it is one block, because
-the old 1.x labels were era names, not releases people installed.
+Every release, newest first. **2.x is the current line**, starting with the first Windows and Linux builds. 1.x
+is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
+one block of 0.x releases.
 
-## 2.5.0
+## 2.0.0
 
-**The reliability release.** The whole open bug backlog — about 60 issues from the audit — is fixed or
+**Windows and Linux, and the reliability release.** The whole open bug backlog — about 60 issues from the audit — is fixed or
 answered, four open pull requests are merged, and the dashboard gets a few small features that use
 data Top Frame already had.
 
@@ -102,7 +103,7 @@ data Top Frame already had.
 - The calendar-wear constants come from published Li-ion data, not your pack; the band is wide on
   purpose.
 
-## 2.4.0
+## 1.4.0
 
 **Install an app by typing one word.** A top-bar-compatible app no longer needs a plugin file —
 Top Frame writes the bridge itself, on your Mac.
@@ -127,7 +128,7 @@ Top Frame writes the bridge itself, on your Mac.
   cannot drift apart.
 - `topframe plugin install` help now reads `SOURCE`: an app code, a folder, plugin JSON, or `gallery:ID`.
 
-## 2.3.1
+## 1.3.1
 
 **A guide for app developers, reachable from the app.** Making a separate app show up in Top Frame
 is now documented end to end, and you can print the guide straight from the CLI.
@@ -140,7 +141,7 @@ is now documented end to end, and you can print the guide straight from the CLI.
 - **`topframe guide`** prints that guide in the terminal, with or without the app running.
 - **Settings → Plugins → App guide** opens it in your browser.
 
-## 2.3.0
+## 1.3.0
 
 **Paste a plugin.** A plugin no longer needs a folder. Paste one JSON object — the manifest fields
 plus its own script — and Top Frame writes the package itself.
@@ -165,7 +166,7 @@ plus its own script — and Top Frame writes the package itself.
   64 KiB, and the script must land as a fresh file at mode `0700` — no symlinks, no absolute paths,
   no `..`. Pasted plugins still install disabled and run only on an explicit click.
 
-## 2.2.0
+## 1.2.0
 
 **Foundations for Windows and Linux.** No new macOS features and no behaviour change on the Mac: this
 is the platform boundary, made explicit, plus the measurement of what the port still needs.
@@ -192,9 +193,9 @@ is the platform boundary, made explicit, plus the measurement of what the port s
   the remaining error list as a build artifact. Today that is 161 errors across 18 files, all
   mechanical: Unix process control, resource limits, Unix-only std and tokio types, and Objective-C
   imports in files that are otherwise portable.
-- 3.0 is the release where Windows and Linux actually run. The version moves then, not now.
+- The version moves to 2.0 with the release where Windows and Linux actually ship.
 
-## 2.1.0
+## 1.1.0
 
 **Tools, sorted.** The Tools tab was a 16-card column where toggles, power controls and diagnostics
 sat in whatever order they were written. It is now five labelled clusters, and the tab bar finally
@@ -211,7 +212,7 @@ divides its width by the number of tabs.
   and the highlight pill was a sixth of the width, so the group looked lopsided with a gap on the
   right. The bar now divides evenly by the number of tabs it has, and the pill follows.
 
-## 2.0.1
+## 1.0.1
 
 A small release with two changes people asked for.
 
@@ -226,7 +227,7 @@ A small release with two changes people asked for.
   (Overview, Network, Processes, Tools, ⌘1 to ⌘4), and both pages now live under **Settings › System
   history** and **Settings › Plugins**. Same content, same export, and ⌘K still finds them.
 
-## 2.0.0
+## 1.0.0
 
 **The platform (0.18 – 0.20).** Menu bar folders, a plugin runtime and gallery, runtime modes, a local
 MCP bridge, and a full docs and trust overhaul.
@@ -278,7 +279,7 @@ MCP bridge, and a full docs and trust overhaul.
 - **Settings backups** now roll over before an import, and app updates keep the backup.
 - **The changelog order** was fixed so releases read newest-first.
 
-## Before 2.0
+## Before 1.0
 
 **1.2 · Themes and Christmas (0.16 – 0.17).** A full theme system, live modules, more tools and alerts, and
 the Christmas lights.

@@ -776,16 +776,24 @@ impl Settings {
 
     /// Missing or corrupt files fall back to defaults; a settings file must never block start-up.
     pub fn load(path: &Path) -> Self {
-        let text = fs::read_to_string(path).ok();
-        let mut s: Settings = match text.as_deref().map(serde_json::from_str) {
-            Some(Ok(s)) => s,
-            Some(Err(e)) => {
-                // Keep the broken file: the next save would otherwise overwrite the user's settings.
-                eprintln!("settings: {} is not valid ({e}); kept as .bad, using defaults", path.display());
-                let _ = fs::copy(path, path.with_extension("json.bad"));
-                Settings::default()
-            }
-            None => Settings::default(),
+        let mut s = match fs::read_to_string(path) {
+            Ok(text) => match parse_per_key(&text) {
+                Ok((s, bad)) => {
+                    if !bad.is_empty() {
+                        // Keep the original: the next save writes defaults for the reset keys.
+                        eprintln!("settings: {} has bad values for {bad:?}; those reset, kept as .bad", path.display());
+                        let _ = fs::copy(path, path.with_extension("json.bad"));
+                    }
+                    s
+                }
+                Err(e) => {
+                    // Keep the broken file: the next save would otherwise overwrite the user's settings.
+                    eprintln!("settings: {} is not valid ({e}); kept as .bad, using defaults", path.display());
+                    let _ = fs::copy(path, path.with_extension("json.bad"));
+                    Settings::default()
+                }
+            },
+            Err(_) => Settings::default(),
         };
         s.sanitize();
         s
@@ -837,9 +845,56 @@ impl Settings {
     }
 }
 
+/// Parses top-level keys one at a time: a wrong-typed value resets only its own key to the default.
+/// Returns the settings and the names of the reset keys. Err only when the file is not a JSON object.
+fn parse_per_key(text: &str) -> Result<(Settings, Vec<String>), String> {
+    let serde_json::Value::Object(file) = serde_json::from_str(text).map_err(|e| e.to_string())? else {
+        return Err("not a JSON object".into());
+    };
+    let serde_json::Value::Object(defaults) = serde_json::to_value(Settings::default()).map_err(|e| e.to_string())? else {
+        return Err("defaults are not an object".into());
+    };
+    let mut merged = defaults.clone();
+    let mut bad = vec![];
+    for (key, value) in file {
+        let Some(default) = defaults.get(&key).cloned() else { continue };
+        merged.insert(key.clone(), value);
+        if serde_json::from_value::<Settings>(serde_json::Value::Object(merged.clone())).is_err() {
+            merged.insert(key.clone(), default);
+            bad.push(key);
+        }
+    }
+    let s = serde_json::from_value(serde_json::Value::Object(merged)).map_err(|e| e.to_string())?;
+    Ok((s, bad))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_wrong_typed_key_resets_only_itself() {
+        let (s, bad) = parse_per_key(r#"{"bar_interval_s": "2", "ping_warn_ms": 300, "ping_hosts": null}"#).unwrap();
+        assert_eq!(s.ping_warn_ms, 300);
+        assert_eq!(s.bar_interval_s, Settings::default().bar_interval_s);
+        assert_eq!(s.ping_hosts, Settings::default().ping_hosts);
+        let mut bad = bad;
+        bad.sort();
+        assert_eq!(bad, ["bar_interval_s", "ping_hosts"]);
+        assert!(parse_per_key("[1, 2]").is_err());
+    }
+
+    #[test]
+    fn a_file_with_one_bad_key_keeps_the_rest_and_a_copy() {
+        let dir = std::env::temp_dir().join(format!("bw-settings-key-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&path, r#"{"ping_warn_ms": 300, "bar_interval_s": null}"#).unwrap();
+        let s = Settings::load(&path);
+        assert_eq!(s.ping_warn_ms, 300);
+        assert_eq!(fs::read_to_string(dir.join("settings.json.bad")).unwrap(), r#"{"ping_warn_ms": 300, "bar_interval_s": null}"#);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_corrupt_file_is_kept_and_saves_round_trip() {

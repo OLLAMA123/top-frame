@@ -5,7 +5,7 @@ use crate::settings::Settings;
 use serde::Serialize;
 use std::{
     collections::VecDeque,
-    net::{IpAddr, SocketAddr},
+    net::{IpAddr, SocketAddr, SocketAddrV6},
     sync::{Arc, Mutex, MutexGuard, OnceLock},
     time::{Duration, Instant},
 };
@@ -393,14 +393,37 @@ pub fn dns_reply_ok(id: u16, buf: &[u8]) -> bool {
     buf.len() >= 12 && buf[..2] == id.to_be_bytes() && buf[2] & 0x80 != 0 && matches!(buf[3] & 0x0f, 0 | 3)
 }
 
-pub fn parse_resolv(text: &str) -> Vec<IpAddr> {
-    let mut out: Vec<IpAddr> = vec![];
+/// A resolver address and its IPv6 scope id (0 when it has none).
+pub type Resolver = (IpAddr, u32);
+
+/// `fe80::1%en0` keeps its zone as a scope id: a link-local server cannot be reached without it.
+fn parse_scoped(token: &str) -> Option<Resolver> {
+    let (ip, zone) = match token.split_once('%') {
+        Some((ip, zone)) => (ip, Some(zone)),
+        None => (token, None),
+    };
+    Some((ip.parse().ok()?, zone.map_or(0, scope_id)))
+}
+
+/// Numeric zones are taken as they are, names go through the system (0 when unknown).
+#[cfg(unix)]
+fn scope_id(zone: &str) -> u32 {
+    zone.parse().unwrap_or_else(|_| std::ffi::CString::new(zone).map_or(0, |name| unsafe { libc::if_nametoindex(name.as_ptr()) }))
+}
+
+#[cfg(not(unix))]
+fn scope_id(zone: &str) -> u32 {
+    zone.parse().unwrap_or(0)
+}
+
+pub fn parse_resolv(text: &str) -> Vec<Resolver> {
+    let mut out: Vec<Resolver> = vec![];
     for line in text.lines() {
         let mut it = line.split_whitespace();
         if it.next() == Some("nameserver") {
-            if let Some(ip) = it.next().and_then(|s| s.split('%').next()).and_then(|s| s.parse().ok()) {
-                if !out.contains(&ip) {
-                    out.push(ip);
+            if let Some(r) = it.next().and_then(parse_scoped) {
+                if !out.contains(&r) {
+                    out.push(r);
                 }
             }
         }
@@ -410,8 +433,8 @@ pub fn parse_resolv(text: &str) -> Vec<IpAddr> {
 
 /// Nameservers of the first default-scope resolver that names a non-loopback server, from
 /// `scutil --dns`. The "for scoped queries" section is skipped: it is per interface.
-pub fn parse_scutil_dns(text: &str) -> Vec<IpAddr> {
-    let mut block: Vec<IpAddr> = vec![];
+pub fn parse_scutil_dns(text: &str) -> Vec<Resolver> {
+    let mut block: Vec<Resolver> = vec![];
     for line in text.lines().map(str::trim) {
         if line.starts_with("DNS configuration (for scoped") {
             break;
@@ -424,9 +447,9 @@ pub fn parse_scutil_dns(text: &str) -> Vec<IpAddr> {
         }
         // `nameserver[0] : 192.168.1.1`, possibly with a `%en0` scope on IPv6.
         let Some((_, value)) = line.strip_prefix("nameserver[").and_then(|r| r.split_once("] : ")) else { continue };
-        if let Some(ip) = value.split('%').next().and_then(|s| s.trim().parse::<IpAddr>().ok()) {
-            if !ip.is_loopback() && !block.contains(&ip) {
-                block.push(ip);
+        if let Some(r) = parse_scoped(value.trim()) {
+            if !r.0.is_loopback() && !block.contains(&r) {
+                block.push(r);
             }
         }
     }
@@ -435,20 +458,28 @@ pub fn parse_scutil_dns(text: &str) -> Vec<IpAddr> {
 
 /// The real upstream resolvers. On macOS `/etc/resolv.conf` only names the local stub
 /// (127.0.0.1), so `scutil --dns` is asked first.
-pub fn system_resolvers() -> Vec<IpAddr> {
+pub fn system_resolvers() -> Vec<Resolver> {
     if let Some(text) = crate::tools::run_timeout("/usr/sbin/scutil", &["--dns"], 3) {
-        let ips = parse_scutil_dns(&text);
-        if !ips.is_empty() {
-            return ips;
+        let found = parse_scutil_dns(&text);
+        if !found.is_empty() {
+            return found;
         }
     }
     std::fs::read_to_string("/etc/resolv.conf").map(|t| parse_resolv(&t)).unwrap_or_default()
 }
 
-async fn dns_probe(server: IpAddr) -> Option<f32> {
-    let bind: SocketAddr = if server.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" }.parse().ok()?;
+/// The socket address to query. An IPv6 link-local server needs its scope id to route at all.
+pub fn resolver_dest((ip, scope): Resolver) -> SocketAddr {
+    match ip {
+        IpAddr::V6(v6) => SocketAddrV6::new(v6, 53, 0, scope).into(),
+        IpAddr::V4(_) => SocketAddr::new(ip, 53),
+    }
+}
+
+async fn dns_probe(server: Resolver) -> Option<f32> {
+    let bind: SocketAddr = if server.0.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" }.parse().ok()?;
     let sock = UdpSocket::bind(bind).await.ok()?;
-    sock.connect((server, 53)).await.ok()?;
+    sock.connect(resolver_dest(server)).await.ok()?;
     let id = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0)
         ^ std::process::id()) as u16;
     let t0 = Instant::now();
@@ -461,18 +492,18 @@ async fn dns_probe(server: IpAddr) -> Option<f32> {
 async fn dns_loop(shared: Arc<Mutex<Shared>>) {
     loop {
         // The loopback stub answers in under 1 ms: never show it as a latency to the resolver.
-        let system: Vec<IpAddr> = system_resolvers().into_iter().filter(|ip| !ip.is_loopback()).collect();
-        let mut servers: Vec<(IpAddr, bool)> = system.iter().map(|ip| (*ip, true)).collect();
+        let system: Vec<Resolver> = system_resolvers().into_iter().filter(|r| !r.0.is_loopback()).collect();
+        let mut servers: Vec<(Resolver, bool)> = system.iter().map(|r| (*r, true)).collect();
         for p in ["1.1.1.1", "8.8.8.8", "9.9.9.9"] {
             let ip: IpAddr = p.parse().expect("static ip");
-            if !servers.iter().any(|(s, _)| *s == ip) {
-                servers.push((ip, false));
+            if !servers.iter().any(|((s, _), _)| *s == ip) {
+                servers.push(((ip, 0), false));
             }
         }
         servers.truncate(6);
         let mut out = vec![];
-        for (ip, sys) in servers {
-            out.push(DnsResult { server: ip.to_string(), ms: dns_probe(ip).await, system: sys });
+        for (r, sys) in servers {
+            out.push(DnsResult { server: r.0.to_string(), ms: dns_probe(r).await, system: sys });
         }
         lock(&shared).dns = out;
         sleep(Duration::from_secs(20)).await;
@@ -658,16 +689,32 @@ resolver #2\n  domain   : local\n  options  : mdns\n  timeout  : 5\n\n\
 resolver #3\n  nameserver[0] : 192.168.1.1\n  nameserver[1] : fe80::1%en0\n  nameserver[2] : 192.168.1.1\n  if_index : 15 (en0)\n  reach    : 0x00020002 (Reachable)\n\n\
 DNS configuration (for scoped queries)\n\nresolver #1\n  nameserver[0] : 10.8.0.1\n  if_index : 20 (utun3)\n";
         let ip = |s: &str| s.parse::<IpAddr>().unwrap();
-        assert_eq!(parse_scutil_dns(t), vec![ip("192.168.1.1"), ip("fe80::1")]);
+        let found = parse_scutil_dns(t);
+        assert_eq!(found.iter().map(|r| r.0).collect::<Vec<_>>(), vec![ip("192.168.1.1"), ip("fe80::1")]);
         assert!(parse_scutil_dns("resolver #1\n  nameserver[0] : ::1\n").is_empty());
     }
 
     #[test]
     fn resolv_conf_parsing() {
-        let t = "# c\nnameserver 192.168.1.1\nnameserver fe80::1%en0\nnameserver 192.168.1.1\nsearch lan\n";
-        let ips = parse_resolv(t);
-        assert_eq!(ips.len(), 2);
-        assert_eq!(ips[0].to_string(), "192.168.1.1");
+        let t = "# c\nnameserver 192.168.1.1\nnameserver fe80::1%7\nnameserver 192.168.1.1\nsearch lan\n";
+        let found = parse_resolv(t);
+        assert_eq!(found, vec![(IpAddr::from([192, 168, 1, 1]), 0), ("fe80::1".parse().unwrap(), 7)]);
+    }
+
+    #[test]
+    fn link_local_resolver_keeps_its_zone_for_the_probe() {
+        // The zone survives parsing and reaches the socket address, so the probe can connect.
+        let (ip, scope) = parse_scoped("fe80::1%7").unwrap();
+        assert_eq!((ip.to_string().as_str(), scope), ("fe80::1", 7));
+        let dest = resolver_dest((ip, scope));
+        assert_eq!(dest, SocketAddr::V6(SocketAddrV6::new("fe80::1".parse().unwrap(), 53, 0, 7)));
+        assert!(matches!(resolver_dest((IpAddr::from([8, 8, 8, 8]), 0)), SocketAddr::V4(a) if a.port() == 53));
+        #[cfg(unix)]
+        {
+            // A named zone resolves to the interface index: the loopback interface always exists.
+            let lo = if cfg!(target_os = "macos") { "lo0" } else { "lo" };
+            assert!(parse_scoped(&format!("fe80::1%{lo}")).is_some_and(|r| r.1 > 0));
+        }
     }
 
     #[test]

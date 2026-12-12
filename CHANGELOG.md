@@ -4,6 +4,19 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.1.5
+
+**A robustness release.** Three gaps found in the 2.1.3 audit.
+
+### Fixed
+
+- One wrong-typed setting (`"bar_interval_s": "2"`, or `null`) no longer resets every setting. Only that
+  key goes back to its default; the file is still kept as `settings.json.bad`.
+- The DNS latency probe now reaches a link-local IPv6 resolver (`fe80::…%en0`): the interface scope
+  is kept instead of being dropped, so the probe no longer always failed for those servers.
+- Update recovery: if an update is interrupted after the old app was moved aside, the previous app is
+  put back at the next launch from its bundle.
+
 ## 2.1.4
 
 **An accessibility pass on the dashboard.** Screen readers follow the command palette and name the

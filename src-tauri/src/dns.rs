@@ -57,7 +57,7 @@ pub fn info() -> DnsInfo {
         .as_deref()
         .and_then(|dev| run("/usr/sbin/networksetup", &["-listnetworkserviceorder"]).and_then(|o| parse_service(&o, dev)));
     DnsInfo {
-        servers: crate::ping::system_resolvers().iter().map(|i| i.to_string()).collect(),
+        servers: crate::ping::system_resolvers().iter().map(|(i, _)| i.to_string()).collect(),
         service,
         interface,
         presets: PRESETS.iter().map(|(n, _)| n.to_string()).collect(),

@@ -234,6 +234,12 @@ fn main() {
             platform::proc::attach_console();
             std::process::exit(cli(cmd, (args.len() > 2).then(|| args[2..].join(" ")).as_deref()))
         }
-        _ => app::run(),
+        _ => {
+            // Undo a crash between the two renames of an update, if this copy still knows its bundle.
+            if let Some(bundle) = tools::own_bundle() {
+                tools::restore_interrupted_update(&bundle);
+            }
+            app::run()
+        }
     }
 }

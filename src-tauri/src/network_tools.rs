@@ -171,7 +171,8 @@ pub fn benchmark_dns(host: &str) -> Result<Vec<DnsLatency>, String> {
     if !valid_dns_name(host) {
         return Err("enter one valid DNS hostname".into());
     }
-    let targets = resolver_targets(&crate::ping::system_resolvers());
+    let system: Vec<IpAddr> = crate::ping::system_resolvers().into_iter().map(|(ip, _)| ip).collect();
+    let targets = resolver_targets(&system);
     if targets.is_empty() {
         return Err("no DNS resolvers are configured".into());
     }

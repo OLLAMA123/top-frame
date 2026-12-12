@@ -679,6 +679,17 @@ pub fn update_bundle(bundle: &std::path::Path, current: &str, cfg_path: &std::pa
     result
 }
 
+/// A crash between the two renames of `update_bundle` leaves no app at `bundle`: put the previous
+/// one back from `.TopFrame-previous.app`. Returns whether it did.
+pub fn restore_interrupted_update(bundle: &std::path::Path) -> bool {
+    let Some(parent) = bundle.parent() else { return false };
+    let old = parent.join(".TopFrame-previous.app");
+    if bundle.exists() || !old.exists() {
+        return false;
+    }
+    std::fs::rename(&old, bundle).is_ok()
+}
+
 /// Opens `bundle` again once this process has exited (after an update).
 pub fn relaunch_after_exit(bundle: &std::path::Path) {
     let _ = quiet(
@@ -1016,6 +1027,24 @@ mod tests {
         assert!(trusted_download("https://github.com/OLLAMA123/top-frame/releases/download/v1/a-macOS.zip"));
         assert!(trusted_download("https://github.com/OLLAMA123/barwatch/releases/download/v1/a-macOS.zip"));
         assert!(!trusted_download("https://github.com/someone/top-frame/releases/download/v1/a-macOS.zip"));
+    }
+
+    #[test]
+    fn interrupted_update_is_rolled_back() {
+        let dir = std::env::temp_dir().join(format!("bw-restore-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = dir.join("Barwatch.app");
+        let old = dir.join(".TopFrame-previous.app");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("marker"), "old").unwrap();
+        assert!(restore_interrupted_update(&app));
+        assert_eq!(std::fs::read_to_string(app.join("marker")).unwrap(), "old");
+        assert!(!old.exists());
+        // A healthy install is never touched.
+        std::fs::create_dir_all(&old).unwrap();
+        assert!(!restore_interrupted_update(&app));
+        assert!(old.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Live end-to-end run against the real latest release, into a throwaway copy of an "old"

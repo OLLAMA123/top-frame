@@ -50,7 +50,8 @@ test("network tools rank DNS and show configured TLS target", async ({ page }) =
 
 test("process controls offer guarded signal and priority actions", async ({ page }) => {
   await page.goto("/index.html#mock-proc");
-  await expect(page.getByRole("button", { name: "Pause" }).first()).toBeVisible();
+  await page.getByRole("button", { name: /More actions for/ }).first().click();
+  await expect(page.locator("#p-proc").getByRole("button", { name: "Pause" }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "TERM" }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "KILL" }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Set priority" }).first()).toBeVisible();
@@ -83,4 +84,64 @@ test("command palette finds a running menu bar app", async ({ page }) => {
   await page.keyboard.press("Meta+k");
   await page.getByRole("textbox", { name: "Search commands" }).fill("Xcode");
   await expect(page.getByRole("option", { name: /Xcode/ })).toBeVisible();
+});
+
+for (const value of ["{}", "[{}]", '[{"t":1,"d":null,"u":3}]', '"null"']) {
+  test(`malformed speed history cannot break Tools: ${value}`, async ({ page }) => {
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.addInitScript((v) => localStorage.setItem("bw-speed", v), value);
+    await page.goto("/index.html#mock-net");
+    await expect(page.getByRole("button", { name: "Run speed test" })).toBeVisible();
+    await expect(page.getByText("Recent results")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("network tools start with a host and apply the fastest DNS preset", async ({ page }) => {
+  await page.goto("/index.html#mock-net");
+  await expect(page.getByRole("textbox", { name: "Host", exact: true })).toHaveValue("example.com");
+  await page.getByRole("button", { name: "Benchmark DNS" }).click();
+  await page.getByRole("button", { name: "Use fastest" }).click();
+  await expect(page.getByText("Fastest resolver selected")).toBeVisible();
+});
+
+test("flushing DNS reports success when the command answers null", async ({ page }) => {
+  await page.goto("/index.html#mock-net");
+  await page.getByRole("button", { name: "Flush DNS cache" }).click();
+  await expect(page.getByText("DNS cache flushed")).toBeVisible();
+});
+
+test("process actions sit behind More and priority rejects raising", async ({ page }) => {
+  await page.goto("/index.html#mock-proc");
+  const proc = page.locator("#p-proc");
+  await expect(proc.getByRole("button", { name: "Pause" }).first()).toBeHidden();
+  await proc.getByRole("button", { name: /More actions for/ }).first().click();
+  await expect(proc.getByRole("button", { name: "Pause" }).first()).toBeVisible();
+  const input = page.getByRole("spinbutton", { name: /Priority for/ }).first();
+  await expect(input).toHaveAttribute("min", "0");
+  await input.fill("-5");
+  await page.getByRole("button", { name: "Set priority" }).first().click();
+  await expect(page.getByText(/Enter a priority from 0 to 20/)).toBeVisible();
+});
+
+test("system history power card has an icon", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "System history" }).click();
+  await expect(page.locator("#tf-icon-bolt")).toHaveCount(1);
+});
+
+test("quiet hours can end at midnight", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Alerts" }).click();
+  await expect(page.locator("select option", { hasText: "24:00 (midnight)" })).toHaveCount(1);
+});
+
+test("settings search does not build live sections per keystroke", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  const find = page.getByRole("searchbox", { name: "Search settings" });
+  await find.fill("ping");
+  await expect(page.getByRole("heading", { name: "Search" })).toBeVisible();
+  await find.fill("plugins");
+  await expect(page.getByRole("button", { name: "Plugins ›" })).toBeVisible();
 });

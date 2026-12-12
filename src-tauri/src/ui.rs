@@ -188,8 +188,12 @@ fn set_pinned(on: bool) {
 
 #[tauri::command]
 fn close_window(w: tauri::WebviewWindow) {
+    CLOSING.store(true, Relaxed);
     dismiss(&w);
 }
+
+/// Set once the page has flushed its pending settings save, so the next close request goes through.
+static CLOSING: AtomicBool = AtomicBool::new(false);
 
 /// Settings › Appearance: draw this window light or dark whatever macOS uses ("" follows macOS).
 /// WebKit's `prefers-color-scheme` follows the window, so every style sheet switches with it.
@@ -486,6 +490,21 @@ pub fn run_child(kind: &str, anchor: Option<[f64; 4]>, welcome: bool, focus: Opt
                 later(&w, "bw-show", Duration::from_millis(2000), popover_ready);
             } else {
                 let _ = w.set_focus();
+                // Closing the settings window must not lose a save that is still debounced or in flight:
+                // hold the close, let the page flush (it calls close_window), and give up waiting after 2 s.
+                let w2 = w.clone();
+                w.on_window_event(move |e| {
+                    if let WindowEvent::CloseRequested { api, .. } = e {
+                        if !CLOSING.swap(true, Relaxed) {
+                            api.prevent_close();
+                            let _ =
+                                w2.eval("window.__flushAndClose ? window.__flushAndClose() : window.__TAURI__.core.invoke('close_window')");
+                            later(&w2, "bw-close", Duration::from_secs(2), |w| {
+                                let _ = w.close();
+                            });
+                        }
+                    }
+                });
             }
             Ok(())
         })

@@ -61,7 +61,14 @@
       (data.themes || []).forEach((theme) => {
         const row = el("article", "gallery-item"), copy = el("div", "gallery-copy");
         copy.append(el("strong", "", theme.name), el("small", "", `License: ${theme.license} · ${theme.builtIn ? "Built in" : "Verified JSON"}`));
-        row.append(copy, button("Use theme", () => { try { localStorage.setItem("bw-theme", theme.id); location.reload(); } catch (_) { message.className = "msg err"; message.textContent = "Could not save theme preference"; } }));
+        row.append(copy, button("Use theme", async () => {
+          if (!theme.builtIn) {
+            const r = await call("theme_install", { source: theme.id });
+            if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); return; }
+            if (window.__applyInstalledTheme) { window.__applyInstalledTheme(r.theme_install || r); message.className = "msg"; message.textContent = `${theme.name} applied`; return; }
+          }
+          try { localStorage.setItem("bw-theme", theme.id); localStorage.removeItem("bw-theme-install"); location.reload(); } catch (_) { message.className = "msg err"; message.textContent = "Could not save theme preference"; }
+        }));
         themes.append(row);
       });
       gallery.replaceChildren(plugins, themes);
@@ -83,8 +90,13 @@
       if (Array.isArray(plugin.envKeys) && plugin.envKeys.length) {
         const details = el("details", "plugin-env"); details.append(el("summary", "", "Environment variables"));
         const fields = el("div", "plugin-env-fields"), values = {};
-        plugin.envKeys.forEach((key) => { const label = el("label", "", key), input = el("input", "input"); input.type = "password"; input.autocomplete = "new-password"; input.placeholder = "Leave blank to keep saved value"; input.setAttribute("aria-label", key); label.append(input); fields.append(label); values[key] = input; });
-        details.append(fields, button("Save environment", async () => { const env = Object.fromEntries(Object.entries(values).filter(([,input]) => input.value !== "").map(([key,input]) => [key,input.value])); const r = await call("plugin_set_env", { id: plugin.id, values: env }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = "Environment saved"; Object.values(values).forEach((input) => { input.value = ""; }); } })); item.append(details);
+        plugin.envKeys.forEach((key) => {
+          const label = el("label", "", key), input = el("input", "input"), clear = el("input"); input.type = "password"; input.autocomplete = "new-password"; input.placeholder = "Leave blank to keep saved value"; input.setAttribute("aria-label", key);
+          clear.type = "checkbox"; clear.setAttribute("aria-label", `Clear ${key}`); clear.addEventListener("change", () => { input.disabled = clear.checked; input.placeholder = clear.checked ? "Will be cleared" : "Leave blank to keep saved value"; });
+          const c = el("span", "plugin-env-clear"); c.append(clear, document.createTextNode("Clear"));
+          label.append(input, c); fields.append(label); values[key] = input; values[key].clear = clear;
+        });
+        details.append(fields, button("Save environment", async () => { const env = Object.fromEntries(Object.entries(values).filter(([,input]) => input.clear.checked || input.value !== "").map(([key,input]) => [key, input.clear.checked ? null : input.value])); const r = await call("plugin_set_env", { id: plugin.id, values: env }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = "Environment saved"; Object.values(values).forEach((input) => { input.value = ""; input.clear.checked = false; input.disabled = false; }); } })); item.append(details);
       }
       const actions = el("div", "plugin-actions");
       actions.append(button("Run now", async () => { message.className = "msg"; message.textContent = `Running ${plugin.name}…`; const r = await call("plugin_run", { id: plugin.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { const out = r.output || "Plugin ran with no output"; message.textContent = out.slice(0, 2000); load(); } }), button("Remove", async () => { const r = await call("plugin_remove", { id: plugin.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.textContent = `${plugin.name} removed`; load(); } }, true));

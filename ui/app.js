@@ -29,9 +29,11 @@
   const native = (name) => { try { return window.__TAURI__.core.invoke(name).catch(() => {}); } catch (_) { return null; } };
   const closeWindow = () => native("close_window");
   const ok = (v) => v != null && !v.__error;
+  /** For actions: many commands answer null on success, so only an error object counts as failure. */
+  const done = (v) => !(v && v.__error);
   const errText = (v) => (v && v.__error) || "Failed";
-  /** Shows the outcome of a call in a .msg line: `text` when it worked, the error otherwise. */
-  const say = (n, r, text) => { n.className = ok(r) ? "msg" : "msg err"; n.textContent = ok(r) ? text : errText(r); };
+  /** Shows the outcome of an action in a .msg line: `text` when it worked, the error otherwise. */
+  const say = (n, r, text) => { n.className = done(r) ? "msg" : "msg err"; n.textContent = done(r) ? text : errText(r); };
   // View preferences live in web storage, shared by the dashboard and the settings window.
   const pref = (k, d) => { try { return localStorage.getItem("bw-" + k) || d; } catch (_) { return d; } };
   const setPref = (k, v) => { try { localStorage.setItem("bw-" + k, v); } catch (_) { /* private mode */ } };
@@ -88,6 +90,7 @@
     }
     if (t || record.vars) { setPref("theme", t ? t.id : "system"); setPref("theme-install", marker); applyTheme(); }
   }
+  window.__applyInstalledTheme = (r) => applyInstalledTheme(r); // the plugin gallery installs themes too (#82)
   // ------------------------------------------------------------ Christmas lights (Settings › Appearance)
   // The bulbs of the string that hangs across the top of the window. The wire is drawn by CSS
   // (`.lights::before`, one stretched SVG); the bulbs are placed here, on the same curve, so they
@@ -147,7 +150,12 @@
     try { window.__TAURI__.core.invoke("set_theme", { mode: scheme || "auto" }).catch(() => {}); } catch (_) { /* mock */ }
   }
   function applyMotion() { document.documentElement.dataset.motion = pref("animation", "snappy"); }
-  addEventListener("storage", (e) => { if (!e.key || /^bw-(theme|appearance|accent|textsize|density|customtheme)$/.test(e.key)) applyTheme(); if (!e.key || e.key === "bw-animation") applyMotion(); });
+  // Another window changed a preference: apply it here too, now (#120).
+  addEventListener("storage", (e) => {
+    if (!e.key || /^bw-(theme|appearance|accent|textsize|density|customtheme|lights)$/.test(e.key)) applyTheme();
+    if (!e.key || e.key === "bw-animation") applyMotion();
+    if (!e.key || /^bw-(view|cards|tiles|tile-order|tilesize|units|temp)$/.test(e.key)) { syncUnits(); if (typeof lastDash !== "undefined" && lastDash) scheduleRender(lastDash); }
+  });
   /** "Alt+Cmd+Comma" → "⌥⌘,". */
   const KEYSYM = { Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Minus: "-", Equal: "=", Backquote: "`", Space: "Space" };
   const accelText = (a) => (!a ? "Off" : a.split("+").map((p) => ({ Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Cmd: "⌘" })[p] || KEYSYM[p] || p.replace(/^(Key|Digit)/, "")).join(""));
@@ -236,6 +244,8 @@
 
   // ------------------------------------------------------------ icons (24px, stroked)
   const ICON = {
+    more: '<circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/>',
+    bolt: '<path d="M13 2.5 4.8 13.4h6.4L10 21.5l8.2-10.9h-6.4z"/>',
     gauge: '<path d="M4.6 17a8.5 8.5 0 1 1 14.8 0"/><path d="M12 13.5l3.6-4.2"/><circle cx="12" cy="14.6" r="1.2"/>',
     globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.9 3 2.9 15 0 18M12 3c-2.9 3-2.9 15 0 18"/>',
     list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.6" cy="6" r=".9"/><circle cx="4.6" cy="12" r=".9"/><circle cx="4.6" cy="18" r=".9"/>',
@@ -407,6 +417,8 @@
   const wifiBars = (rssi) => rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : rssi >= -85 ? 1 : 0;
   // Battery estimates are usually under an hour: "47m", not "0h 47m".
   const hm = (m) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`);
+  /** The healthiest ping target (lowest loss, then latency), like the menu bar and `topframe status`; the first one when none answers. */
+  const bestTarget = (ts) => (ts || []).filter((t) => t.last != null).sort((a, b) => a.loss - b.loss || a.last - b.last)[0] || (ts || [])[0] || null;
   // [id, label, (snapshot, dash) => [value, detail, "" | "warn" | "bad"] or null when there is no data]
   const TILES = [
     ["cpu", "CPU", (s) => [pct(s.cpu), `${pct(s.cpu_user)} user · ${pct(s.cpu_system)} system`, lvl(s.cpu)]],
@@ -414,7 +426,7 @@
     ["gpu", "GPU", (s) => (s.gpu == null ? null : [pct(s.gpu), s.gpu_temp != null ? tmp(s.gpu_temp) : s.gpu_name || "Graphics", lvl(s.gpu)])],
     ["disk", "Disk", (s) => { const p = (100 * s.disk_used) / Math.max(1, s.disk_total); return [pct(p), `${gbn(Math.max(0, s.disk_total - s.disk_used))} GB free`, lvl(p, 85, 95)]; }],
     ["batt", "Battery", (s, d) => { const b = s.battery; if (!b) return null; const lowBattery = !b.on_ac && !b.charging, threshold = d.battery_low_pct ?? d.alerts?.battery_low ?? 20, low = lowBattery && b.percent <= Math.max(5, Math.floor(threshold / 2)) ? "bad" : lowBattery && b.percent <= threshold ? "warn" : ""; const status = b.full ? "Charged" : b.charging ? (b.minutes != null ? hm(b.minutes) + " to full" : "Charging") : b.plugged && !b.on_ac ? "On battery (plugged)" : b.plugged ? "Plugged in" : b.minutes != null ? hm(b.minutes) + " left" : "On battery"; return [pct(b.percent), status, low]; }],
-    ["ping", "Ping", (s, d) => { const t = d.ping.targets[0]; if (!t) return null; const warn = d.loss_warn_pct ?? 3, bad = d.loss_bad_pct ?? 10; return [ms(t.last), `${t.host} · ${t.loss.toFixed(t.loss > 0 && t.loss < 1 ? 1 : 0)}% loss`, t.last == null && t.samples ? "bad" : t.loss >= bad ? "bad" : t.loss >= warn || t.last > (d.ping_warn_ms || 200) ? "warn" : ""]; }],
+    ["ping", "Ping", (s, d) => { const t = bestTarget(d.ping && d.ping.targets); if (!t) return null; const warn = d.loss_warn_pct ?? 3, bad = d.loss_bad_pct ?? 10; return [ms(t.last), `${t.host} · ${t.loss.toFixed(t.loss > 0 && t.loss < 1 ? 1 : 0)}% loss`, t.last == null && t.samples ? "bad" : t.loss >= bad ? "bad" : t.loss >= warn || t.last > (d.ping_warn_ms || 200) ? "warn" : ""]; }],
     ["down", "Download", (s) => [rate(s.net_down) + "/s", "Today " + size(s.today_down), ""]],
     ["up", "Upload", (s) => [rate(s.net_up) + "/s", "Today " + size(s.today_up), ""]],
     ["temp", "CPU temp", (s) => (s.cpu_temp == null ? null : [tmp(s.cpu_temp), "", lvl(s.cpu_temp, 85, 95)])],
@@ -498,7 +510,7 @@
       ["eyeoff", "--gpu-b", "Hide menu bar icons", "⌥⌘,", async () => did("Icons hidden")(await call("hide_mode", { mode: "hidden" }))],
       ["eyeoff", "--gpu-b", "Reveal hidden icons", "", async () => did("Icons revealed")(await call("hide_mode", { mode: "revealed" }))],
       ["eyeoff", "--gpu-b", "Show every icon", "⌃⌥⌘,", async () => did("All icons shown")(await call("hide_mode", { mode: "all" }))],
-      ["activity", "--ping-a", "Run a speed test", "", () => { selectTab("tools"); setTimeout(() => $$("#p-tools button").find((b) => /speed test/i.test(b.textContent))?.click(), 80); }],
+      ["activity", "--ping-a", "Run a speed test", "", () => { selectTab("net"); setTimeout(() => $$("#p-net button").find((b) => /run speed test/i.test(b.textContent))?.click(), 80); }],
       ["globe", "--net-b", "Flush the DNS cache", "", async () => did("DNS cache flushed")(await call("dns_flush"))],
       ["archive", "--misc-a", "Copy stats as text", "", async () => toast(lastDash && (await copyText(tileText(lastDash))) ? "Copied" : "Could not copy")],
       ["list", "--mem-a", "Open Activity Monitor", "", () => call("open_activity_monitor")],
@@ -530,7 +542,7 @@
   const mediaCmd = async (action) => {
     const p = await call("now_playing");
     if (!ok(p) || !p) { toast("Music and Spotify are not playing"); return; }
-    const r = await call("media", { app: p.app, action }); toast(ok(r) ? p.app : errText(r));
+    const r = await call("media", { app: p.app, action }); toast(done(r) ? p.app : errText(r));
   };
   function palette() {
     const app = $(".app"); if (!app || $(".cmdk", app)) return;
@@ -688,7 +700,8 @@
 
   function setupDragOrder(container, selector, key) {
     const children = () => $$(selector, container);
-    const saveOrder = () => setPref(key, children().map((n) => n.dataset.orderId).join(","));
+    // The new order is already on screen: update swap()'s key too, or the next tick rebuilds every node.
+    const saveOrder = () => { const ids = children().map((n) => n.dataset.orderId); setPref(key, ids.join(",")); if (container.dataset.k != null) container.dataset.k = ids.join(); };
     const applySaved = () => { const order = pref(key, "").split(",").filter(Boolean); for (const id of order) { const n = children().find((x) => x.dataset.orderId === id); if (n) container.append(n); } };
     children().forEach((n) => {
       if (n.dataset.orderReady) return; n.dataset.orderReady = "1";
@@ -742,14 +755,13 @@
     ov.tiles.classList.toggle("compact", pref("tilesize", "") === "compact");
     swap(ov.tiles, rows.map((r) => r[0]).join() || "-", () => rows.length
       ? rows.map(([id, label]) => {
-        const t = tpl(`<button class="tile" draggable="true"><small></small><b></b><span></span><i class="drag-grip" aria-hidden="true"></i></button>`); t.dataset.id = id; t.dataset.orderId = id; t.tabIndex = 0; t.firstChild.textContent = label; t.title = "Drag to reorder · click for details";
-        t.title = id === "ping" ? "Open the Network tab" : "Show the details"; t.addEventListener("click", () => openTile(id)); return t;
+        const t = tpl(`<button class="tile" draggable="true"><small></small><b></b><span></span><i class="drag-grip" aria-hidden="true"></i></button>`); t.dataset.id = id; t.dataset.orderId = id; t.tabIndex = 0; t.firstChild.textContent = label; t.title = (id === "ping" ? "Open the Network tab" : "Show the details") + " · drag to reorder"; t.addEventListener("click", () => openTile(id)); return t;
       })
       : [el("div", "sub", "No tiles picked. Use Customize to choose them.")]);
     if (ov.tiles.children.length && ov.tiles.firstElementChild?.classList.contains("tile")) setupDragOrder(ov.tiles, ".tile[data-order-id]", "tile-order");
     rows.forEach(([, , [big, small, lv]], i) => {
       const t = ov.tiles.children[i]; set(t.children[1], big); set(t.children[2], small || "");
-      const cls = "tile" + (lv ? " " + lv : ""); if (t.className !== cls) t.className = cls;
+      t.classList.toggle("warn", lv === "warn"); t.classList.toggle("bad", lv === "bad"); // keeps .flash/.dragging
     });
   }
 
@@ -762,8 +774,9 @@
       setTimeout(() => { if (tools.hideFind) { tools.hideFind.scrollIntoView({ block: "center" }); tools.hideFind.focus(); tools.hideFind.select(); } }, 60);
       return;
     }
-    const tab = { ping: "net", timer: "tools" }[m];
-    if (tab) { selectTab(tab, true); return; }
+    const dest = { ping: "net", timer: "tools" }[m];
+    if (dest) { selectTab(dest, true); return; }
+    if (tab !== "ov") selectTab("ov", true);
     if (pref("view", "detailed") === "simple") {
       const t = $(`#p-ov .tile[data-id=${m === "net" ? "down" : m}]`);
       if (t) { t.classList.add("flash"); setTimeout(() => t.classList.remove("flash"), 1300); }
@@ -915,7 +928,7 @@
         });
       }
     }
-    const x = s.sensors, has = x && (x.fans.length || x.power.length || x.cpu_mhz.length);
+    const x = s.sensors, has = x && (x.fans.length || x.power.length || x.cpu_mhz.length || x.voltage?.length || x.current?.length || x.gpu_mhz != null || x.system_w != null);
     if (on(ov.pwr)) { hide(ov.pwr, !has); if (has) updatePower(x); }
     if (on(ov.bt)) {
       hide(ov.bt, !s.bluetooth.length);
@@ -1116,12 +1129,20 @@
     if (signal === "kill" && !confirm(`Force-kill ${clean(r.name)} (pid ${r.pid})? Unsaved work may be lost.`)) return;
     const x = await call("proc_signal", { pid: r.pid, signal }); toast(ok(x) ? `${clean(r.name)}: ${label.toLowerCase()}` : errText(x));
   }, `mini${danger ? " danger" : ""}`);
-  const reniceControl = (r) => { const w = el("span", "proc-nice"), n = el("input"); n.type = "number"; n.min = -20; n.max = 20; n.value = 0; n.title = "Priority (-20 higher, 20 lower)"; n.setAttribute("aria-label", `Priority for ${r.name}`); const b = btn("Set priority", async () => { const x = await call("proc_renice", { pid: r.pid, nice: Math.max(-20, Math.min(20, Number(n.value) || 0)) }); toast(ok(x) ? `${clean(r.name)} priority updated` : errText(x)); }, "mini"); w.append(n, b); return w; };
+  const reniceControl = (r) => {
+    const w = el("span", "proc-nice"), n = el("input"); n.type = "number"; n.min = 0; n.max = 20; n.step = 1; n.value = 10;
+    n.title = "Lower this process's priority: 0 normal, 20 lowest. Raising priority needs an administrator, so it is not offered."; n.setAttribute("aria-label", `Priority for ${r.name}`);
+    const b = btn("Set priority", async () => {
+      const v = Number(n.value);
+      if (n.value.trim() === "" || !Number.isInteger(v) || v < 0 || v > 20) { toast("Enter a priority from 0 to 20 (higher is lower priority)"); return; }
+      const x = await call("proc_renice", { pid: r.pid, nice: v }); toast(done(x) ? `${clean(r.name)} priority ${v}` : errText(x));
+    }, "mini"); w.append(n, b); return w;
+  };
 
   async function pollProcs() {
     if (window.__hidden) return; // closed but kept ready: no process table reads nobody sees
     const p = await call("procs");
-    if (!ok(p)) return;
+    if (!ok(p) || tab !== "proc" || window.__hidden) return; // the tab changed while the sample ran
     const host = $("#p-proc");
     if (p.error) { if (!tools.procErr) { tools.procErr = el("div", "msg err"); host.prepend(tools.procErr); } set(tools.procErr, p.error); }
     else if (tools.procErr) { tools.procErr.remove(); tools.procErr = null; }
@@ -1134,7 +1155,8 @@
       c = procCards[title] = card(title, ico, a, b); c.key = key; c.vals = []; c.qbs = [];
       if (!rows.length) { c.append(el("div", "sub", "Nothing to show")); return c; }
       const l = el("div", "list");
-      rows.forEach((r) => { const li = liRow(clean(r.name), f(r)), q = quitBtn(r); li.title = "pid " + r.pid; li.tabIndex = 0; li.classList.add("proc-row"); c.vals.push(li.lastChild); c.qbs.push(q); li.insertBefore(wrapEl("pill proc-actions", q, signalBtn(r, "stop", "Pause"), signalBtn(r, "cont", "Resume"), signalBtn(r, "term", "TERM", true), signalBtn(r, "kill", "KILL", true), reniceControl(r)), li.lastChild); l.append(li); });
+      rows.forEach((r) => { const li = liRow(clean(r.name), f(r)), q = quitBtn(r); li.title = "pid " + r.pid; li.tabIndex = 0; li.classList.add("proc-row"); c.vals.push(li.children[1]); c.qbs.push(q); const more = btn("", () => { const open = li.classList.toggle("open"); more.setAttribute("aria-expanded", open); }, "mini qb more", "more"); more.setAttribute("aria-label", `More actions for ${clean(r.name)}`); more.setAttribute("aria-expanded", "false"); more.title = "Pause, resume, terminate or deprioritize";
+        li.insertBefore(wrapEl("qbs", q, more), li.lastChild); li.append(wrapEl("pill proc-actions", signalBtn(r, "stop", "Pause"), signalBtn(r, "cont", "Resume"), signalBtn(r, "term", "TERM", true), signalBtn(r, "kill", "KILL", true), reniceControl(r))); l.append(li); });
       c.append(l); return c;
     };
     let live = $("#proc-live");
@@ -1173,29 +1195,37 @@
     const sec = (title, one) => { const s = el("section", "tsec" + (one ? " one" : "")); s.append(el("h2", "", title)); p.append(s); return s; };
     tools.sec = { mode: sec("Mode", true), focus: sec("Focus"), power: sec("Power"), bar: sec("Menu bar and Mac"), agents: sec("Agents") };
     const speed = card("Speed test", "gauge", "--net-a", "--cpu-b"), sRow = el("div", "pill"), sRes = el("div");
-    const sOut = el("div", "msg", "Measures download, then upload, with Apple's networkQuality and tells you what limits you: Wi-Fi, the line, or bufferbloat. About 30 s; fast lines use 1 GB or more.");
+    const sOut = el("div", "msg", "Measures download, then upload, with Apple's networkQuality and reports throughput and latency under load. About 30–60 s; fast lines use 1 GB or more.");
     const lat = (v) => (v == null ? "—" : ms(v));
+    const mbps = (v) => (Number.isFinite(v) ? `${v.toFixed(0)} Mbit/s` : "—");
     const showSpeed = (r) => {
       const g = r.grade;
       sRes.replaceChildren(...(g ? [chip("Bufferbloat " + g, /^[CDF]/.test(g) ? "bad" : g === "B" ? "warn" : "")] : []), kvEl([
-        ["Download", `${r.down_mbps.toFixed(0)} Mbit/s`], ["Upload", `${r.up_mbps.toFixed(0)} Mbit/s`],
+        ["Download", mbps(r.down_mbps)], ["Upload", mbps(r.up_mbps)],
         ["Latency idle", lat(r.rtt_ms)], ["While downloading", lat(r.down_lat_ms)], ["While uploading", lat(r.up_lat_ms)],
         r.wifi_link ? ["Wi-Fi link", `${r.wifi_link.toFixed(0)} Mbit/s · ${r.wifi_rssi} dBm · ${bandText(r.wifi_band)}`] : null,
-        ["Connection", `${r.kind || "unknown"}${r.iface ? " (" + r.iface + ")" : ""} · ${(r.data_mb || 0).toFixed(0)} MB used`]]));
+        ["Connection", `${r.kind || "unknown"}${r.iface ? " (" + r.iface + ")" : ""} · ${Number.isFinite(r.data_mb) ? r.data_mb.toFixed(0) + " MB used" : "data used unknown"}`]]));
     };
-    sRow.append(btn("Run speed test", async (b) => {
-      b.disabled = true; sOut.className = "msg"; sRes.replaceChildren(); const t0 = Date.now();
-      const tk = setInterval(() => (sOut.textContent = `Measuring ${Date.now() - t0 < 14000 ? "download" : "upload"}… ${Math.round((Date.now() - t0) / 1000)} s`), 500);
-      const r = await call("speed_test"); clearInterval(tk); b.disabled = false;
-      say(sOut, r, ok(r) && (r.verdict || ""));
+    // networkQuality reports no phases while it runs, so the line shows elapsed time only (#64).
+    const runSpeed = async (b, force) => {
+      b.disabled = true; cancel.hidden = false; sOut.className = "msg"; sRes.replaceChildren(); const t0 = Date.now();
+      const tk = setInterval(() => (sOut.textContent = `Measuring… ${Math.round((Date.now() - t0) / 1000)} s`), 500);
+      const r = await call("speed_test", force ? { force: true } : null); clearInterval(tk); b.disabled = false; cancel.hidden = true;
+      say(sOut, r, ok(r) && (r.verdict || "Done"));
+      if (!ok(r) && /metered/i.test(errText(r))) sOut.append(" ", btn("Run anyway", () => runSpeed(b, true), "mini"));
       if (ok(r)) { showSpeed(r); saveSpeed(r); drawSpeed(); }
-    }, "primary", "play"));
+    };
+    const run = btn("Run speed test", (b) => runSpeed(b, false), "primary", "play");
+    const cancel = btn("Cancel", async () => { const r = await call("speed_test_cancel"); if (!done(r)) toast(errText(r)); }, "danger"); cancel.hidden = true;
+    sRow.append(run, cancel);
     const speedHist = el("div", "list");
-    const histGet = () => { try { return JSON.parse(localStorage.getItem("bw-speed") || "[]"); } catch (_) { return []; } };
-    const saveSpeed = (r) => { try { localStorage.setItem("bw-speed", JSON.stringify([{ t: Date.now(), d: r.down_mbps, u: r.up_mbps, g: r.grade }, ...histGet()].slice(0, 8))); } catch (_) { /* private mode */ } };
+    const num = (v) => typeof v === "number" && Number.isFinite(v);
+    // Old or hand-edited history must never break the Tools tab (#70, #92): keep only well-formed rows.
+    const histGet = () => { try { const rows = JSON.parse(localStorage.getItem("bw-speed") || "[]"); return Array.isArray(rows) ? rows.filter((x) => x && num(x.t) && num(x.d) && (x.u == null || num(x.u))) : []; } catch (_) { return []; } };
+    const saveSpeed = (r) => { if (!num(r.down_mbps)) return; try { localStorage.setItem("bw-speed", JSON.stringify([{ t: Date.now(), d: r.down_mbps, u: num(r.up_mbps) ? r.up_mbps : null, g: r.grade || null }, ...histGet()].slice(0, 8))); } catch (_) { /* private mode */ } };
     const drawSpeed = () => {
       const h = histGet().slice(0, 5);
-      speedHist.replaceChildren(...(h.length ? [el("div", "sub", "Recent results")] : []), ...h.map((x) => liRow(new Date(x.t).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }), `↓ ${x.d.toFixed(0)} · ↑ ${x.u.toFixed(0)} Mbit/s${x.g ? " · " + x.g : ""}`)));
+      speedHist.replaceChildren(...(h.length ? [el("div", "sub", "Recent results")] : []), ...h.map((x) => liRow(new Date(x.t).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }), `↓ ${x.d.toFixed(0)} · ↑ ${num(x.u) ? x.u.toFixed(0) : "—"} Mbit/s${x.g ? " · " + x.g : ""}`)));
     };
     drawSpeed();
     speed.append(sRow, sOut, sRes, speedHist);
@@ -1229,7 +1259,7 @@
     tr.append(trRow, trMsg, trOut);
 
     const nRow = el("div", "pill"), nMsg = el("div", "msg");
-    nRow.append(btn("Flush DNS cache", async (b) => { b.disabled = true; nMsg.className = "msg"; nMsg.textContent = "Waiting for authorization…"; const r = await call("dns_flush"); b.disabled = false; say(nMsg, r, r); }), el("span", "sub", "Fixes sites that still load from an old address"));
+    nRow.append(btn("Flush DNS cache", async (b) => { b.disabled = true; nMsg.className = "msg"; nMsg.textContent = "Waiting for authorization…"; const r = await call("dns_flush"); b.disabled = false; say(nMsg, r, "DNS cache flushed"); }), el("span", "sub", "Fixes sites that still load from an old address"));
     $("#dns-card").append(nRow, nMsg);
 
     const awake = card("Keep awake", "power", "--disk-a", "--disk-b", ""), aRow = el("div", "pill");
@@ -1275,14 +1305,14 @@
     tools.timerVal = timer.cv;
     [5, 10, 25, 45].forEach((m) => tRow.append(btn(m + " min", () => call("timer_start", { secs: m * 60 }))));
     tools.timerMore = btn("+5 min", () => { const left = (lastDash && lastDash.timer && lastDash.timer[0]) || 0; call("timer_start", { secs: left + 300 }); });
-    tools.timerStop = btn("Stop", () => call("timer_stop"), "danger");
+    tools.timerStop = btn("Stop", async () => { const r = await call("timer_stop"); if (!done(r)) toast(errText(r)); }, "danger");
     tRow.append(tools.timerMore, tools.timerStop);
     const tIn = el("input"), tCustom = el("div", "pill"); tIn.type = "text"; tIn.placeholder = "Minutes, or until 18:30"; tIn.style.flex = "1";
     const startTimer = async () => { const m = minutesFrom(tIn.value); if (m == null) { toast("Type minutes (45) or a time (18:30)"); return; } const r = await call("timer_start", { secs: m * 60 }); toast(ok(r) ? `Timer: ${dur(m * 60)}` : errText(r)); };
     tIn.addEventListener("keydown", (e) => { if (e.key === "Enter") startTimer(); });
     tCustom.append(tIn, btn("Start", startTimer));
     timer.append(tRow, tCustom, el("div", "sub", "Notifies you when it ends. Add the Timer module to the menu bar to watch it count down."));
-    const pomo = (work, rest, rounds) => async () => { const r = await call("pomodoro_start", { work, rest, rounds }); toast(ok(r) ? `Pomodoro: ${work} min of focus` : errText(r)); };
+    const pomo = (work, rest, rounds) => async () => { const r = await call("pomodoro_start", { work, rest, rounds }); toast(done(r) ? `Pomodoro: ${work} min of focus` : errText(r)); };
     const pmRow = el("div", "pill"); pmRow.style.marginTop = "10px"; tools.pomoInfo = el("div", "sub");
     pmRow.append(btn("Pomodoro 25 / 5", pomo(25, 5, 4)), btn("50 / 10", pomo(50, 10, 3)));
     timer.append(pmRow, tools.pomoInfo);
@@ -1304,7 +1334,7 @@
     // Now playing (Music or Spotify, whichever plays; neither is ever launched).
     const np = card("Now playing", "music", "--gpu-a", "--gpu-b"), npInfo = el("div", "grow"), npRow = el("div", "np");
     let npApp = "";
-    const media = (action) => async () => { if (!npApp) return; const r = await call("media", { app: npApp, action }); if (!ok(r)) toast(errText(r)); setTimeout(tools.npRefresh, 350); };
+    const media = (action) => async () => { if (!npApp) return; const r = await call("media", { app: npApp, action }); if (!done(r)) toast(errText(r)); setTimeout(tools.npRefresh, 350); };
     npRow.append(npInfo, btn("⏮", media("previous"), "mini"), btn("⏯", media("playpause"), "mini"), btn("⏭", media("next"), "mini"));
     np.append(npRow); np.hidden = true;
     tools.npRefresh = async () => {
@@ -1317,7 +1347,7 @@
     // Network tools: is a port open, what does a name resolve to, wake a Mac or PC on the LAN.
     const nt = card("Network tools", "wrench", "--ping-a", "--net-b"), ntMsg = el("div", "msg"), ntOut = el("div", "list");
     const ntHost = el("input"), ntPort = el("input"), wol = el("input");
-    ntHost.type = "text"; ntHost.placeholder = "example.com"; ntHost.style.flex = "1"; ntHost.setAttribute("aria-label", "Host");
+    ntHost.type = "text"; ntHost.value = pref("nt-host", "example.com"); ntHost.placeholder = "example.com"; ntHost.addEventListener("change", () => setPref("nt-host", ntHost.value.trim())); ntHost.style.flex = "1"; ntHost.setAttribute("aria-label", "Host");
     ntPort.type = "number"; ntPort.min = 1; ntPort.max = 65535; ntPort.value = 443; ntPort.style.cssText = "flex:none;width:84px"; ntPort.setAttribute("aria-label", "Port");
     wol.type = "text"; wol.placeholder = "MAC address  aa:bb:cc:dd:ee:ff"; wol.style.flex = "1"; wol.value = pref("wol", ""); wol.setAttribute("aria-label", "MAC address to wake");
     const busy = async (b, text, f) => { b.disabled = true; ntMsg.className = "msg"; ntMsg.textContent = text; try { await f(); } finally { b.disabled = false; } };
@@ -1335,7 +1365,7 @@
       const sorted = [...(Array.isArray(rows) ? rows : [])].sort((a, b) => (a.median_ms ?? Infinity) - (b.median_ms ?? Infinity));
       dnsOut.replaceChildren(...sorted.map((x, i) => {
         const line = liRow(`${x.resolver || x.key || x.server}${i === 0 ? " · fastest" : ""}`, `${x.median_ms == null ? "No result" : ms(x.median_ms)} median · ${x.samples || 0} samples`);
-        if (i === 0 && x.key) line.append(btn("Use fastest", async () => { const r = await call("dns_set", { key: x.key }); say(ntMsg, r, "Fastest resolver selected"); }, "mini"));
+        if (i === 0 && x.key && x.key !== "default" && x.median_ms != null) line.append(btn("Use fastest", async (b) => { b.disabled = true; const r = await call("dns_set", { preset: x.key }); b.disabled = false; say(ntMsg, r, "Fastest resolver selected"); if (done(r)) loadDns(); }, "mini"));
         return line;
       })); say(ntMsg, rows, sorted.length ? `Ranked ${sorted.length} resolvers` : "No resolvers tested");
     })));
@@ -1431,7 +1461,7 @@
     const rows = ok(sessions) ? [...(sessions.active || []), ...(sessions.recent || [])].slice(0, 12) : [];
     tools.agentCards.agentList.replaceChildren(...(rows.length ? rows.map((s) => { const duration = s.duration_secs == null ? "active" : dur(s.duration_secs); const peaks = `CPU ${pct(s.peak_cpu_pct)} · GPU ${pct(s.peak_system_gpu_pct)}`; const flags = s.thermal_throttling_observed ? " · thermal throttling" : ""; return liRow(`${s.name}${s.working ? " · working" : ""}${flags}`, `${duration} · ${peaks}`); }) : [liRow(ok(sessions) ? "No recent agent sessions" : errText(sessions), "")]));
     const calls = ok(log) && Array.isArray(log) ? log.slice(-12).reverse() : [];
-    tools.agentCards.auditList.replaceChildren(...(calls.length ? calls.map((x) => liRow(new Date(x.ts).toLocaleTimeString() + " · " + x.tool, x.success ? "OK" : "Failed")) : [liRow(ok(log) ? "No tool calls recorded" : errText(log), "")]));
+    tools.agentCards.auditList.replaceChildren(...(calls.length ? calls.map((x) => liRow(new Date(x.ts * 1000).toLocaleTimeString() + " · " + x.tool, x.success ? "OK" : "Failed")) : [liRow(ok(log) ? "No tool calls recorded" : errText(log), "")]));
   }
 
   let dvrRows = [], dvrIndex = 0, historyLoaded = false;
@@ -1515,19 +1545,20 @@
     applyInstalledTheme(d.theme_install);
     lastDash = d;
     platformNote(d.platform);
-    const p = d.ping, first = p.targets.find((t) => t.last != null), state = p.captive.state, s = d.snap;
-    let cls = "off", txt = "No data";
+    const p = d.ping || { targets: [], captive: {} }, best = bestTarget(p.targets), first = best && best.last != null ? best : null, state = (p.captive || {}).state, s = d.snap;
+    let cls = "off", txt = "No data", st0 = "Network details (2)";
     if (d.paused) { cls = "off"; txt = "Paused"; }
-    else if (state === "offline" || (p.targets.length && !first && p.targets[0].samples > 0)) { cls = "bad"; txt = "Offline"; }
+    else if (state === "offline" || (best && !first && best.samples > 0)) { cls = "bad"; txt = "Offline"; }
     else if (state === "portal") { cls = "warn"; txt = "Sign-in needed"; }
-    else if (first) { const warn = d.loss_warn_pct ?? 3, bad = d.loss_bad_pct ?? 10; cls = first.loss >= bad ? "bad" : first.loss >= warn ? "warn" : ""; txt = ms(first.last); }
+    else if (first) { const warn = d.loss_warn_pct ?? 3, bad = d.loss_bad_pct ?? 10; cls = first.loss >= bad ? "bad" : first.loss >= warn ? "warn" : ""; txt = ms(first.last); st0 = `${first.host} · ${first.loss.toFixed(first.loss > 0 && first.loss < 1 ? 1 : 0)}% loss`; }
     const st = $("#status"), sc = "status " + cls; if (st.className !== sc) st.className = sc;
-    set($("#status-txt"), txt);
+    set($("#status-txt"), txt); if (st.title !== st0) st.title = st0;
     set($("#sub"), d.paused ? "Monitoring paused" : `${s.host || "This Mac"}${s.uptime ? " · up " + uptime(s.uptime) : ""}`);
     const pb = $("#b-pause"); const want = d.paused ? "play" : "pause"; if (pb.dataset.s !== want) { pb.dataset.s = want; pb.innerHTML = icon(want) + (d.paused ? "Resume" : "Pause"); }
     if (tab === "tools") renderTools(d); // the Tools tab refreshes when it is opened (selectTab renders again)
     if (tab === "ov") updateOverview(d);
     if (tab === "net") renderNet(d);
+    if (pendingFocus) { const f = pendingFocus; pendingFocus = null; focusModule(f); }
   }
   // A portable build says what it cannot do yet, once, at the top of the dashboard. On macOS this
   // never renders: `platform.native` is true and no card is added.
@@ -1616,7 +1647,9 @@
   const LIVE = [[(o) => o, "paused"], [(o) => o, "bar_text_only"], [(o) => o.hide, "enabled"], [(o) => o.awake, "lid"], [(o) => o.awake, "agent_lid"]];
   let base = null;
   const snapLive = (o) => LIVE.map(([f, k]) => f(o)[k]);
-  async function saveNow() {
+  let saving = null;
+  function saveNow() { saving = saveOnce().finally(() => { saving = null; }); return saving; }
+  async function saveOnce() {
     saveTimer = null;
     const fresh = await call("settings_get");
     if (ok(fresh) && base) LIVE.forEach(([f, k], i) => { if (f(S)[k] === base[i]) f(S)[k] = f(fresh)[k]; });
@@ -1630,8 +1663,11 @@
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNow, 250);
   }
-  // Closing within the 250 ms wait must not lose the change.
-  addEventListener("pagehide", () => { if (saveTimer) { clearTimeout(saveTimer); call("settings_set", { settings: S }); } });
+  // Closing within the 250 ms wait, or while a save is in flight, must not lose the change (#95): the
+  // native close waits for this, and pagehide is only the fallback.
+  async function flushSave() { if (saveTimer) { clearTimeout(saveTimer); await saveNow(); } else if (saving) await saving; }
+  window.__flushAndClose = () => flushSave().finally(closeWindow);
+  addEventListener("pagehide", () => { if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; call("settings_set", { settings: S }); } });
   function flash(t) { const f = $("#saved"); if (!f) return; f.textContent = t; f.classList.add("on"); clearTimeout(flash.t); flash.t = setTimeout(() => f.classList.remove("on"), 1600); }
   function settingPath(o, k) {
     const visit = (v, path, seen = new Set()) => {
@@ -1784,12 +1820,13 @@
     ];
   }
 
-  const hourSel = (o, k) => choose(Array.from({ length: 24 }, (_, h) => [h, String(h).padStart(2, "0") + ":00"]), o, k);
+  // "to" may be 24 (midnight at the end of the day); the backend accepts 0-23 for "from" and 0-24 for "to" (#89).
+  const hourSel = (o, k, end) => choose(Array.from({ length: end ? 25 : 24 }, (_, h) => [h, h === 24 ? "24:00 (midnight)" : String(h).padStart(2, "0") + ":00"]), o, k);
   function alertsGroups() {
     const A = S.alerts, rule = (title, sub, key, suffix, min, max) => row(title, sub, amount(A, key, min, max, suffix));
     return [
       group("Notifications", row("Enable alerts", "Delivered through macOS notifications", onoff(A, "enabled")), rule("Quiet time between repeats", null, "cooldown_min", "min", 1, 1440),
-        row("Quiet hours", "No notifications from the first hour to the second. The same hour twice = off", wrapEl("pill", hourSel(A, "quiet_from"), el("span", "mut small", "to"), hourSel(A, "quiet_to")))),
+        row("Quiet hours", "No notifications from the first hour to the second. The same hour twice = off", wrapEl("pill", hourSel(A, "quiet_from"), el("span", "mut small", "to"), hourSel(A, "quiet_to", true)))),
       group("System",
         rule("CPU above", "Sustained, not a spike. 0 = off", "cpu_pct", "%", 0, 100), rule("…for at least", null, "cpu_secs", "s", 5, 3600),
         row("Memory pressure critical", null, onoff(A, "mem_critical")),
@@ -2197,15 +2234,16 @@
   const SECTION_FIELDS = {
     general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks"], dashboard: ["dvr_enabled", "agent_history", "leak_hours", "ui_keep_s"],
     menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds"],
-    alerts: ["alerts", "mode_auto"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip"],
+    alerts: ["alerts", "mode_auto"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "dns_auto_revert", "net_apps"],
     awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts"], lid: ["lid"], keys: ["hotkeys"], appearance: [] , about: []
   };
-  const sectionPrefKeys = { dashboard: ["view", "tilesize", "tiles", "cards", "card-order", "tile-order", "units", "temp"], appearance: ["theme", "appearance", "accent", "textsize", "density", "customtheme", "animation"] };
+  const sectionPrefKeys = { dashboard: ["view", "tilesize", "tiles", "cards", "card-order", "tile-order", "units", "temp"], appearance: ["theme", "appearance", "accent", "textsize", "density", "customtheme", "animation", "lights", "theme-install"] };
   function resetSection(id, refresh) {
     if (!DEFAULTS) return;
     (SECTION_FIELDS[id] || []).forEach((key) => { if (key in DEFAULTS) S[key] = JSON.parse(JSON.stringify(DEFAULTS[key])); });
-    const defaults = { view: "detailed", tilesize: "", tiles: TILE_DEFAULT, cards: "", "card-order": "", "tile-order": "", units: "bytes", temp: "c", theme: "system", appearance: "auto", accent: "", textsize: "100", density: "", customtheme: "", animation: "snappy" };
+    const defaults = { view: "detailed", tilesize: "", tiles: TILE_DEFAULT, cards: "", "card-order": "", "tile-order": "", units: "bytes", temp: "c", theme: "system", appearance: "auto", accent: "", textsize: "100", density: "", customtheme: "", animation: "snappy", lights: "", "theme-install": "" };
     (sectionPrefKeys[id] || []).forEach((key) => setPref(key, defaults[key]));
+    if (sectionPrefKeys[id]) { applyTheme(); applyMotion(); } // a reset is visible at once, not on the next tick (#79)
     if (refresh) saveNow().then(() => refresh());
   }
 
@@ -2260,19 +2298,28 @@
     // Search every section at once: rows whose text (or group title) matches, advanced ones included.
     const find = el("input"); find.type = "search"; find.className = "find side-find"; find.placeholder = "Search settings"; find.setAttribute("aria-label", "Search settings");
     shell.querySelector(".side").insertBefore(find, r.nav);
+    // Sections are built once per search, not per keystroke; the live ones (history, plugins, lid
+    // countdown) poll or fetch, so search lists them by name only and opens them on click (#88).
+    const LIVE_SECTIONS = new Set(["dvr", "plugins", "lid"]);
+    let index = null;
     const search = () => {
       const q = find.value.trim().toLowerCase();
-      if (!q) { show(cur); applyAdv(); return; }
+      if (!q) { index = null; show(cur); applyAdv(); return; }
       $$(".nav", shell).forEach((n) => n.classList.toggle("on", false));
       const parts = [el("h1", "", "Search"), el("p", "lead", "Settings matching “" + find.value.trim() + "”")];
-      SECTIONS.forEach(([id, title]) => {
-        const groups = BUILDERS[id]().filter((g) => {
+      if (!index) index = SECTIONS.map(([id, title]) => [id, title, LIVE_SECTIONS.has(id) ? null : BUILDERS[id]()]);
+      index.forEach(([id, title, built]) => {
+        if (!built) {
+          if (title.toLowerCase().includes(q)) { const h = el("button", "search-sec", title + " ›"); h.addEventListener("click", () => { find.value = ""; index = null; show(id); applyAdv(); }); parts.push(h); }
+          return;
+        }
+        const groups = built.filter((g) => {
           const head = $("h2", g), whole = !!head && head.textContent.toLowerCase().includes(q);
           let any = whole;
           $$(".set", g).forEach((rw) => { const m = whole || rw.textContent.toLowerCase().includes(q); rw.hidden = !m; any = any || m; });
           return any;
         });
-        if (groups.length) { const h = el("button", "search-sec", title + " ›"); h.addEventListener("click", () => { find.value = ""; show(id); applyAdv(); }); parts.push(h, ...groups); }
+        if (groups.length) { const h = el("button", "search-sec", title + " ›"); h.addEventListener("click", () => { find.value = ""; index = null; show(id); applyAdv(); }); parts.push(h, ...groups); }
       });
       if (parts.length === 2) parts.push(el("div", "empty", "Nothing matches. Try “ping”, “battery” or “shortcut”."));
       r.content.classList.add("adv-on", "q");
@@ -2286,7 +2333,9 @@
   }
 
   // ------------------------------------------------------------ boot
-  let clocksCache = null;
+  // World clocks live in the settings, which another window can change: re-read them every 5 s, and keep
+  // the last good list when a read fails instead of blanking the card (#109, #122).
+  let clocksCache = null, clocksAt = 0, clocksLast = [], pendingFocus = null;
   // The window stays hidden until the first frame exists (no white flash).
   // WebKit pauses requestAnimationFrame in a window that was never shown, so the timer is what
   // actually fires there (before, the window waited for the 2 s fallback in the tray process).
@@ -2305,20 +2354,22 @@
   async function tickOnce() {
     applyTheme();
     syncUnits();
-    clocksCache ??= call("settings_get"); // in parallel with the first dash
+    if (!clocksCache || Date.now() - clocksAt >= 5000) { clocksAt = Date.now(); clocksCache = call("settings_get"); } // in parallel with dash
+    const pending = clocksCache;
     const d = await call("dash");
     if (!ok(d)) { if (!lastDash) { set($("#sub"), "Can't reach the menu bar app"); shown(); } return; }
-    const s = await clocksCache;
-    d.clocks = ok(s) ? s.clocks || [] : [];
+    const s = await pending;
+    if (ok(s)) clocksLast = Array.isArray(s.clocks) ? s.clocks : []; else if (clocksCache === pending) clocksCache = null;
+    d.clocks = clocksLast;
     if (smart == null) { smart = ""; call("smart").then((r) => { if (ok(r) && r) smart = r; }); }
+    if (window.__FOCUS && !focusModule.done) { focusModule.done = true; pendingFocus = window.__FOCUS; }
     scheduleRender(d);
-    if (window.__FOCUS && !focusModule.done) { focusModule.done = true; focusModule(window.__FOCUS); }
     shown();
   }
   // A dashboard kept ready after closing comes back: fresh data first, then the window shows.
   window.__reopen = async (f) => {
     window.__hidden = false; shown.done = false; clocksCache = null; // world clocks may have changed meanwhile
-    if (f) { focusModule.done = true; focusModule(f); }
+    if (f) { focusModule.done = true; pendingFocus = f; } // applied after the fresh render, not under the old one (#121)
     await tickOnce(); // straight away, even if an older tick is still waiting for its answer
     const a = $(".app"); if (a) { a.style.animation = "none"; void a.offsetWidth; a.style.animation = ""; } // materialise again
   };

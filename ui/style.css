@@ -662,3 +662,30 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .large-text .lanes, .large-text .tiles, .large-text .togs { grid-template-columns: minmax(0, 1fr); }
 .large-text .settings-heading, .large-text .rings { flex-wrap: wrap; }
 .large-text .card, .large-text .group { overflow-wrap: anywhere; }
+
+/* ---------- 2.5: rows with actions, sub-headings, history charts, plugin env ---------- */
+.li .qbs { display: inline-flex; gap: 4px; margin-left: auto; margin-right: 8px; }
+.li .qb.more { padding: 1px 6px; }
+.li .qb.more .ic { width: 14px; height: 14px; }
+.li.open .qb, .li:focus-within .qb { opacity: 1; }
+.proc-row { flex-wrap: wrap; }
+.proc-row > .proc-actions { display: none; flex-basis: 100%; order: 9; margin: 6px 0 2px; gap: 4px; flex-wrap: wrap; align-items: center; }
+.proc-row.open > .proc-actions { display: flex; }
+.proc-nice { display: inline-flex; gap: 4px; align-items: center; margin-left: auto; }
+.proc-nice input { width: 52px; }
+.tool-subhead { margin: 16px 0 6px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--fg2); }
+.muted { color: var(--fg2); font-size: 12px; margin: 0 0 8px; line-height: 1.45; }
+.plugin-env { margin: 8px 0; }
+.plugin-env > summary { cursor: pointer; color: var(--fg2); font-size: 12px; font-weight: 600; list-style: none; }
+.plugin-env > summary::-webkit-details-marker { display: none; }
+.plugin-env > summary::before { content: "▸"; display: inline-block; width: 1em; transition: transform .15s; }
+.plugin-env[open] > summary::before { transform: rotate(90deg); }
+.plugin-env-fields { display: grid; gap: 6px; margin: 8px 0; }
+.plugin-env-fields label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; align-items: center; font-size: 12px; }
+.plugin-env-fields input { min-width: 0; width: 100%; }
+.history-chart { display: flex; align-items: flex-end; gap: 2px; height: 64px; margin: 10px 0 6px; }
+.history-mark { flex: 1 1 0; min-width: 1px; height: var(--v); background: linear-gradient(to top, var(--a, var(--accent)), var(--b, var(--accent))); border-radius: 2px 2px 0 0; opacity: .85; }
+.history-mark:hover { opacity: 1; }
+.history-detail { margin-top: 4px; }
+.plugin-env-fields label { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; }
+.plugin-env-clear { display: inline-flex; gap: 4px; align-items: center; color: var(--fg2); font-size: 11px; }

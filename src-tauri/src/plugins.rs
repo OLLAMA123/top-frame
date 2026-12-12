@@ -635,7 +635,12 @@ pub fn set_env(base: &Path, id: &str, values: &Value) -> Result<Value, String> {
         if !m.environment.iter().any(|allowed| allowed == key) {
             return Err(format!("environment variable {key} is not granted by plugin.json"));
         }
-        let value = value.as_str().ok_or("environment values must be text")?;
+        // null clears a saved value; "" keeps it (the field was left blank).
+        if value.is_null() {
+            safe.remove(key);
+            continue;
+        }
+        let value = value.as_str().ok_or("environment values must be text or null")?;
         if value.len() > 4096 || value.contains('\0') {
             return Err("environment value exceeds 4096 bytes or contains NUL".into());
         }
@@ -1067,6 +1072,18 @@ mod tests {
         assert!(!serde_json::to_string(&list(&base).unwrap()).unwrap().contains("private-test-value"));
         assert_eq!(fs::metadata(base.join("runner-test/.env.json")).unwrap().permissions().mode() & 0o777, 0o600);
         assert_eq!(fs::metadata(base.join("runner-test/.topframe-state.json")).unwrap().permissions().mode() & 0o777, 0o600);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn env_null_clears_a_saved_value_and_blank_keeps_it() {
+        let (root, source) = fixture(5, &["A", "B"], "#!/bin/sh\necho ok\n");
+        let base = root.join("store");
+        install(&base, source.to_str().unwrap()).unwrap();
+        set_env(&base, "runner-test", &json!({"A": "one", "B": "two"})).unwrap();
+        set_env(&base, "runner-test", &json!({"A": null, "B": ""})).unwrap();
+        let saved: Value = serde_json::from_slice(&fs::read(base.join("runner-test/.env.json")).unwrap()).unwrap();
+        assert_eq!(saved, json!({"B": "two"}));
         let _ = fs::remove_dir_all(root);
     }
 

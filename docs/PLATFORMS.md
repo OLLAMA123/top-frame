@@ -25,7 +25,7 @@ your machine" until you have run it.
 | Hide and reveal menu bar icons | yes | not applicable | not applicable |
 | Charge limit, lid action, power helper | yes | no | no |
 | Menu bar folders, layouts, app icons | yes | no | no |
-| Plugins | yes | needs a POSIX `sh`, not run in CI | needs `sh`, not run in CI |
+| Plugins | yes (in `sandbox-exec`) | no: plugins refuse to run without the macOS sandbox | no, same reason |
 | Dashboard shows only what the platform can do | yes | yes (the "Portable build" note lists the rest) | yes |
 
 `topframe platform` prints the same contract: the `capabilities()` values the dashboard reads.
@@ -42,9 +42,8 @@ your machine" until you have run it.
   off macOS for now. Totals and rates still work.
 - **Mac actions.** Dark mode, Finder toggles, Now Playing and Time Machine status are macOS only.
   The dashboard does not offer them on other platforms.
-- **Resource limits for plugins.** On Windows, plugin commands run without CPU, file size or open
-  file limits. Their timeout and their own process tree are still enforced. Plugin scripts need a
-  POSIX shell and are not tested on Windows.
+- **Plugins.** Plugin commands run only inside macOS's `sandbox-exec`. With no equivalent sandbox
+  wired up yet, Windows and Linux refuse to run them instead of running them unconfined.
 - **Private socket for `topframe mcp --socket`.** Stdio MCP works everywhere. The socket variant is
   Unix only.
 

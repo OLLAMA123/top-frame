@@ -45,6 +45,13 @@
 
 ---
 
+## What's new in 2.5
+
+The reliability release: about 60 audit issues fixed, new Swap, Thermal, Disk I/O and VPN tiles,
+one-click DNS switching, a cancellable speed test, an honest battery-wear band, and **preview builds
+for Windows and Linux** ([platform status](docs/PLATFORMS.md)). See
+[the release notes](CHANGELOG.md#250).
+
 ## Top Frame 2.0
 
 Create menu bar folders and display-triggered layout snapshots under **Settings → Hide Icons**.
@@ -375,7 +382,7 @@ How the pieces fit together, and what each process is allowed to do: **[docs/SEC
 - **Icon hiding is experimental.** It uses a private macOS 27 API (`MenuBarClientCore` assessment mode, the same mechanism Dimble relies on). The call is accepted on macOS 27.2.1 and the Hidden / Revealed / All switching works, but the visual result — including whether Top Frame's own items stay visible while others are hidden — is **not fully verified** by the author (no screen-recording or accessibility access while developing). Hotkeys, `topframe reveal` and `topframe://reveal-all` always work even if the icons are gone. Apple may change the API in any point release. Hiding can only work per app, as in Dimble, and running from an unbundled dev binary has no bundle id and hides its own items too.
 - **Not notarized.** The build is ad-hoc signed; see the Gatekeeper note above.
 - **Apple silicon first.** Release builds are universal but have only been tested on arm64.
-- **macOS only, for now.** Windows and Linux are in progress, not supported: the shared half (dashboard, settings, plugins, history, CLI, MCP) is written to be portable, but the crate does not compile for those targets yet, so there is no download for them. `topframe platform` prints what the build in front of you can actually do. See [docs/PLATFORMS.md](docs/PLATFORMS.md) for the state of the port and what 3.0 means.
+- **macOS first; Windows and Linux are previews.** Since 2.5 each release ships a Windows installer (`setup.exe`, `msi`) and Linux packages (`deb`, `AppImage`). They are built and tested in CI but not yet tried by hand, and they have one tray icon, no sensors, no icon hiding, no charge control and no plugins. `topframe platform` prints what the build in front of you can actually do. See [docs/PLATFORMS.md](docs/PLATFORMS.md).
 - **Some Control Center extras** (AirDrop, Focus, a running timer) are removed by macOS itself while hiding is active and return when it ends.
 - **Notifications** are delivered with `osascript`, so macOS attributes them to *Script Editor*.
 - **Wi-Fi network names** need a one-time Location Services permission (macOS rule); Top Frame never reads your location. Fan control is not offered.

@@ -17,6 +17,7 @@ until the dashboard opens, and no account or telemetry.
 
 | Release | What |
 | --- | --- |
+| **2.5.0** | The reliability release: the audit backlog fixed, four community PRs merged, new tiles, one-click DNS, and preview Windows and Linux builds. |
 | **2.0.0** | The platform (0.18–0.20): menu bar folders, plugins + gallery, modes, a local MCP bridge, Simple view, Activity Rings, themes, Christmas lights, power bank, charge limit, speed test, and the docs/trust overhaul. |
 | **1.2.0** | Themes and Christmas (0.16–0.17): 23 themes, live modules, more tools and alerts, the Christmas lights. |
 | **1.1.0** | Power bank (0.15): charge a phone from a Mac in a bag, with heat and battery stops. |

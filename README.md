@@ -49,7 +49,7 @@
 
 Create menu bar folders and display-triggered layout snapshots under **Settings → Hide Icons**.
 Use **Tools → Modes** or `topframe mode` for temporary monitoring and power presets. **Settings › Plugins**
-manages [locally installed and verified gallery scripts](docs/PLUGINS.md), and **Settings › System history**
+manages [locally installed plugins and app bridges](docs/PLUGINS.md), and **Settings › System history**
 shows recorded system history once you turn it on.
 
 The local bridge is available through `topframe mcp`. The default five tools read machine status
@@ -381,8 +381,9 @@ Found a visual problem with icon hiding, or a fix? **We want to hear it** — op
 | [docs/SECURITY_ARCHITECTURE.md](docs/SECURITY_ARCHITECTURE.md) | Privilege model, IPC socket and the root helper |
 | [docs/PLATFORMS.md](docs/PLATFORMS.md) | macOS, Windows and Linux: what is portable, the boundary contract, and the state of the port |
 | [docs/PLUGINS.md](docs/PLUGINS.md) | The plugin format, and installing one by pasting JSON |
-| [docs/TOP-BAR-COMPATIBLE.md](docs/TOP-BAR-COMPATIBLE.md) | Wrapping a separate app in a menu-bar plugin, with a paste-ready example |
-| [docs/MAKING-YOUR-APP-COMPATIBLE.md](docs/MAKING-YOUR-APP-COMPATIBLE.md) | Developer guide: make your own app show up in the menu bar (`topframe guide`) |
+| [docs/COMPATIBLE-APPS.md](docs/COMPATIBLE-APPS.md) | Apps that work with Top Frame, and the one-word code to install each |
+| [docs/TOP-BAR-COMPATIBLE.md](docs/TOP-BAR-COMPATIBLE.md) | The one-page contract for a top-bar-compatible app |
+| [docs/MAKING-YOUR-APP-COMPATIBLE.md](docs/MAKING-YOUR-APP-COMPATIBLE.md) | Developer guide: make your own app show up in the menu bar — a `state` command and a URL scheme (`topframe guide`) |
 | [docs/MODES.md](docs/MODES.md) | The planned runtime modes (Gaming, Work, Battery saver) |
 | [docs/1.0-BRIEF.md](docs/1.0-BRIEF.md) | The platform build brief and prompt: folders, plugins, agent bridge |
 | [docs/KNOWN-BUGS.md](docs/KNOWN-BUGS.md) | The open bug backlog to clear in 2.x |

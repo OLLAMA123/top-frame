@@ -3,6 +3,31 @@
 Every release, newest first. **2.x is the current line.** Everything before it is one block, because
 the old 1.x labels were era names, not releases people installed.
 
+## 2.4.0
+
+**Install an app by typing one word.** A top-bar-compatible app no longer needs a plugin file —
+Top Frame writes the bridge itself, on your Mac.
+
+### New
+
+- **Type an app code** in Settings → Plugins and Top Frame writes the standard menu-bar bridge for it
+  (`topframe plugin install kiosk`). Nothing is downloaded or fetched: the bridge is generated locally
+  from the [top-bar convention](docs/TOP-BAR-COMPATIBLE.md) — find the binary, call `state`, offer
+  `app://open`.
+- **[docs/COMPATIBLE-APPS.md](docs/COMPATIBLE-APPS.md)**: the public list of apps that work, with the
+  code to type. Adding an app is one row — there is no plugin to upload and no code to vet.
+- Gallery installs are now explicit: `topframe plugin install gallery:ID`.
+
+### Changed
+
+- **The developer guides are rewritten** around the code path:
+  [docs/MAKING-YOUR-APP-COMPATIBLE.md](docs/MAKING-YOUR-APP-COMPATIBLE.md) and
+  [docs/TOP-BAR-COMPATIBLE.md](docs/TOP-BAR-COMPATIBLE.md). An app needs two things — a `state`
+  command and a URL scheme — and the user types its name.
+- The **paste**, **folder**, **gallery** and **code** paths now share one staging helper, so they
+  cannot drift apart.
+- `topframe plugin install` help now reads `SOURCE`: an app code, a folder, plugin JSON, or `gallery:ID`.
+
 ## 2.3.1
 
 **A guide for app developers, reachable from the app.** Making a separate app show up in Top Frame

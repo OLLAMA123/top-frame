@@ -1,83 +1,88 @@
 # Top-bar compatible apps
 
 Top Frame shows a line in the menu bar and a small dropdown per plugin. That is enough to **drive a
-separate app**: the plugin is a short script, the app does the work. This page is the convention for
-that, so any app can be wrapped the same way.
+separate app**: the bridge is five lines, the app does the work. This page is the one-page contract
+for that. The full walkthrough is
+[MAKING-YOUR-APP-COMPATIBLE.md](MAKING-YOUR-APP-COMPATIBLE.md); the list of apps that work is
+[COMPATIBLE-APPS.md](COMPATIBLE-APPS.md).
 
 It is not a way to embed another app. A plugin is a sandboxed script with no window and no network;
 it cannot create a window or take over the screen. It can run a command and print lines, so the app
 it wraps must expose a command-line interface.
 
+**Top Frame never downloads an app.** The app is standalone; Top Frame only shows one line and opens
+it on click.
+
 ## The contract
 
-An app is **top-bar compatible** if it ships a binary that answers two questions:
+An app is **top-bar compatible** if it ships a binary that answers two questions and registers a URL
+scheme:
 
 | Command | Must print | Example |
 | --- | --- | --- |
 | `app state` | exactly one short line for the menu bar (ASCII or one emoji) | `Kiosk idle` |
-| `app state --json` | one JSON object, for later use | `{"locked":false}` |
+| `app state --json` | one JSON object | `{"locked":false}` |
+| `app://open` | opens the app | `kiosk://open` |
 
 Rules that make a good citizen:
 
+- **Name the binary after the app** (`kiosk`) and put it on `PATH`.
 - **Keep the plain state line short** (about 24 characters). It sits next to the clock.
 - **Exit 0 with a line even when idle.** A blank first line makes the menu bar item look empty.
-- **Never print a password or a secret** in either mode. The plugin's output is visible in the menu
-  bar and in the dashboard preview.
-- **Be fast.** The plugin's `timeoutSeconds` kills a slow command, so the state call should read a
-  cached file, not start the app.
+- **Never print a password or a secret.** The line is visible next to the clock.
+- **Be fast.** The bridge's `timeoutSeconds` kills a slow command, so the state call should read a
+  cached value, not start the app.
+- **Make `app://open` harmless.** A URL scheme is world-callable; anything that changes state must be
+  confirmed inside the app, with the app's own authentication.
 
-## The wrapper plugin
+## Just type the code
 
-Paste this into **Settings → Plugins → Paste plugin**. Replace `kiosk` with your binary and `Kiosk`
-with your name.
+That is the whole install. The user has your app, opens **Settings → Plugins** in Top Frame, and
+types your app's name:
 
-```json
-{
-  "id": "kiosk",
-  "name": "Kiosk",
-  "entry": "kiosk.sh",
-  "refreshSeconds": 30,
-  "timeoutSeconds": 5,
-  "render": "menu-bar",
-  "urlScheme": "kiosk",
-  "script": "#!/bin/sh\nBIN=\"\"\nfor p in /usr/local/bin/kiosk /opt/homebrew/bin/kiosk \"$HOME/.local/bin/kiosk\"; do\n  [ -x \"$p\" ] && BIN=\"$p\" && break\ndone\nif [ -z \"$BIN\" ]; then\n  printf '%s\\n' 'Kiosk not installed'\nelse\n  line=$(\"$BIN\" state 2>/dev/null)\n  printf '%s\\n' \"${line:-Kiosk unavailable}\"\nfi\nprintf -- '---\\n'\nprintf 'Open Kiosk | href=kiosk://open\\n'\n"
-}
+```
+kiosk
 ```
 
-What each part does:
+Top Frame writes this bridge itself, locally — **nothing is downloaded, nothing is fetched**:
 
-- `render: "menu-bar"` keeps it out of the dashboard and puts the first line in the menu bar.
-- `refreshSeconds: 30` re-runs the state line every half minute. Every run costs a process, so do not
-  go below `15`.
-- The first `printf` is the menu bar line, `---` starts the dropdown, and each row after it is a
-  title with an `href`.
-- **`urlScheme` is what lets a row open your app.** A row's `href` may be `http` or `https` always;
-  a custom scheme is allowed only if the manifest declares it. Without `urlScheme`, Top Frame drops a
-  `kiosk://…` href and the row appears greyed out. Declare exactly one scheme, and never make it a
-  real privileged action — the row opens the app, and the app does its own authenticating.
-- `http`, `https`, `file`, `data`, `javascript`, `blob`, `topframe` and `topframe-lid` can never be
-  declared as a plugin's scheme.
-- No `environment` and no `permissions.network`: the wrapper needs neither, and a pasted plugin
-  cannot request the network anyway.
-
-Enable it, press **Run now** once, and the line appears. If it does not, the card shows the exit
-status and the last stderr.
-
-## Installing without pasting
-
-Save the same JSON as a file and install it by path, which is the CLI's share of the same code path:
-
-```console
-$ topframe plugin install ~/Downloads/kiosk-plugin.json
-$ topframe plugin enable kiosk
-$ topframe plugin run kiosk
+```sh
+#!/bin/sh
+BIN=""
+for p in /usr/local/bin/kiosk /opt/homebrew/bin/kiosk "$HOME/.local/bin/kiosk"; do
+  [ -x "$p" ] && BIN="$p" && break
+done
+if [ -z "$BIN" ]; then
+  printf '%s\n' 'Kiosk not installed'
+else
+  line=$("$BIN" state 2>/dev/null)
+  printf '%s\n' "${line:-Kiosk unavailable}"
+fi
+printf -- '---\n'
+printf 'Open Kiosk | href=kiosk://open\n'
 ```
+
+The generated bridge already sets `render: "menu-bar"`, `refreshSeconds: 30`, `timeoutSeconds: 8`,
+and `urlScheme` = your code. There is no file for you to write and no code for a user to trust,
+because Top Frame generates the script, not you.
+
+## Getting listed
+
+`docs/COMPATIBLE-APPS.md` in this repository is the public list. Add one row — name, code, where to
+get it — and open a pull request. That is the whole submission.
+
+## If you need custom dropdown rows
+
+The generated bridge is generic: one line and a single "Open *App*" row. An app that wants a richer
+menu installs a **full plugin** — a folder with `plugin.json` and an executable entry point, or a
+pasted JSON blob — and supplies its own script. See [PLUGINS.md](PLUGINS.md). Most apps never need
+this, and even then Top Frame still does not download anything on the code path.
 
 ## Checklist
 
 - [ ] `app state` prints one short line, exit 0, no secrets.
 - [ ] `app state --json` prints one object.
-- [ ] The wrapper declares `urlScheme` for the one scheme it opens, and opening it does nothing but
-      bring the app forward.
-- [ ] The state call reads a cached value and returns in well under the timeout.
-- [ ] The wrapper is installed disabled, then enabled deliberately.
+- [ ] `app://open` opens the app and does nothing else.
+- [ ] The binary is named after the app and is on `PATH`.
+- [ ] `app state` reads a cached value and returns in well under the timeout.
+- [ ] A row is added to [COMPATIBLE-APPS.md](COMPATIBLE-APPS.md).

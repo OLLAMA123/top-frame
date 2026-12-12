@@ -402,29 +402,51 @@ pub fn install_gallery(base: &Path, source: &str) -> Result<Value, String> {
     }
     let mut manifest: Manifest = serde_json::from_value(entry["manifest"].clone()).map_err(|e| e.to_string())?;
     validate_manifest(&mut manifest)?;
-    let staging = temp_path("plugin-stage");
+    stage_and_install(base, &manifest, &code, "plugin-stage")
+}
+
+/// Write a manifest and its entry script into a fresh mode-0700 staging package, then move it into
+/// the store. Shared by the gallery, paste and code paths so they cannot drift apart.
+fn stage_and_install(base: &Path, manifest: &Manifest, script: &[u8], label: &str) -> Result<Value, String> {
+    let staging = temp_path(label);
     fs::create_dir(&staging).map_err(|e| e.to_string())?;
     fs::set_permissions(&staging, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
     let result = (|| {
-        let manifest_bytes = serde_json::to_vec(&manifest).map_err(|e| e.to_string())?;
-        let manifest_path = staging.join("plugin.json");
-        let mut mf = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(manifest_path).map_err(|e| e.to_string())?;
+        let manifest_bytes = serde_json::to_vec_pretty(manifest).map_err(|e| e.to_string())?;
+        let mut mf =
+            fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(staging.join("plugin.json")).map_err(|e| e.to_string())?;
         mf.write_all(&manifest_bytes).map_err(|e| e.to_string())?;
-        let script_path = staging.join(&manifest.entry);
-        let mut script = fs::OpenOptions::new().write(true).create_new(true).mode(0o700).open(script_path).map_err(|e| e.to_string())?;
-        script.write_all(&code).map_err(|e| e.to_string())?;
+        let entry = Path::new(&manifest.entry);
+        // `validate_manifest` already refused absolute paths and `..`; create any named subfolder.
+        if let Some(parent) = entry.parent().filter(|p| !p.as_os_str().is_empty()) {
+            fs::create_dir_all(staging.join(parent)).map_err(|e| e.to_string())?;
+        }
+        let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(0o700).open(staging.join(entry)).map_err(|e| e.to_string())?;
+        f.write_all(script).map_err(|e| e.to_string())?;
+        f.set_permissions(fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
         install_dir(base, &staging)
     })();
     let _ = fs::remove_dir_all(&staging);
     result
 }
 
-/// Install a local directory, gallery ID, exact pinned gallery asset URL, or a pasted plugin blob.
-/// Never executes code.
+/// Install from one string. In order: a pasted JSON blob (`{…}`), a `gallery:ID` or allowlisted
+/// HTTPS URL, a local folder, a downloaded `.json` file, or a bare app **code** (e.g. `kiosk`).
+/// The code path writes the standard bridge itself and never reaches the network.
 pub fn install(base: &Path, source: &str) -> Result<Value, String> {
+    let source = source.trim();
+    if source.is_empty() {
+        return Err("nothing to install".into());
+    }
     // A paste begins with `{`: a manifest that carries its own script, so no folder is needed.
-    if source.trim_start().starts_with('{') {
+    if source.starts_with('{') {
         return install_paste(base, source);
+    }
+    if let Some(id) = source.strip_prefix("gallery:") {
+        return install_gallery(base, id.trim());
+    }
+    if source.starts_with("http://") || source.starts_with("https://") {
+        return install_gallery(base, source);
     }
     let path = PathBuf::from(source);
     if path.is_dir() {
@@ -434,10 +456,74 @@ pub fn install(base: &Path, source: &str) -> Result<Value, String> {
     if path.is_file() {
         return match fs::read_to_string(&path) {
             Ok(text) if text.trim_start().starts_with('{') => install_paste(base, &text),
-            _ => Err("a plugin source must be a folder, a gallery id, or a plugin JSON blob".into()),
+            _ => Err("a plugin file must be a JSON blob; use a folder, or paste the JSON".into()),
         };
     }
-    install_gallery(base, source)
+    install_code(base, source)
+}
+
+/// The shortest install path: a bare app name. Top Frame writes the standard bridge itself, so
+/// nothing is downloaded and nothing is fetched — the convention is fixed (`state`, `state --json`,
+/// `<code>://open`). Refused unless the name is also a usable URL scheme.
+pub fn install_code(base: &Path, code: &str) -> Result<Value, String> {
+    let code = code.trim().to_ascii_lowercase();
+    if !valid_url_scheme(&code) {
+        return Err("a code is a short lowercase app name like `kiosk`; otherwise use a folder, pasted JSON, or gallery:ID".into());
+    }
+    let name = display_name(&code);
+    let mut manifest = Manifest {
+        id: code.clone(),
+        name: name.clone(),
+        entry: format!("{code}.sh"),
+        refresh_seconds: 30,
+        timeout_seconds: 8,
+        environment: vec![],
+        permissions: Permissions::default(),
+        render: "menu-bar".into(),
+        url_scheme: Some(code.clone()),
+    };
+    validate_manifest(&mut manifest)?;
+    let script = bridge_script(&code, &name);
+    stage_and_install(base, &manifest, script.as_bytes(), "plugin-code")
+}
+
+/// `build-status` -> `Build Status`.
+fn display_name(code: &str) -> String {
+    code.split(['-', '_'])
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut chars = w.chars();
+            match chars.next() {
+                Some(first) => first.to_ascii_uppercase().to_string() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The standard bridge for a top-bar-compatible app: find its binary, print the one line its `state`
+/// command returns, and offer to open the app by its URL scheme. `code` is a validated scheme name,
+/// so it is safe to interpolate into the script.
+fn bridge_script(code: &str, name: &str) -> String {
+    format!(
+        r#"#!/bin/sh
+# Top Frame bridge for "{code}", written on your Mac — nothing was downloaded.
+# The app answers `{code} state` with one short line; this prints it and offers to open it.
+BIN=""
+for p in /usr/local/bin/{code} /opt/homebrew/bin/{code} "$HOME/.local/bin/{code}"; do
+  [ -x "$p" ] && BIN="$p" && break
+done
+if [ -z "$BIN" ]; then
+  printf '%s\n' '{name} not installed'
+else
+  line=$("$BIN" state 2>/dev/null)
+  printf '%s\n' "${{line:-{name} unavailable}}"
+fi
+printf -- '---\n'
+printf 'Open {name} | href={code}://open\n'
+"#
+    )
 }
 
 /// Install a plugin pasted as one JSON object: the usual manifest fields plus a `script` string that
@@ -466,26 +552,7 @@ pub fn install_paste(base: &Path, text: &str) -> Result<Value, String> {
         return Err("a pasted plugin cannot ask for network access; install a folder if you need it".into());
     }
 
-    let staging = temp_path("plugin-paste");
-    fs::create_dir(&staging).map_err(|e| e.to_string())?;
-    fs::set_permissions(&staging, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
-    let result = (|| {
-        let manifest_bytes = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
-        let mut mf =
-            fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(staging.join("plugin.json")).map_err(|e| e.to_string())?;
-        mf.write_all(&manifest_bytes).map_err(|e| e.to_string())?;
-        let entry = Path::new(&manifest.entry);
-        // `validate_manifest` already refused absolute paths and `..`; create any named subfolder.
-        if let Some(parent) = entry.parent().filter(|p| !p.as_os_str().is_empty()) {
-            fs::create_dir_all(staging.join(parent)).map_err(|e| e.to_string())?;
-        }
-        let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(0o700).open(staging.join(entry)).map_err(|e| e.to_string())?;
-        f.write_all(script.as_bytes()).map_err(|e| e.to_string())?;
-        f.set_permissions(fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
-        install_dir(base, &staging)
-    })();
-    let _ = fs::remove_dir_all(&staging);
-    result
+    stage_and_install(base, &manifest, script.as_bytes(), "plugin-paste")
 }
 
 fn dirs(base: &Path) -> Result<Vec<(PathBuf, Manifest)>, String> {
@@ -1078,6 +1145,49 @@ mod tests {
         assert_eq!(items[2]["options"]["href"], "kiosk://open");
         // The declared scheme reaches the record the tray and the dashboard read.
         assert_eq!(list(&base).unwrap()[0]["urlScheme"], "kiosk");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_bare_code_writes_the_standard_bridge_locally() {
+        let base = std::env::temp_dir().join(format!(
+            "topframe-code-test-{}-{}",
+            std::process::id(),
+            TEMP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&base).unwrap();
+        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+
+        let made = install_code(&base, "kiosk").unwrap();
+        assert_eq!(made["id"], "kiosk");
+        assert_eq!(made["name"], "Kiosk");
+        assert_eq!(made["render"], "menu-bar");
+        assert_eq!(made["urlScheme"], "kiosk");
+        assert_eq!(made["enabled"], false);
+        assert_eq!(made["permissions"]["network"], false);
+
+        let dir = base.join("kiosk");
+        let script = fs::read_to_string(dir.join("kiosk.sh")).unwrap();
+        assert!(script.starts_with("#!/bin/sh\n"), "script:\n{script}");
+        assert!(script.contains("\"$BIN\" state"), "script:\n{script}");
+        assert!(script.contains("href=kiosk://open"), "script:\n{script}");
+        assert!(script.contains("Kiosk not installed"), "script:\n{script}");
+        assert_eq!(fs::metadata(dir.join("kiosk.sh")).unwrap().permissions().mode() & 0o777, 0o700);
+        eprintln!("--- generated bridge ---\n{script}--- end ---");
+
+        // A hyphenated code reads as two words.
+        assert_eq!(install_code(&base, "build-status").unwrap()["name"], "Build Status");
+
+        // The same code twice is refused, like every other install path.
+        assert!(install_code(&base, "kiosk").is_err());
+
+        // Bad codes, and names that are not usable schemes, are refused.
+        for bad in ["", "x", "two words", "kiosk/x", "http", "9lives"] {
+            assert!(install_code(&base, bad).is_err(), "{bad} should be refused");
+        }
+
+        // `install` routes a bare word (with padding) to the code path, not the gallery.
+        assert_eq!(install(&base, "  widget  ").unwrap()["id"], "widget");
         let _ = fs::remove_dir_all(&base);
     }
 

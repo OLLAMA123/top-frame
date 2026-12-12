@@ -1,9 +1,18 @@
 # Plugins
 
-Use **Settings → Plugins** to install, enable, retry, or remove a plugin. Gallery installs accept
-the gallery ID or exact asset URL. The app checks the index and script SHA-256 before saving either.
-Run `topframe plugin gallery` to list verified entries and `topframe plugin install hello-world`
-to install the example with execution disabled.
+Use **Settings → Plugins** to install, enable, retry, or remove a plugin. There are four install
+paths, and they share one code path in the app:
+
+| You type | What happens |
+| --- | --- |
+| an **app code**, e.g. `kiosk` | Top Frame writes the standard menu-bar bridge for that app, **locally** |
+| a **folder** | a local package with `plugin.json` and an executable entry point |
+| **pasted JSON** | one object carrying the manifest and its own `script` |
+| `gallery:ID` or an allowlisted URL | a curated, SHA-256-pinned entry |
+
+The **code** path is the shortest and the one most apps want: nothing is downloaded or fetched,
+because Top Frame generates the script itself from the [top-bar convention](TOP-BAR-COMPATIBLE.md).
+See [COMPATIBLE-APPS.md](COMPATIBLE-APPS.md) for the codes that already work.
 
 A local package is a folder containing `plugin.json` and an executable entry point. Use
 `topframe plugin install /path/to/package` to make a managed copy.
@@ -26,21 +35,37 @@ that this plugin's dropdown rows may open, which is how a wrapper hands a click 
 drives; `http` and `https` rows always work and dangerous schemes can never be declared. See
 [TOP-BAR-COMPATIBLE.md](TOP-BAR-COMPATIBLE.md).
 
+## An app code
+
+Type the app's name and press **Install**. Top Frame writes a five-line bridge — find the binary,
+call `state`, offer `app://open` — and installs it **disabled**. There is no file to prepare and
+nothing to download. It works for any app that follows the convention in
+[MAKING-YOUR-APP-COMPATIBLE.md](MAKING-YOUR-APP-COMPATIBLE.md).
+
+```console
+$ topframe plugin install kiosk
+$ topframe plugin enable kiosk
+$ topframe plugin run kiosk
+```
+
+The generated bridge is fixed, so a code can't do custom dropdown rows. If an app needs a richer
+menu, install it as a folder or pasted JSON instead (below).
+
 ## Pasting a plugin
 
-The three install paths are a folder, a gallery entry, and **a blob you paste**. In
-**Settings → Plugins**, press **Paste plugin** and paste one JSON object: the manifest fields above
-plus a `script` string that becomes the entry file. Top Frame writes the package itself, so there is
-nothing to prepare on disk.
+Press **Paste plugin** and paste one JSON object: the manifest fields above plus a `script` string
+that becomes the entry file. Top Frame writes the package itself, so there is nothing to prepare on
+disk.
 
 ```json
 {
-  "id": "kiosk",
+  "id": "kiosk-custom",
   "name": "Kiosk",
   "entry": "kiosk.sh",
   "refreshSeconds": 60,
   "timeoutSeconds": 5,
   "render": "menu-bar",
+  "urlScheme": "kiosk",
   "script": "#!/bin/sh\nkiosk state --json\n"
 }
 ```
@@ -56,10 +81,17 @@ Rules, because a pasted blob is code that came from somewhere else:
 - The plugin still installs **disabled**. Nothing runs until you enable it and press **Run now**.
 
 You can also save the same JSON as a file and install by path:
-`topframe plugin install ~/Downloads/kiosk-plugin.json`. The CLI and the UI share this path.
+`topframe plugin install ~/Downloads/plugin.json`. The CLI and the UI share this path.
 
-See [TOP-BAR-COMPATIBLE.md](TOP-BAR-COMPATIBLE.md) for the convention that lets a plugin wrap a
-separate app — including a copy-pasteable example.
+## The gallery
+
+Curated entries are pinned by SHA-256: the app checks the index and the script hash before saving
+either. Run `topframe plugin gallery` to list them and install one by its id:
+
+```console
+$ topframe plugin gallery
+$ topframe plugin install gallery:hello-world
+```
 
 ## Runtime
 

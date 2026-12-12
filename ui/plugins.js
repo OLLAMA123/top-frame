@@ -7,14 +7,14 @@
   async function render(container, call) {
     container.replaceChildren();
     const heading = el("div", "plugin-head");
-    const intro = el("p", "muted", "Install xbar or SwiftBar plugins from a local folder or the gallery, or paste one as JSON. Plugins stay off until enabled; each run requires an explicit click.");
+    const intro = el("p", "muted", "Type an app's code (e.g. kiosk) to write its menu-bar bridge locally — nothing is downloaded. Or install from a local folder, the gallery, or pasted JSON. Plugins stay off until enabled; each run requires an explicit click.");
     const refresh = button("Refresh", load);
     const browse = button("Gallery", loadGallery);
     // The developer guide for wrapping your own app lives on GitHub; open it in the browser.
     const guide = button("App guide", () => call("open_url", { url: "https://github.com/OLLAMA123/top-frame/blob/main/docs/MAKING-YOUR-APP-COMPATIBLE.md" }));
     const pasteToggle = button("Paste plugin", () => { pasteBox.hidden = !pasteBox.hidden; if (!pasteBox.hidden) pasteArea.focus(); });
     const installRow = el("div", "plugin-install");
-    const path = el("input", "input"); path.type = "text"; path.placeholder = "Local plugin folder path"; path.setAttribute("aria-label", "Local plugin folder path");
+    const path = el("input", "input"); path.type = "text"; path.placeholder = "App code (e.g. kiosk), or a folder / plugin JSON"; path.setAttribute("aria-label", "Plugin source");
     const install = button("Install", async () => {
       message.textContent = "Installing…";
       const r = await call("plugin_install", { source: path.value.trim() });
@@ -54,7 +54,7 @@
       (data.plugins || []).forEach((entry) => {
         const row = el("article", "gallery-item"), copy = el("div", "gallery-copy");
         copy.append(el("strong", "", entry.name), el("p", "", entry.description || ""), el("small", "", `License: ${entry.license} · SHA-256 verified`));
-        row.append(copy, button("Install disabled", async () => { const r = await call("plugin_install", { source: entry.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = `${entry.name} installed disabled`; load(); } }));
+        row.append(copy, button("Install disabled", async () => { const r = await call("plugin_install", { source: "gallery:" + entry.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = `${entry.name} installed disabled`; load(); } }));
         plugins.append(row);
       });
       const themes = el("div", "gallery-group"); themes.append(el("h3", "", "Themes"));

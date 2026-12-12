@@ -19,8 +19,21 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Nominal pack voltage for the design-energy figure (4,629 mAh × 11.58 V ≈ 53.6 Wh).
+/// Fallback nominal pack voltage, used only when the pack does not report `DesignVoltage`
+/// (4,629 mAh × 11.58 V ≈ 53.6 Wh).
 pub const DESIGN_VOLTAGE_V: f64 = 11.58;
+/// Cycle wear per Wh depends on depth, which is not measured per interval, so the band is
+/// ±20 % around the central cycle-wear estimate.
+const CYCLE_LOW: f64 = 0.8;
+const CYCLE_HIGH: f64 = 1.2;
+/// Calendar wear, as (most wear, central, least wear): years to end of life at 25 °C and ≤50 % SoC,
+/// and the factor by which holding 100 % SoC multiplies that rate. Constants from the 2.5.0 spec,
+/// not yet checked against the pack's own history.
+const CAL_LIFE_YEARS: [f64; 3] = [4.0, 5.0, 6.0];
+const CAL_G100: [f64; 3] = [4.0, 3.0, 2.0];
+/// Calendar aging roughly doubles per this many °C.
+const CAL_DOUBLING_C: f64 = 9.0;
+const SECS_PER_YEAR: f64 = 365.25 * 86_400.0;
 /// Apple's rated cycle life when the pack does not report its own design count.
 pub const DESIGN_CYCLES_FALLBACK: u32 = 1000;
 /// A gap longer than this is not attributed to either power source.
@@ -61,27 +74,79 @@ pub struct State {
     pub samples: u64,
     pub reset_gaps: u32,
     pub design_mah: u32,
+    /// `DesignVoltage` in mV as last reported by the pack; 0 when the pack does not report it.
+    pub design_mv: u32,
     pub design_cycles: u32,
     pub actual_cycles: u32,
+    /// Σ over AC time of `2^((T−25)/9) × share of SoC above 50 %` × seconds: the calendar-wear
+    /// stress the pack took beyond what a 50 % reference would have. Streamed; O(1) memory.
+    pub high_soc_s: f64,
     pub days: BTreeMap<String, Day>,
 }
 
 /// The numbers the dashboard shows. Cheap to clone; no history is included.
+/// Cycle counts are cycle-equivalents; the band is `saved_low..=saved_high`, and `saved_cycles`
+/// is its midpoint (kept for existing consumers). Negative values are real: calendar wear can
+/// exceed the cycle wear avoided, and nothing is clamped.
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct Report {
     pub actual_cycles: u32,
     pub design_cycles: u32,
     pub used_pct: f32,
+    /// Midpoint of `saved_low..saved_high`.
     pub saved_cycles: f64,
+    pub saved_low: f64,
+    pub saved_high: f64,
+    /// Cycle wear avoided by running on AC (central), and its band.
+    pub avoided_cycles: f64,
+    pub avoided_low: f64,
+    pub avoided_high: f64,
+    /// Calendar wear accrued while parked at high SoC on AC (central), and its band.
+    pub calendar_cycles: f64,
+    pub calendar_low: f64,
+    pub calendar_high: f64,
+    /// Design voltage used for the design energy, and whether it came from the pack.
+    pub design_voltage_v: f64,
+    pub voltage_source: String,
     pub energy_wh: f64,
     pub ac_hours: f64,
+    /// Average hours per tracked day spent on AC, measured; no 8 h/day assumption.
+    pub ac_hours_per_day: f64,
     pub avg_ac_w: f64,
+    /// Central net cycles per 30 days at the measured AC hours per day.
     pub per_30d: f64,
     pub today_saved: f64,
     pub tracked_days: f64,
     pub since: String,
     pub samples: u64,
     pub reset_gaps: u32,
+}
+
+/// Calendar-stress weight of one AC interval: time × 2^((T−25)/9) × the share of the SoC range
+/// above 50 %. Zero at or below 50 %, where the reference pack would age the same.
+fn calendar_stress(percent: f32, temp_c: Option<f32>, dt: f64) -> f64 {
+    let above = ((percent as f64 - 50.0) / 50.0).clamp(0.0, 1.0);
+    let t = temp_c.map_or(25.0, |t| (t as f64).clamp(0.0, 60.0));
+    dt * above * 2f64.powf((t - 25.0) / CAL_DOUBLING_C)
+}
+
+/// Calendar wear in cycle-equivalents for one assumption set `i` (0 = most wear, 2 = least):
+/// fraction of life used, `(G100 − 1) × stress / (life years)`, times the rated cycle life.
+fn calendar_cycles(high_soc_s: f64, i: usize, rated_cycles: f64) -> f64 {
+    (CAL_G100[i] - 1.0) * high_soc_s / (CAL_LIFE_YEARS[i] * SECS_PER_YEAR) * rated_cycles
+}
+
+/// Design voltage in volts from `DesignVoltage` (mV), if the value is plausible for a Li-ion pack.
+pub fn design_voltage_v(mv: u32) -> Option<f64> {
+    (5_000..=25_000).contains(&mv).then(|| mv as f64 / 1000.0)
+}
+
+/// The band as pure math: `(avoided, calendar)`, each `[low, central, high]`. Calendar is ordered
+/// `[most wear, central, least wear]`, so `saved_low = avoided[0] − calendar[0]` and
+/// `saved_high = avoided[2] − calendar[2]`.
+fn band(energy_wh: f64, design_wh: f64, high_soc_s: f64, rated_cycles: f64) -> ([f64; 3], [f64; 3]) {
+    let avoided = if design_wh > 0.0 { energy_wh / design_wh } else { 0.0 };
+    ([avoided * CYCLE_LOW, avoided, avoided * CYCLE_HIGH], [0, 1, 2].map(|i| calendar_cycles(high_soc_s, i, rated_cycles)))
 }
 
 pub struct Tracker {
@@ -122,6 +187,9 @@ impl Tracker {
         if let Some(d) = b.design_mah.filter(|d| *d > 0) {
             self.state.design_mah = d;
         }
+        if let Some(mv) = b.design_mv.filter(|d| *d > 0) {
+            self.state.design_mv = mv;
+        }
         if let Some(d) = b.design_cycles.filter(|d| *d > 0) {
             self.state.design_cycles = d;
         }
@@ -158,6 +226,7 @@ impl Tracker {
             if on_ac {
                 self.state.ac_s += dt;
                 bucket.ac_s += dt;
+                self.state.high_soc_s += calendar_stress(b.percent, b.temp_c, dt);
             } else {
                 self.state.batt_s += dt;
                 bucket.batt_s += dt;
@@ -266,9 +335,20 @@ impl Tracker {
             return None;
         }
         let design_mah = if self.state.design_mah > 0 { self.state.design_mah } else { 4629 };
-        let design_wh = design_mah as f64 / 1000.0 * DESIGN_VOLTAGE_V;
+        let voltage = design_voltage_v(self.state.design_mv);
+        let design_v = voltage.unwrap_or(DESIGN_VOLTAGE_V);
+        let design_wh = design_mah as f64 / 1000.0 * design_v;
         let design_cycles = if self.state.design_cycles > 0 { self.state.design_cycles } else { DESIGN_CYCLES_FALLBACK };
-        let saved = if design_wh > 0.0 { self.state.energy_wh / design_wh } else { 0.0 };
+        let (avoided, calendar) = band(self.state.energy_wh, design_wh, self.state.high_soc_s, design_cycles as f64);
+        let saved_low = avoided[0] - calendar[0];
+        let saved_high = avoided[2] - calendar[2];
+        let net_central = avoided[1] - calendar[1];
+        let ac_hours = self.state.ac_s / 3600.0;
+        // Average AC hours per day over the days observed, so the 30-day figure follows real use.
+        let (observed, ac_s) =
+            self.state.days.values().filter(|d| d.ac_s + d.batt_s > 0.0).fold((0usize, 0.0), |(n, s), d| (n + 1, s + d.ac_s));
+        let ac_hours_per_day = if observed > 0 { ac_s / 3600.0 / observed as f64 } else { 0.0 };
+        let per_30d = if ac_hours > 0.0 { net_central / ac_hours * ac_hours_per_day * 30.0 } else { 0.0 };
         let energy_hours = self.state.energy_s / 3600.0;
         let avg_ac_w = if energy_hours > 0.0 { self.state.energy_wh / energy_hours } else { 0.0 };
         let today = self.state.days.get(&crate::history::local_date(now));
@@ -277,11 +357,22 @@ impl Tracker {
             actual_cycles: self.state.actual_cycles,
             design_cycles,
             used_pct: 100.0 * self.state.actual_cycles as f32 / design_cycles.max(1) as f32,
-            saved_cycles: saved,
+            saved_cycles: (saved_low + saved_high) / 2.0,
+            saved_low,
+            saved_high,
+            avoided_cycles: avoided[1],
+            avoided_low: avoided[0],
+            avoided_high: avoided[2],
+            calendar_cycles: calendar[1],
+            calendar_low: calendar[2],
+            calendar_high: calendar[0],
+            design_voltage_v: design_v,
+            voltage_source: if voltage.is_some() { "pack" } else { "fallback" }.into(),
             energy_wh: self.state.energy_wh,
-            ac_hours: self.state.ac_s / 3600.0,
+            ac_hours,
+            ac_hours_per_day,
             avg_ac_w,
-            per_30d: avg_ac_w * 8.0 * 30.0 / design_wh.max(0.001),
+            per_30d,
             today_saved,
             tracked_days: now.saturating_sub(self.state.first_seen) as f64 / 86400.0,
             since: crate::history::local_date(self.state.first_seen),
@@ -348,7 +439,9 @@ mod tests {
         t.observe(&batt(Some(12_500_000), Some(159_000_000), Some(1600), true), T0 + 600);
         let r = t.report(T0 + 600).unwrap();
         assert!((r.energy_wh - 2.5).abs() < 1e-6, "{}", r.energy_wh);
-        assert!((r.saved_cycles - 2.5 / 53.6).abs() < 1e-4);
+        assert!((r.avoided_cycles - 2.5 / 53.6).abs() < 1e-4);
+        // At 80 % SoC for 600 s the calendar term is small but real; the midpoint sits below avoided.
+        assert!(r.saved_cycles < r.avoided_cycles && r.saved_cycles > r.avoided_cycles - 0.01);
         assert!((r.avg_ac_w - 15.0).abs() < 0.01);
         assert!((r.ac_hours - 600.0 / 3600.0).abs() < 0.01);
     }
@@ -401,6 +494,89 @@ mod tests {
         again.observe(&batt(Some(20_000_000), Some(300_000_000), Some(3000), true), T0 + 3600);
         let r = again.report(T0 + 3600).unwrap();
         assert!((r.energy_wh - 1.25).abs() < 1e-6, "{}", r.energy_wh);
+    }
+
+    #[test]
+    fn calendar_stress_is_zero_at_or_below_half_and_doubles_every_9c() {
+        assert_eq!(calendar_stress(50.0, None, 3600.0), 0.0);
+        assert_eq!(calendar_stress(20.0, Some(40.0), 3600.0), 0.0);
+        assert!((calendar_stress(100.0, None, 1000.0) - 1000.0).abs() < 1e-9);
+        assert!((calendar_stress(100.0, Some(34.0), 1000.0) - 2000.0).abs() < 1e-9);
+        assert!(calendar_stress(100.0, None, 1.0) > calendar_stress(75.0, None, 1.0));
+    }
+
+    #[test]
+    fn one_year_at_full_charge_costs_the_stated_calendar_life() {
+        // Central: 5 y to end of life at 50 %, 3x at 100 % → 2/5 of life → 400 cycle-equivalents
+        // of a 1000-cycle pack. The least and most wear cases bracket it.
+        let year = SECS_PER_YEAR;
+        let c = calendar_cycles(year, 1, 1000.0);
+        assert!((c - 400.0).abs() < 1e-6, "{c}");
+        assert!((calendar_cycles(year, 0, 1000.0) - 750.0).abs() < 1e-6);
+        assert!((calendar_cycles(year, 2, 1000.0) - 1000.0 / 6.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn band_brackets_the_central_estimate() {
+        // One full 53.6 Wh cycle avoided, no calendar stress: the band is exactly ±20 %.
+        let (avoided, calendar) = band(53.6, 53.6, 0.0, 1000.0);
+        assert_eq!(calendar, [0.0, 0.0, 0.0]);
+        assert!((avoided[0] - 0.8).abs() < 1e-12 && (avoided[2] - 1.2).abs() < 1e-12);
+    }
+
+    #[test]
+    fn calendar_wear_can_exceed_avoided_wear_and_the_band_goes_negative() {
+        // 1 Wh avoided, but a whole year at 100 % on AC: net is far below zero and is not clamped.
+        let (avoided, calendar) = band(1.0, 53.6, SECS_PER_YEAR, 1000.0);
+        let saved_low = avoided[0] - calendar[0];
+        let saved_high = avoided[2] - calendar[2];
+        assert!(saved_low < saved_high && saved_high < 0.0, "{saved_low} {saved_high}");
+        assert!((saved_low - (0.8 / 53.6 - 750.0)).abs() < 1e-6, "{saved_low}");
+        assert!((saved_high - (1.2 / 53.6 - 1000.0 / 6.0)).abs() < 1e-6, "{saved_high}");
+    }
+
+    #[test]
+    fn design_voltage_comes_from_the_pack_or_falls_back() {
+        assert_eq!(design_voltage_v(0), None);
+        assert_eq!(design_voltage_v(999_999), None);
+        assert!((design_voltage_v(11_400).unwrap() - 11.4).abs() < 1e-12);
+        let mut t = tracker("voltage");
+        t.observe(&batt(Some(10_000_000), Some(1_000_000), Some(100), true), T0);
+        assert_eq!(t.report(T0).unwrap().voltage_source, "fallback");
+        let mut b = batt(Some(10_000_000), Some(1_000_000), Some(100), true);
+        b.design_mv = Some(11_400);
+        t.observe(&b, T0 + 1);
+        let r = t.report(T0 + 1).unwrap();
+        assert_eq!(r.voltage_source, "pack");
+        assert!((r.design_voltage_v - 11.4).abs() < 1e-12);
+    }
+
+    #[test]
+    fn calendar_stress_accrues_only_on_ac_above_half_charge() {
+        let mut t = tracker("stress");
+        let mut hi = batt(Some(10_000_000), Some(150_000_000), Some(1000), true);
+        hi.percent = 100.0;
+        t.observe(&hi, T0);
+        let mut hi2 = batt(Some(11_250_000), Some(154_500_000), Some(1300), true);
+        hi2.percent = 100.0;
+        t.observe(&hi2, T0 + 300);
+        assert!((t.state.high_soc_s - 300.0).abs() < 1e-9, "{}", t.state.high_soc_s);
+        let mut bat = batt(Some(11_250_000), Some(154_500_000), Some(1300), false);
+        bat.percent = 100.0;
+        t.observe(&bat, T0 + 600);
+        assert!((t.state.high_soc_s - 300.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn per_30d_scales_the_central_net_by_measured_ac_hours() {
+        let mut t = tracker("per30");
+        t.observe(&batt(Some(10_000_000), Some(150_000_000), Some(1000), true), T0);
+        t.observe(&batt(Some(11_250_000), Some(154_500_000), Some(1300), true), T0 + 300);
+        t.observe(&batt(Some(12_500_000), Some(159_000_000), Some(1600), true), T0 + 600);
+        let r = t.report(T0 + 600).unwrap();
+        // Single day of 600 s AC, so measured AC hours/day = 1/6 h and the 30-day figure is 30x net.
+        assert!((r.ac_hours_per_day - 600.0 / 3600.0).abs() < 1e-9, "{}", r.ac_hours_per_day);
+        assert!((r.per_30d - 30.0 * (r.avoided_cycles - r.calendar_cycles)).abs() < 1e-9);
     }
 
     #[test]

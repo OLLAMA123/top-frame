@@ -2,12 +2,12 @@ base_url = "https://ollama123.github.io/top-frame"
 title = "Top Frame — one tiny menu bar app that replaces four"
 description = "Hide menu bar icons, watch every stat, ping your hosts, keep your Mac awake. Native Rust, about 20 MB idle, no telemetry, free and open source."
 compile_sass = true
-minify_html = false
+minify_html = true
 build_search_index = false
 
 [extra]
 # Bumped by the release workflow; every download link is built from it.
-version = "2.0.0"
+version = "2.0.1"
 repo = "https://github.com/OLLAMA123/top-frame"
 
 [[extra.assemblies]]

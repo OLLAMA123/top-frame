@@ -1,88 +1,118 @@
-// Dial ticks, simulated live values, OS-aware download button, copy button.
-(() => {
-  const NS = "http://www.w3.org/2000/svg";
-  const el = (n, a) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); return e; };
-  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const select = (selector, root = document) => root.querySelector(selector);
+const selectAll = (selector, root = document) => [...root.querySelectorAll(selector)];
 
-  // Main dial: 60 minute ticks, numerals at the quarters.
-  const ticks = document.getElementById("ticks");
-  if (ticks) {
-    for (let i = 0; i < 60; i++) {
-      const a = (i * 6 * Math.PI) / 180, major = i % 5 === 0, r1 = 176, r2 = major ? 160 : 168;
-      ticks.append(el("line", { x1: 200 + r1 * Math.sin(a), y1: 200 - r1 * Math.cos(a), x2: 200 + r2 * Math.sin(a), y2: 200 - r2 * Math.cos(a), class: major ? "major" : "" }));
-    }
-    [["XII", 0], ["III", 90], ["VI", 180], ["IX", 270]].forEach(([t, d]) => {
-      const a = (d * Math.PI) / 180, txt = el("text", { x: 200 + 146 * Math.sin(a), y: 200 - 146 * Math.cos(a) });
-      txt.textContent = t; ticks.append(txt);
-    });
+const primary = select('#primary-dl');
+const platform = navigator.userAgent;
+if (/Windows/i.test(platform)) {
+  primary.href = primary.dataset.win;
+  select('#primary-label').textContent = 'Download for Windows';
+} else if (/Linux|X11/i.test(platform) && !/Android/i.test(platform)) {
+  primary.href = primary.dataset.linux;
+  select('#primary-label').textContent = 'Download for Linux';
+} else if (/Android|iPhone|iPad|iPod/i.test(platform) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+  primary.href = '#download';
+  select('#primary-label').textContent = 'See download options';
+}
+
+const copy = select('.copy');
+copy.hidden = false;
+let copyTimer;
+copy.addEventListener('click', async () => {
+  const command = document.getElementById(copy.dataset.copy);
+  try {
+    await navigator.clipboard.writeText(command.textContent);
+    copy.textContent = 'Copied';
+  } catch {
+    const selection = getSelection();
+    selection.selectAllChildren(command);
+    copy.textContent = 'Selected';
   }
-  // Subdials: a 270° arc of ticks from -135° to +135°.
-  document.querySelectorAll(".sub-ticks").forEach(g => {
-    for (let i = 0; i <= 10; i++) {
-      const a = ((-135 + i * 27) * Math.PI) / 180, r2 = i % 5 ? 37 : 34;
-      g.append(el("line", { x1: 41 * Math.sin(a), y1: -41 * Math.cos(a), x2: r2 * Math.sin(a), y2: -r2 * Math.cos(a) }));
-    }
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => { copy.textContent = 'Copy'; }, 1800);
+});
+
+const chevron = select('#mb-chev');
+const menuIcons = select('#mb-hidden');
+chevron.hidden = false;
+chevron.addEventListener('click', () => {
+  const reveal = menuIcons.hidden;
+  menuIcons.hidden = !reveal;
+  chevron.setAttribute('aria-expanded', String(reveal));
+  chevron.setAttribute('aria-label', reveal ? 'Hide menu bar icons' : 'Reveal hidden menu bar icons');
+});
+
+const drawer = select('#feature-drawer');
+if (typeof drawer.showModal === 'function') {
+  const title = select('#drawer-title');
+  const shot = select('#drawer-shot');
+  const more = select('#drawer-more');
+  const number = select('#drawer-number');
+  const description = select('#drawer-desc');
+  const explorer = select('#explorer');
+  const spots = selectAll('.hotspot');
+  let opener;
+
+  const openFeature = (link) => {
+    const id = link.dataset.zone;
+    const article = document.getElementById('zone-' + id);
+    title.textContent = select('h3', article).textContent;
+    description.textContent = select('p', article).textContent;
+    number.textContent = 'Feature ' + id.padStart(2, '0') + ' / ' + spots.length;
+    shot.alt = 'Top Frame app screenshot for ' + title.textContent;
+    shot.src = select('a', article).href;
+    more.hash = article.dataset.module;
+    opener = link;
+    drawer.showModal();
+  };
+
+  selectAll('[data-zone]', explorer).forEach(link => {
+    link.setAttribute('aria-haspopup', 'dialog');
+    const spot = spots[Number(link.dataset.zone) - 1];
+    link.addEventListener('click', event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      openFeature(link);
+    });
+    for (const type of ['pointerenter', 'focus']) link.addEventListener(type, () => spot.classList.add('highlighted'));
+    for (const type of ['pointerleave', 'blur']) link.addEventListener(type, () => spot.classList.remove('highlighted'));
   });
 
-  // Simulated readings: a gentle random walk, clearly labeled as simulated in the caption.
-  const state = { cpu: 12, mem: 61, ping: 14, bat: 87, net: 1.2 };
-  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-  const fmt = { cpu: v => `${Math.round(v)}%`, mem: v => `${Math.round(v)}%`, ping: v => `${Math.round(v)} ms`, bat: v => `${Math.round(v)}%` };
-  const frac = { cpu: v => v / 100, mem: v => v / 100, ping: v => clamp(v / 80, 0, 1), bat: v => v / 100 };
-  const paint = () => {
-    document.querySelectorAll(".sub").forEach(g => {
-      const k = g.dataset.k, v = state[k];
-      g.querySelector(".sub-v").textContent = fmt[k](v);
-      g.querySelector(".hand").style.transform = `rotate(${-135 + 270 * frac[k](v)}deg)`;
-    });
-    const set = (k, t) => document.querySelectorAll(`[data-live="${k}"]`).forEach(n => (n.textContent = t));
-    set("cpu", fmt.cpu(state.cpu)); set("mem", fmt.mem(state.mem)); set("ping", fmt.ping(state.ping));
-    set("net", `${state.net.toFixed(1)}M`);
-    set("clock", new Date().toLocaleTimeString([], { weekday: "short", hour: "numeric", minute: "2-digit" }));
-  };
-  const step = () => {
-    state.cpu = clamp(state.cpu + (Math.random() - .45) * 9, 3, 78);
-    state.mem = clamp(state.mem + (Math.random() - .5) * 2, 52, 74);
-    state.ping = clamp(state.ping + (Math.random() - .5) * 6, 9, 42);
-    state.bat = clamp(state.bat - .05, 20, 100);
-    state.net = clamp(state.net + (Math.random() - .5) * .8, .1, 9.8);
-    paint();
-  };
-  paint();
-  if (!still) setInterval(step, 1600);
+  drawer.addEventListener('click', event => {
+    if (event.target === drawer && event.clientX < drawer.getBoundingClientRect().left) drawer.close();
+  });
+  drawer.addEventListener('close', () => {
+    shot.removeAttribute('src');
+    opener?.focus({ preventScroll: true });
+  });
+  more.addEventListener('click', event => {
+    const item = document.getElementById(more.hash.slice(1));
+    if (!item) return;
+    event.preventDefault();
+    drawer.close();
+    opener = null;
+    item.open = true;
+    item.scrollIntoView();
+    select('summary', item).focus({ preventScroll: true });
+  });
+  document.documentElement.classList.add('js');
+}
 
-  // Seconds hand: real time, smooth sweep like an automatic movement.
-  const sec = document.getElementById("seconds");
-  if (sec) {
-    const tick = () => {
-      const d = new Date(), s = d.getSeconds() + (still ? 0 : d.getMilliseconds() / 1000);
-      sec.style.transform = `rotate(${s * 6}deg)`;
-      requestAnimationFrame(tick);
-    };
-    still ? setInterval(tick, 1000) : requestAnimationFrame(tick);
-  }
-
-  // Primary download follows the visitor's OS.
-  const ua = navigator.userAgent, os = /Windows/i.test(ua) ? "win" : /Linux|X11/i.test(ua) && !/Android/i.test(ua) ? "linux" : "mac";
-  const btn = document.getElementById("primary-dl");
-  if (btn && os !== "mac") {
-    btn.href = btn.dataset[os];
-    document.getElementById("primary-label").textContent = os === "win" ? "Download for Windows" : "Download for Linux";
-  }
-  document.querySelector(`.plat[data-os="${os}"]`)?.classList.add("mine");
-
-  document.querySelectorAll(".copy").forEach(b => b.addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent); b.textContent = "Copied"; }
-    catch { b.textContent = "Select and copy"; }
-    setTimeout(() => (b.textContent = "Copy"), 1800);
-  }));
-})();
-
-// Demo: chevron reveals hidden menu bar icons.
-(() => {
-  const bar = document.querySelector(".menubar"), chev = document.getElementById("mb-chev");
-  chev?.addEventListener("click", () => { const o = bar.classList.toggle("open"); chev.setAttribute("aria-expanded", o); chev.setAttribute("aria-label", o ? "Hide menu bar icons" : "Reveal hidden menu bar icons"); });
-})();
+const galleryShot = select('#gallery-shot');
+const galleryCaption = select('#gallery-caption');
+const galleryLinks = selectAll('.gallery-list a');
+galleryLinks.forEach(link => link.addEventListener('click', event => {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (link.hasAttribute('aria-current')) return;
+  select('.gallery-list [aria-current]')?.removeAttribute('aria-current');
+  link.setAttribute('aria-current', 'true');
+  const label = link.textContent.trim();
+  galleryShot.classList.remove('swap');
+  galleryShot.src = link.href;
+  galleryShot.alt = 'Top Frame screenshot: ' + label;
+  galleryCaption.textContent = label;
+}));
+galleryShot.addEventListener('load', () => galleryShot.classList.add('swap'));
 
 // Demo: a command palette with the app's real commands; running one only describes what it does.
 (() => {
@@ -99,7 +129,7 @@
     ["Pause menu bar updates", "Menu bar", "Freezes every value and marks it as paused."],
   ];
   const q = document.getElementById("pal-q"), list = document.getElementById("pal-list"), out = document.getElementById("pal-out");
-  if (!q) return;
+  q.closest('.pal').hidden = false;
   let sel = 0, shown = cmds;
   const render = () => {
     const t = q.value.trim().toLowerCase();
@@ -114,10 +144,35 @@
   const run = c => { out.textContent = `Demo: ${c[2]}`; };
   q.addEventListener("input", () => { sel = 0; render(); });
   q.addEventListener("keydown", e => {
-    if (e.key === "ArrowDown") { sel = Math.min(sel + 1, shown.length - 1); render(); e.preventDefault(); }
+    if (e.key === "ArrowDown" && shown.length) { sel = Math.min(sel + 1, shown.length - 1); render(); e.preventDefault(); }
     else if (e.key === "ArrowUp") { sel = Math.max(sel - 1, 0); render(); e.preventDefault(); }
     else if (e.key === "Enter" && shown[sel]) run(shown[sel]);
   });
-  addEventListener("keydown", e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); q.focus(); q.scrollIntoView({ block: "center", behavior: "smooth" }); } });
+  addEventListener("keydown", e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); q.focus(); q.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" }); } });
   render();
 })();
+
+const motion = matchMedia('(min-width: 54rem) and (min-height: 36rem) and (prefers-reduced-motion: no-preference)');
+const ring = select('.hero-ring');
+const heroVisibility = new IntersectionObserver(([entry]) => {
+  ring.classList.toggle('sway', entry.isIntersecting);
+});
+const approach = new IntersectionObserver(entries => {
+  if (!motion.matches || !entries.some(entry => entry.isIntersecting)) return;
+  approach.disconnect();
+  import('./motion.js').then(module => module.startMotion(motion)).catch(() => {});
+}, { rootMargin: '0px 0px -55% 0px' });
+
+function watchScenes() {
+  approach.disconnect();
+  heroVisibility.disconnect();
+  ring.classList.remove('sway');
+  if (motion.matches && !navigator.connection?.saveData) {
+    heroVisibility.observe(ring);
+    approach.observe(select('#movement'));
+    approach.observe(select('#assembly'));
+    approach.observe(select('.portal'));
+  }
+}
+watchScenes();
+motion.addEventListener('change', watchScenes);

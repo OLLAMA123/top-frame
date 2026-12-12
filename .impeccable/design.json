@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-11T20:55:14-07:00",
+  "title": "Design System: Top Frame",
+  "extensions": {
+    "colorMeta": {
+      "accent": { "role": "primary", "displayName": "Acid Signal", "canonical": "#e3fc7d" },
+      "cobalt": { "role": "secondary", "displayName": "Cobalt Field", "canonical": "#263a98" },
+      "cyan": { "role": "tertiary", "displayName": "Instrument Cyan", "canonical": "#a7baff" },
+      "background-body": { "role": "neutral", "displayName": "Carbon Face", "canonical": "#0b0d11" },
+      "background-surface": { "role": "neutral", "displayName": "Raised Face", "canonical": "#121620" },
+      "background-muted": { "role": "neutral", "displayName": "Inset Face", "canonical": "#1a2131" },
+      "text-primary": { "role": "neutral", "displayName": "Ivory Readout", "canonical": "#f4f5ec" },
+      "text-secondary": { "role": "neutral", "displayName": "Blue Gray Readout", "canonical": "#b9c2d2" },
+      "border": { "role": "neutral", "displayName": "Instrument Rule", "canonical": "#343c4d" },
+      "border-emphasized": { "role": "neutral", "displayName": "Emphasized Rule", "canonical": "#697691" }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Wordmark Display", "purpose": "Oversized Top Frame wordmark with suspended dial." },
+      "headline": { "displayName": "Section Headline", "purpose": "Hero and major landing page headings." },
+      "body": { "displayName": "Hanken Body", "purpose": "Product copy, navigation, and controls." },
+      "label": { "displayName": "Instrument Mono", "purpose": "Captions, version metadata, measurements, and numeric readouts." }
+    },
+    "shadows": [
+      { "name": "screenshot-lift", "value": "0 1rem 2.5rem #0b153f9d", "purpose": "Separates hero screenshot from cobalt stage." },
+      { "name": "menubar-lift", "value": "0 .7rem 1.25rem #40521d33", "purpose": "Grounds illustrated menu bar on accent field." }
+    ],
+    "motion": [
+      { "name": "ease-standard", "value": "cubic-bezier(.2,.75,.25,1)", "purpose": "Short control and marker state transitions." },
+      { "name": "state-duration", "value": "0.18s–0.22s", "purpose": "Hover, focus, and screenshot state changes." },
+      { "name": "desktop-scroll-scenes", "value": "min-width: 54rem; min-height: 36rem; prefers-reduced-motion: no-preference", "purpose": "Enables scroll scenes only on capable desktop viewports; omitted for save-data connections." }
+    ],
+    "breakpoints": [
+      { "name": "feature-stack", "value": "53.99rem", "purpose": "Stack major columns and make feature rail two columns." },
+      { "name": "compact-nav", "value": "38rem", "purpose": "Wrap navigation and hide visual hotspot tooltips." },
+      { "name": "platform-stack", "value": "65rem", "purpose": "Stack platform download columns." }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Download Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "High-contrast OS download action in the hero and download section.",
+      "html": "<a class=\"ds-download\" href=\"#download\">Download for macOS</a>",
+      "css": ".ds-download { display: inline-flex; align-items: center; justify-content: center; min-height: 3.25rem; padding: .7rem 1.05rem; border: 0; border-radius: .375rem; background: #e3fc7d; color: #151f07; font: 760 1rem/1.2 Hanken, system-ui, sans-serif; text-decoration: none; transition: background-color .2s, transform .22s cubic-bezier(.2,.75,.25,1); } .ds-download:hover { background: #f3ffba; transform: translateY(-.125rem); } .ds-download:focus-visible { outline: .125rem solid #e3fc7d; outline-offset: .25rem; } .ds-download:active { transform: translateY(0); }"
+    },
+    {
+      "name": "Navigation Download",
+      "kind": "nav",
+      "refersTo": "button-nav",
+      "description": "Outlined header action, compacted to a text-forward action on narrow screens.",
+      "html": "<a class=\"ds-nav-download\" href=\"#download\">Download <span aria-hidden=\"true\">↗</span></a>",
+      "css": ".ds-nav-download { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; padding: 0 .75rem; border: 1px solid #697691; border-radius: .375rem; background: #0b0d11; color: #f4f5ec; font: 650 1rem/1.2 Hanken, system-ui, sans-serif; text-decoration: none; transition: border-color .2s, color .2s; } .ds-nav-download:hover { border-color: #e3fc7d; color: #e3fc7d; } .ds-nav-download:focus-visible { outline: .125rem solid #e3fc7d; outline-offset: .25rem; }"
+    },
+    {
+      "name": "Secondary Text Link",
+      "kind": "custom",
+      "description": "Lower-priority action beside the main download button.",
+      "html": "<a class=\"ds-text-link\" href=\"#download\">All builds ↗</a>",
+      "css": ".ds-text-link { color: #b9c2d2; font: 650 1rem/1.5 Hanken, system-ui, sans-serif; text-decoration: none; text-underline-offset: .25em; transition: color .18s; } .ds-text-link:hover { color: #e3fc7d; text-decoration: underline; } .ds-text-link:focus-visible { outline: .125rem solid #e3fc7d; outline-offset: .25rem; }"
+    },
+    {
+      "name": "Numbered Feature Marker",
+      "kind": "custom",
+      "description": "Interactive circular locator on the real dashboard screenshot.",
+      "html": "<a class=\"ds-hotspot\" href=\"#feature\" aria-label=\"Open feature detail\">01</a>",
+      "css": ".ds-hotspot { display: inline-grid; place-items: center; width: 2.75rem; aspect-ratio: 1; border: 1px solid #e3fc7d; border-radius: 50%; background: #0b0d11; color: #e3fc7d; font: .75rem/1 ui-monospace, SFMono-Regular, Consolas, monospace; text-decoration: none; transition: background-color .2s, color .2s, scale .2s cubic-bezier(.2,.75,.25,1); } .ds-hotspot:hover, .ds-hotspot:focus-visible { background: #e3fc7d; color: #151f07; scale: 1.1; } .ds-hotspot:focus-visible { outline: .125rem solid #e3fc7d; outline-offset: .25rem; }"
+    },
+    {
+      "name": "Command Palette Input",
+      "kind": "input",
+      "description": "Search field in the interactive command palette demo.",
+      "html": "<label class=\"ds-palette-label\">Find a command<input class=\"ds-palette-input\" placeholder=\"Search commands\"></label>",
+      "css": ".ds-palette-label { display: block; color: #f4f5ec; font: 650 1rem/1.5 Hanken, system-ui, sans-serif; } .ds-palette-input { display: block; width: 100%; min-height: 2.75rem; margin-top: .5rem; padding: .5rem .75rem; border: 1px solid #697691; border-radius: .375rem; background: #0b0d11; color: #f4f5ec; font: 400 1rem/1.5 Hanken, system-ui, sans-serif; } .ds-palette-input::placeholder { color: #b9c2d2; } .ds-palette-input:focus-visible { outline: .125rem solid #e3fc7d; outline-offset: .125rem; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Mac Instrument Panel",
+    "overview": "The landing page treats the top edge of a Mac as a precise instrument face: carbon-dark surfaces, fine rules, bright readings, and one suspended dial in the oversized wordmark. Real app screenshots provide the product proof. Cobalt frames the dashboard image; acid yellow marks actions and active states. The page uses broad, compact Hanken lettering and measured monospaced metadata. Its sequence moves from direct download through feature explanation, dashboard detail, capabilities, and platform-specific releases. Motion supports that sequence on capable desktop screens; reduced-motion and narrow layouts retain the same content and hierarchy.",
+    "keyCharacteristics": [
+      "Dark instrument face with acid-yellow emphasis.",
+      "Editorial scale balanced by compact technical labels.",
+      "Real product imagery inside authored cobalt framing."
+    ],
+    "rules": [
+      { "name": "The Instrument Rule", "body": "Reserve Acid Signal for actions, active states, and concise emphasis.", "section": "colors" },
+      { "name": "The Flat-By-Default Rule", "body": "Use tonal surfaces and fine rules for depth; keep shadows to product imagery and the menu-bar illustration.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do use genuine Top Frame screenshots for product imagery and frame them with authored layout or geometry.",
+      "Do keep version, measurement, caption, and compact technical copy monospaced.",
+      "Do honor reduced-motion preferences and keep the static page complete without scroll animation."
+    ],
+    "donts": [
+      "Don't invent product imagery, benchmarks, customers, or pricing.",
+      "Don't add soft shadows to every card or round rectangular panels into pills.",
+      "Don't hide essential feature labels in the mobile layout; accessible names must remain."
+    ]
+  }
+}

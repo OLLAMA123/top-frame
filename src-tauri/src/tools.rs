@@ -29,6 +29,7 @@ pub fn run_timeout(cmd: &str, args: &[&str], secs: u64) -> Option<String> {
 
 /// Like `run_timeout`, but only a command that finished with exit status 0 counts: for actions,
 /// where a refusal or a timeout must not read as done.
+#[cfg(target_os = "macos")]
 pub fn run_ok(cmd: &str, args: &[&str], secs: u64) -> Option<String> {
     run_child(cmd, args, secs, false).filter(|r| r.code == Some(0)).map(|r| r.stdout)
 }

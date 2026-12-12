@@ -168,7 +168,7 @@ html[data-m=glass] .app > .ft, html[data-m=frosted] .app > .ft { background: var
 .spark { display: block; width: 100%; height: 42px; overflow: visible; color: var(--c, var(--accent)); }
 .spark.sm { height: 30px; }
 .spark .line { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.spark .marks line { stroke: var(--bad); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.spark .marks { fill: none; stroke: var(--bad); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
 .sparkwrap .dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--c, var(--accent)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c, var(--accent)) 25%, transparent), 0 0 8px color-mix(in srgb, var(--c, var(--accent)) 60%, transparent); transition: left .4s, top .4s; }
 .sparkwrap::before { content: ""; position: absolute; z-index: 2; left: 0; top: 0; bottom: 0; width: 1px; opacity: 0; background: var(--fg2); transform: translateX(var(--hx, 0)); transition: opacity .12s; pointer-events: none; }
 .sparkwrap.scrubbing::before { opacity: .75; }

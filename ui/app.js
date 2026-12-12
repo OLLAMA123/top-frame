@@ -336,7 +336,7 @@
     const w = el("div", "sparkwrap"); w.style.setProperty("--c", color);
     const svg = document.createElementNS(NS, "svg");
     svg.setAttribute("class", "spark"); svg.setAttribute("viewBox", "0 0 180 40"); svg.setAttribute("preserveAspectRatio", "none");
-    svg.innerHTML = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".34"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><path class="area" fill="url(#${id})"/><path class="line"/><g class="marks"></g>`;
+    svg.innerHTML = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".34"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><path class="area" fill="url(#${id})"/><path class="line"/><path class="marks"/>`;
     const dot = el("i", "dot"), tip = el("span", "spark-tip"); w.append(svg, dot, tip);
     const area = $(".area", svg), line = $(".line", svg), marks = $(".marks", svg);
     const ys = new Map(); let ytop = 0; // y strings by value: the window slides one sample a tick, so most values repeat
@@ -381,10 +381,10 @@
       const Y = (v) => { let t = ys.get(v); if (t === undefined) ys.set(v, (t = yn(v).toFixed(1))); return t; };
       let l = "", a = "", m = "", seg = [], from = 0, last = -1;
       const flush = (to) => { if (seg.length) { const p = seg.join("L"); l += "M" + p; a += `M${X[from]} ${H}L${p}L${X[to - 1]} ${H}Z`; } seg = []; };
-      vals.forEach((v, i) => { if (v == null) { flush(i); m += `<line x1="${X[i]}" x2="${X[i]}" y1="${H - 11}" y2="${H}"/>`; } else { if (!seg.length) from = i; seg.push(X[i] + " " + Y(v)); last = i; } });
+      vals.forEach((v, i) => { if (v == null) { flush(i); m += `M${X[i]} ${H - 11}V${H}`; } else { if (!seg.length) from = i; seg.push(X[i] + " " + Y(v)); last = i; } });
       flush(n);
       attr(line, "d", l); attr(area, "d", a);
-      if (marks._m !== m) { marks._m = m; marks.innerHTML = m; }
+      attr(marks, "d", m);
       if (last >= 0) { css(dot, "left", (100 * (W - (n - 1 - last) * (W / (HIST - 1)))) / W + "%"); css(dot, "top", (100 * yn(vals[last])) / H + "%"); }
       hide(dot, last < 0);
     };

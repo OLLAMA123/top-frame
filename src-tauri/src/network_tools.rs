@@ -130,42 +130,63 @@ fn dns_query(host: &str, resolver: IpAddr) -> Option<f64> {
     (n >= 12 && response[..2] == q[..2] && response[3] & 0x0f == 0).then(|| start.elapsed().as_secs_f64() * 1000.0)
 }
 
-/// Median DNS response times for the configured system resolver set and fixed public options.
-/// A single hostname is queried; each UDP request has a 1.2 s timeout.
+/// Fixed public resolvers in the ranking. Keys are `dns::PRESETS` names, so "Use fastest" can
+/// apply the row as-is (a test checks this).
+const PUBLIC: &[(&str, &str, &str)] = &[
+    ("cloudflare", "Cloudflare", "1.1.1.1"),
+    ("google", "Google", "8.8.8.8"),
+    ("quad9", "Quad9", "9.9.9.9"),
+    ("adguard", "AdGuard", "94.140.14.14"),
+    // Only answers for a NextDNS profile that lists this address.
+    ("nextdns", "NextDNS (needs your profile)", "45.90.28.0"),
+];
+
+/// Resolvers to rank: the public list first, then up to three real system resolvers. A system
+/// address already listed keeps its preset key; the loopback stub is never ranked.
+fn resolver_targets(system: &[IpAddr]) -> Vec<(String, String, IpAddr)> {
+    let mut out: Vec<(String, String, IpAddr)> =
+        PUBLIC.iter().filter_map(|(key, label, ip)| Some((key.to_string(), label.to_string(), ip.parse().ok()?))).collect();
+    for ip in system.iter().filter(|ip| !ip.is_loopback()).take(3) {
+        if !out.iter().any(|(_, _, listed)| listed == ip) {
+            out.push(("default".into(), "System".into(), *ip));
+        }
+    }
+    out
+}
+
+/// Median of the successful samples: the middle one, or the mean of the middle two.
+pub fn median(mut v: Vec<f64>) -> Option<f64> {
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_by(f64::total_cmp);
+    let n = v.len();
+    Some(if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 })
+}
+
+/// Median DNS response times for the system resolvers and fixed public options. Each resolver
+/// gets its own thread and three queries; a query has a 1.2 s timeout, so the whole run takes
+/// about 3.6 s at most.
 pub fn benchmark_dns(host: &str) -> Result<Vec<DnsLatency>, String> {
     if !valid_dns_name(host) {
         return Err("enter one valid DNS hostname".into());
     }
-    let mut resolvers: Vec<(String, String, IpAddr)> =
-        crate::ping::system_resolvers().into_iter().map(|ip| ("default".into(), "System".into(), ip)).collect();
-    for (key, label, ip) in [
-        ("cloudflare", "Cloudflare", "1.1.1.1"),
-        ("google", "Google", "8.8.8.8"),
-        ("quad9", "Quad9", "9.9.9.9"),
-        ("adguard", "AdGuard", "94.140.14.14"),
-        ("nextdns", "NextDNS", "45.90.28.0"),
-    ] {
-        if let Ok(ip) = ip.parse() {
-            resolvers.push((key.into(), label.into(), ip));
-        }
-    }
-    if resolvers.is_empty() {
+    let targets = resolver_targets(&crate::ping::system_resolvers());
+    if targets.is_empty() {
         return Err("no DNS resolvers are configured".into());
     }
-    let mut results: Vec<DnsLatency> = resolvers
-        .into_iter()
-        .map(|(key, label, ip)| {
-            let mut ms: Vec<f64> = (0..3).filter_map(|_| dns_query(host, ip)).collect();
-            ms.sort_by(f64::total_cmp);
-            DnsLatency {
-                key,
-                resolver: label,
-                server: ip.to_string(),
-                median_ms: (!ms.is_empty()).then(|| ms[ms.len() / 2]),
-                samples: ms.len() as u8,
-            }
-        })
-        .collect();
+    let mut results: Vec<DnsLatency> = std::thread::scope(|s| {
+        let handles: Vec<_> = targets
+            .into_iter()
+            .map(|(key, label, ip)| {
+                s.spawn(move || {
+                    let ms: Vec<f64> = (0..3).filter_map(|_| dns_query(host, ip)).collect();
+                    DnsLatency { key, resolver: label, server: ip.to_string(), samples: ms.len() as u8, median_ms: median(ms) }
+                })
+            })
+            .collect();
+        handles.into_iter().filter_map(|h| h.join().ok()).collect()
+    });
     sort_dns_results(&mut results);
     Ok(results)
 }
@@ -318,6 +339,34 @@ mod tests {
         assert!(signal_process(22, libc::SIGTERM).is_err());
         assert!(signal_process(600, 999).is_err());
         assert!(renice(600, -1).is_err());
+    }
+
+    #[test]
+    fn median_is_a_real_median_of_the_successful_samples() {
+        assert_eq!(median(vec![]), None);
+        assert_eq!(median(vec![7.0]), Some(7.0));
+        assert_eq!(median(vec![10.0, 2.0]), Some(6.0), "two samples: the mean of the middle two");
+        assert_eq!(median(vec![9.0, 1.0, 3.0]), Some(3.0));
+    }
+
+    #[test]
+    fn benchmark_targets_use_preset_keys_dedupe_and_skip_the_stub() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        // The router hands out Cloudflare and the stub is listed: no duplicate row, no loopback row.
+        let system = [ip("127.0.0.1"), ip("1.1.1.1"), ip("192.168.1.1"), ip("10.0.0.1"), ip("10.0.0.2")];
+        let targets = resolver_targets(&system);
+        let keys: Vec<&str> = targets.iter().map(|t| t.0.as_str()).collect();
+        assert_eq!(keys, ["cloudflare", "google", "quad9", "adguard", "nextdns", "default", "default"]);
+        assert_eq!(targets.iter().filter(|t| t.2 == ip("1.1.1.1")).count(), 1);
+        assert!(targets.iter().all(|t| !t.2.is_loopback()));
+        // At most three system resolvers are ranked, however many the VPN pushes.
+        let many: Vec<IpAddr> = (1..=6).map(|i| ip(&format!("10.0.0.{i}"))).collect();
+        assert_eq!(resolver_targets(&many).iter().filter(|t| t.0 == "default").count(), 3);
+        // Every public key is a real preset that contains the address we probe.
+        for (key, _, addr) in PUBLIC {
+            let preset = crate::dns::PRESETS.iter().find(|(n, _)| n == key).expect("preset exists");
+            assert!(preset.1.contains(addr), "{key} must set {addr}");
+        }
     }
 
     #[test]

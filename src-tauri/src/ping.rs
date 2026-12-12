@@ -393,7 +393,40 @@ pub fn parse_resolv(text: &str) -> Vec<IpAddr> {
     out
 }
 
+/// Nameservers of the first default-scope resolver that names a non-loopback server, from
+/// `scutil --dns`. The "for scoped queries" section is skipped: it is per interface.
+pub fn parse_scutil_dns(text: &str) -> Vec<IpAddr> {
+    let mut block: Vec<IpAddr> = vec![];
+    for line in text.lines().map(str::trim) {
+        if line.starts_with("DNS configuration (for scoped") {
+            break;
+        }
+        if line.starts_with("resolver #") {
+            if !block.is_empty() {
+                return block;
+            }
+            continue;
+        }
+        // `nameserver[0] : 192.168.1.1`, possibly with a `%en0` scope on IPv6.
+        let Some((_, value)) = line.strip_prefix("nameserver[").and_then(|r| r.split_once("] : ")) else { continue };
+        if let Some(ip) = value.split('%').next().and_then(|s| s.trim().parse::<IpAddr>().ok()) {
+            if !ip.is_loopback() && !block.contains(&ip) {
+                block.push(ip);
+            }
+        }
+    }
+    block
+}
+
+/// The real upstream resolvers. On macOS `/etc/resolv.conf` only names the local stub
+/// (127.0.0.1), so `scutil --dns` is asked first.
 pub fn system_resolvers() -> Vec<IpAddr> {
+    if let Some(text) = crate::tools::run_timeout("/usr/sbin/scutil", &["--dns"], 3) {
+        let ips = parse_scutil_dns(&text);
+        if !ips.is_empty() {
+            return ips;
+        }
+    }
     std::fs::read_to_string("/etc/resolv.conf").map(|t| parse_resolv(&t)).unwrap_or_default()
 }
 
@@ -412,7 +445,8 @@ async fn dns_probe(server: IpAddr) -> Option<f32> {
 
 async fn dns_loop(shared: Arc<Mutex<Shared>>) {
     loop {
-        let system = system_resolvers();
+        // The loopback stub answers in under 1 ms: never show it as a latency to the resolver.
+        let system: Vec<IpAddr> = system_resolvers().into_iter().filter(|ip| !ip.is_loopback()).collect();
         let mut servers: Vec<(IpAddr, bool)> = system.iter().map(|ip| (*ip, true)).collect();
         for p in ["1.1.1.1", "8.8.8.8", "9.9.9.9"] {
             let ip: IpAddr = p.parse().expect("static ip");
@@ -598,6 +632,18 @@ mod tests {
         assert!(!dns_reply_ok(0xBEEF, &reply));
         reply[3] = 0x03; // NXDOMAIN still proves the resolver answered
         assert!(dns_reply_ok(0xBEEF, &reply));
+    }
+
+    #[test]
+    fn scutil_dns_picks_the_default_resolvers_upstream() {
+        // Resolver #1 is the local stub only, #2 is mDNS (no servers), #3 is the router.
+        let t = "DNS configuration\n\nresolver #1\n  search domain[0] : lan\n  nameserver[0] : 127.0.0.1\n  flags    : Request A records\n\n\
+resolver #2\n  domain   : local\n  options  : mdns\n  timeout  : 5\n\n\
+resolver #3\n  nameserver[0] : 192.168.1.1\n  nameserver[1] : fe80::1%en0\n  nameserver[2] : 192.168.1.1\n  if_index : 15 (en0)\n  reach    : 0x00020002 (Reachable)\n\n\
+DNS configuration (for scoped queries)\n\nresolver #1\n  nameserver[0] : 10.8.0.1\n  if_index : 20 (utun3)\n";
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        assert_eq!(parse_scutil_dns(t), vec![ip("192.168.1.1"), ip("fe80::1")]);
+        assert!(parse_scutil_dns("resolver #1\n  nameserver[0] : ::1\n").is_empty());
     }
 
     #[test]

@@ -222,6 +222,6 @@ test("hide icons keeps unsorted apps visible and hides only the picked ones", as
   const lanes = page.locator(".lanes .lane");
   await expect(lanes.nth(0).getByText("Tailscale")).toBeVisible(); // unsorted: Visible while "Keep other apps visible" is on
   await expect(lanes.nth(2).getByText("Spotify")).toBeVisible();
-  await lanes.nth(0).locator(".achip", { hasText: "Tailscale" }).getByRole("button", { name: "›" }).click();
+  await lanes.nth(0).locator(".achip", { hasText: "Tailscale" }).getByRole("button", { name: /^Move to / }).click();
   await expect(lanes.nth(1).getByText("Tailscale")).toBeVisible();
 });

@@ -238,8 +238,12 @@ fn short_size(b: u64) -> String {
     }
 }
 
+/// `25:00`, or `1:00:00` from an hour up (a 1 h timer used to read `60:00`).
 fn mmss(secs: u64) -> String {
-    format!("{}:{:02}", secs / 60, secs % 60)
+    match secs / 3600 {
+        0 => format!("{}:{:02}", secs / 60, secs % 60),
+        h => format!("{h}:{:02}:{:02}", secs % 3600 / 60, secs % 60),
+    }
 }
 
 /// Compact time left for the menu bar: `25m`, `1h05`.
@@ -874,6 +878,13 @@ pub fn summary(bar: &Bar) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timer_shows_hours() {
+        assert_eq!(mmss(1500), "25:00");
+        assert_eq!(mmss(3600), "1:00:00");
+        assert_eq!(mmss(86_399), "23:59:59");
+    }
 
     fn snap() -> Snapshot {
         Snapshot {

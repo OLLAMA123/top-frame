@@ -6,7 +6,8 @@ one block of 0.x releases.
 
 ## 2.1.3
 
-**Fewer flashes on reveal.** Dependency updates and a calmer reveal.
+**A bug-fix release.** A calmer reveal, honest action results, safer saves and a plugin run that
+cannot hang.
 
 ### Fixed
 
@@ -16,6 +17,25 @@ one block of 0.x releases.
   must come back, because macOS 27 does not re-place an icon that a new rule allows again (#30).
 - Moving an app that is not running out of Hidden no longer releases every icon: it shows when it
   starts.
+- One-click actions (Dark Mode, eject, media keys) checked only that the command ran, not that it
+  worked: a refused Automation prompt said "Light Mode on" and a stuck eject said "Ejected". They
+  now report the failure.
+- "VPN connected" picked the first tunnel and then checked the route, so a VPN listed after another
+  tunnel (Tailscale, say) read as disconnected and fired the alert.
+- A `tcp:[IPv6]:port` ping target never resolved (the brackets were kept) and counted as an outage.
+- A plugin that leaves a background process in its own session could hang its run forever.
+- Settings, battery cycles and network history are flushed to disk before they replace the old
+  file, so a power cut cannot leave an empty file that resets them.
+- The menu bar timer read `60:00` for a one-hour timer; it now reads `1:00:00`.
+- A failed first read of the fan count no longer hides the fans until restart.
+- Dashboard tiles: turning on a tile after reordering them showed every value on the wrong tile, and
+  the tiles were re-ordered every second, which dropped keyboard focus.
+- Closing Settings right after a change could switch Pause or Hide back to an older value.
+- Sleep, Stop keep-awake and the timer buttons now say why when they fail; Copy diagnostics shows the
+  real error.
+- Accessibility: names for the Now Playing, reorder and move buttons; IP addresses can be copied
+  from the keyboard.
+- A lid hook's timeout message gives the real limit.
 
 ### Updated
 

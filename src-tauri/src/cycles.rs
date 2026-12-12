@@ -310,9 +310,11 @@ impl Tracker {
         if let Some(dir) = self.path.parent() {
             fs::create_dir_all(dir)?;
         }
-        let tmp = self.path.with_extension("json.tmp");
-        fs::write(&tmp, serde_json::to_vec(&self.state).map_err(io::Error::other)?)?;
-        fs::rename(&tmp, &self.path)?;
+        crate::history::replace_file(
+            &self.path.with_extension("json.tmp"),
+            &self.path,
+            &serde_json::to_vec(&self.state).map_err(io::Error::other)?,
+        )?;
         self.saved = Instant::now();
         self.dirty = false;
         Ok(())

@@ -27,6 +27,12 @@ pub fn run_timeout(cmd: &str, args: &[&str], secs: u64) -> Option<String> {
     run_child(cmd, args, secs, false).map(|r| r.stdout)
 }
 
+/// Like `run_timeout`, but only a command that finished with exit status 0 counts: for actions,
+/// where a refusal or a timeout must not read as done.
+pub fn run_ok(cmd: &str, args: &[&str], secs: u64) -> Option<String> {
+    run_child(cmd, args, secs, false).filter(|r| r.code == Some(0)).map(|r| r.stdout)
+}
+
 /// What a command printed and how it ended.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Ran {
@@ -955,7 +961,7 @@ pub fn run_hook(raw: &str, action: &str, secs: u32, test: bool) -> Result<String
         if t0.elapsed() >= Duration::from_secs(secs.clamp(1, 30).into()) {
             crate::platform::proc::kill_group(child.id(), crate::platform::proc::SIGKILL);
             let _ = child.wait();
-            return Err(format!("timed out after {secs} s and was stopped"));
+            return Err(format!("timed out after {} s and was stopped", secs.clamp(1, 30)));
         }
         std::thread::sleep(Duration::from_millis(50));
     }

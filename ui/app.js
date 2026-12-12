@@ -40,6 +40,7 @@
   const ok = (v) => v != null && !v.__error;
   /** For actions: many commands answer null on success, so only an error object counts as failure. */
   const done = (v) => !(v && v.__error);
+  const failToast = (r) => { if (!done(r)) toast(errText(r)); };
   const errText = (v) => (v && v.__error) || "Failed";
   /** Shows the outcome of an action in a .msg line: `text` when it worked, the error otherwise. */
   const say = (n, r, text) => { n.className = done(r) ? "msg" : "msg err"; n.textContent = done(r) ? text : errText(r); };
@@ -417,7 +418,7 @@
     say(msg, r, ok(r) && (r.newer ? `New version ${r.latest} is available.` : `You are up to date (${r.latest}).`));
     if (ok(r) && r.newer) msg.append(" ", btn("Install now", async (b2) => { b2.disabled = true; msg.textContent = "Downloading and installing…"; const u = await call("update_install"); if (!ok(u)) say(msg, u); }, "primary"));
   }, cls);
-  const diagBtn = (msg) => btn("Copy diagnostics", async () => { const r = await call("diagnostics"); msg.textContent = ok(r) && (await copyText(r)) ? "Copied" : "Could not copy"; });
+  const diagBtn = (msg) => btn("Copy diagnostics", async () => { const r = await call("diagnostics"); msg.textContent = !ok(r) ? errText(r) : (await copyText(r)) ? "Copied" : "Could not copy"; });
   const card = (title, ico, a, b, right) => {
     const c = tpl(`<section class="card" style="--a:var(${a});--b:var(${b});--c:var(${a})"><div class="ch">${badge(ico, a, b)}<div class="ct"></div><div class="grow"></div><div class="cv" data-r="cv"></div></div></section>`);
     $(".ct", c).textContent = title; const r = refs(c); if (right != null) r.cv.textContent = right; c.cv = r.cv;
@@ -774,16 +775,17 @@
   }
 
   function updateTiles(d) {
-    const rows = tileRows(d);
+    const rows = tileRows(d), before = ov.tiles.dataset.k;
     ov.tiles.classList.toggle("compact", pref("tilesize", "") === "compact");
     swap(ov.tiles, rows.map((r) => r[0]).join() || "-", () => rows.length
       ? rows.map(([id, label]) => {
         const t = tpl(`<button class="tile" draggable="true"><small></small><b></b><span></span><i class="drag-grip" aria-hidden="true"></i></button>`); t.dataset.id = id; t.dataset.orderId = id; t.tabIndex = 0; t.firstChild.textContent = label; t.title = (id === "ping" ? "Open the Network tab" : "Show the details") + " · drag to reorder"; t.addEventListener("click", () => openTile(id)); return t;
       })
       : [el("div", "sub", "No tiles picked. Use Customize to choose them.")]);
-    if (ov.tiles.children.length && ov.tiles.firstElementChild?.classList.contains("tile")) setupDragOrder(ov.tiles, ".tile[data-order-id]", "tile-order");
-    rows.forEach(([, , [big, small, lv]], i) => {
-      const t = ov.tiles.children[i]; set(t.children[1], big); set(t.children[2], small || "");
+    // Only after a rebuild: re-ordering every tick moved focus away and could put a new tile first.
+    if (ov.tiles.dataset.k !== before && ov.tiles.firstElementChild?.classList.contains("tile")) setupDragOrder(ov.tiles, ".tile[data-order-id]", "tile-order");
+    rows.forEach(([id, , [big, small, lv]]) => {
+      const t = ov.tiles.querySelector(`.tile[data-id="${id}"]`); if (!t) return; set(t.children[1], big); set(t.children[2], small || "");
       t.classList.toggle("warn", lv === "warn"); t.classList.toggle("bad", lv === "bad"); // keeps .flash/.dragging
     });
   }
@@ -1130,7 +1132,7 @@
         const c = card("Addresses", "net", "--misc-a", "--misc-b"), rows = ifs.map((i) => [i.name, i.ips.join(", ")]);
         if (p.public_ip) rows.unshift(["Public", p.public_ip]);
         const l = listEl(rows);
-        $$(".li", l).forEach((r) => { r.classList.add("copy"); r.title = "Click to copy"; r.addEventListener("click", async () => toast((await copyText(r.lastChild.textContent)) ? "Copied" : "Could not copy")); });
+        $$(".li", l).forEach((r) => { r.classList.add("copy"); r.title = "Click to copy"; r.tabIndex = 0; r.setAttribute("role", "button"); r.addEventListener("click", async () => toast((await copyText(r.lastChild.textContent)) ? "Copied" : "Could not copy")); r.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); r.click(); } }); });
         c.append(l); return c;
       }));
     }
@@ -1295,7 +1297,7 @@
     chg.append(cRow, cMsg);
 
     const power = card("Power", "power", "--misc-a", "--misc-b"), pRow = el("div", "pill");
-    pRow.append(btn("Sleep display", () => call("power_action", { action: "display" })), btn("Sleep Mac", () => call("power_action", { action: "sleep" })));
+    pRow.append(btn("Sleep display", () => call("power_action", { action: "display" }).then(failToast)), btn("Sleep Mac", () => call("power_action", { action: "sleep" }).then(failToast)));
     power.append(pRow);
 
     const tr = card("Traceroute", "globe", "--ping-a", "--ping-b"), trIn = el("input"), trOut = el("div", "list"), trMsg = el("div", "msg"), trRow = el("div", "pill");
@@ -1315,7 +1317,7 @@
     const awake = card("Keep awake", "power", "--disk-a", "--disk-b", ""), aRow = el("div", "pill");
     tools.awakeCv = awake.cv; tools.awakeInfo = el("div", "sub"); tools.awakeAgents = el("div", "list");
     [[30, "30 min"], [60, "1 h"], [120, "2 h"], [240, "4 h"], [0, "Until I stop it"]].forEach(([m, l]) => aRow.append(btn(l, async () => { const r = await call("awake_start", { minutes: m }); toast(ok(r) && r ? "Keeping your Mac awake" : ok(r) ? "Could not start" : errText(r)); })));
-    tools.awakeStop = btn("Stop", () => call("awake_set", { on: false }), "danger");
+    tools.awakeStop = btn("Stop", () => call("awake_set", { on: false }).then(failToast), "danger");
     // A timed session gets 15 more minutes (started again from what is left).
     tools.awakeMore = btn("+15 min", async () => { const left = (lastDash && lastDash.awake_left) || 0; const r = await call("awake_start", { minutes: Math.ceil(left / 60) + 15 }); toast(ok(r) && r ? "15 more minutes" : errText(r)); });
     aRow.append(tools.awakeMore, tools.awakeStop);
@@ -1353,8 +1355,8 @@
 
     const timer = card("Timer", "clock", "--mem-a", "--mem-b"), tRow = el("div", "pill");
     tools.timerVal = timer.cv;
-    [5, 10, 25, 45].forEach((m) => tRow.append(btn(m + " min", () => call("timer_start", { secs: m * 60 }))));
-    tools.timerMore = btn("+5 min", () => { const left = (lastDash && lastDash.timer && lastDash.timer[0]) || 0; call("timer_start", { secs: left + 300 }); });
+    [5, 10, 25, 45].forEach((m) => tRow.append(btn(m + " min", () => call("timer_start", { secs: m * 60 }).then(failToast))));
+    tools.timerMore = btn("+5 min", () => { const left = (lastDash && lastDash.timer && lastDash.timer[0]) || 0; call("timer_start", { secs: left + 300 }).then(failToast); });
     tools.timerStop = btn("Stop", async () => { const r = await call("timer_stop"); if (!done(r)) toast(errText(r)); }, "danger");
     tRow.append(tools.timerMore, tools.timerStop);
     const tIn = el("input"), tCustom = el("div", "pill"); tIn.type = "text"; tIn.placeholder = "Minutes, or until 18:30"; tIn.style.flex = "1";
@@ -1385,7 +1387,7 @@
     const np = card("Now playing", "music", "--gpu-a", "--gpu-b"), npInfo = el("div", "grow"), npRow = el("div", "np");
     let npApp = "";
     const media = (action) => async () => { if (!npApp) return; const r = await call("media", { app: npApp, action }); if (!done(r)) toast(errText(r)); setTimeout(tools.npRefresh, 350); };
-    npRow.append(npInfo, btn("⏮", media("previous"), "mini"), btn("⏯", media("playpause"), "mini"), btn("⏭", media("next"), "mini"));
+    npRow.append(npInfo, ...[["⏮", "previous", "Previous track"], ["⏯", "playpause", "Play or pause"], ["⏭", "next", "Next track"]].map(([g, a, name]) => { const b = btn(g, media(a), "mini"); b.setAttribute("aria-label", name); return b; }));
     np.append(npRow); np.hidden = true;
     tools.npRefresh = async () => {
       tools.npAt = Date.now();
@@ -1720,7 +1722,7 @@
   // native close waits for this, and pagehide is only the fallback.
   async function flushSave() { if (saveTimer) { clearTimeout(saveTimer); await saveNow(); } else if (saving) await saving; }
   window.__flushAndClose = () => flushSave().finally(closeWindow);
-  addEventListener("pagehide", () => { if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; call("settings_set", { settings: S }); } });
+  addEventListener("pagehide", () => { if (saveTimer) { clearTimeout(saveTimer); saveNow(); } });
   function flash(t) { const f = $("#saved"); if (!f) return; f.textContent = t; f.classList.add("on"); clearTimeout(flash.t); flash.t = setTimeout(() => f.classList.remove("on"), 1600); }
   function settingPath(o, k) {
     const visit = (v, path, seen = new Set()) => {
@@ -1833,8 +1835,8 @@
         const opts = STYLE_OPTS[id], styles = STYLES.filter(([v]) => opts && opts.includes(v));
         const sel = extra || !opts ? el("span") : select(styles, () => (styles.some(([v]) => v === S.widgets[id]) ? S.widgets[id] : "auto"), (v) => { if (v === "auto") delete S.widgets[id]; else S.widgets[id] = v; });
         if (S.bar_text_only && opts) sel.disabled = true;
-        const up = btn("↑", () => { const i = S.bar.indexOf(id); if (i > 0) { [S.bar[i - 1], S.bar[i]] = [S.bar[i], S.bar[i - 1]]; save(); redraw(); } }, "mini");
-        const dn = btn("↓", () => { const i = S.bar.indexOf(id); if (i >= 0 && i < S.bar.length - 1) { [S.bar[i + 1], S.bar[i]] = [S.bar[i], S.bar[i + 1]]; save(); redraw(); } }, "mini");
+        const up = btn("↑", () => { const i = S.bar.indexOf(id); if (i > 0) { [S.bar[i - 1], S.bar[i]] = [S.bar[i], S.bar[i - 1]]; save(); redraw(); } }, "mini"); up.setAttribute("aria-label", "Move up");
+        const dn = btn("↓", () => { const i = S.bar.indexOf(id); if (i >= 0 && i < S.bar.length - 1) { [S.bar[i + 1], S.bar[i]] = [S.bar[i], S.bar[i + 1]]; save(); redraw(); } }, "mini"); dn.setAttribute("aria-label", "Move down");
         r.append(cb, el("span", "grow", name), sel, up, dn); up.disabled = dn.disabled = !on; return r;
       }));
     };
@@ -1953,7 +1955,7 @@
         const move = (app, to) => { moveApp(H, app, to); save(); draw(); };
         apps.filter((a) => SECTION_OF(H, a.id) === id).forEach((a) => {
           const chip = el("div", "achip"); chip.draggable = true; chip.tabIndex = 0; chip.title = a.name;
-          const next = btn("›", () => move(a.id, LANES[(li + 1) % 3][0]), "mini"); next.title = "Move to " + LANES[(li + 1) % 3][1];
+          const next = btn("›", () => move(a.id, LANES[(li + 1) % 3][0]), "mini"); next.title = "Move to " + LANES[(li + 1) % 3][1]; next.setAttribute("aria-label", next.title);
           chip.append(appIcon(a), el("span", "grow", a.name), next);
           chip.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/plain", a.id); e.dataTransfer.effectAllowed = "move"; chip.classList.add("drag"); });
           chip.addEventListener("dragend", () => chip.classList.remove("drag"));

@@ -168,8 +168,11 @@ fn fans(smc: &mut Smc) -> Vec<Fan> {
     let limits = match smc.limits.take() {
         Some(l) => l,
         None => {
-            let n = smc.read("FNum").unwrap_or(0.0) as usize;
-            (0..n.min(4)).map(|i| (smc.read(&format!("F{i}Mn")).unwrap_or(0.0), smc.read(&format!("F{i}Mx")).unwrap_or(0.0))).collect()
+            // A failed read is not "no fans": retry next time instead of caching an empty list.
+            let Some(n) = smc.read("FNum") else { return vec![] };
+            (0..(n as usize).min(4))
+                .map(|i| (smc.read(&format!("F{i}Mn")).unwrap_or(0.0), smc.read(&format!("F{i}Mx")).unwrap_or(0.0)))
+                .collect()
         }
     };
     let out = limits

@@ -4,7 +4,10 @@
 //! (CoreAudio, CoreMediaIO) are loaded on first use, so the idle footprint stays the same while
 //! nothing asks for them.
 
-use crate::{ping::lock, tools::run_timeout};
+use crate::{
+    ping::lock,
+    tools::{run_ok, run_timeout},
+};
 use serde::Serialize;
 use std::{
     ffi::c_void,
@@ -161,12 +164,14 @@ fn default_iface() -> Option<String> {
     cache.as_ref().and_then(|(_, v)| v.clone())
 }
 
+/// The tunnel that owns the default route. Picking the first tunnel and then checking the route
+/// missed a VPN listed after another tunnel (Tailscale on utun4, the VPN on utun5).
 fn vpn_on_route(ifaces: &[crate::stats::Iface], route_iface: Option<&str>) -> Option<(String, String)> {
-    let candidate = ifaces
+    ifaces
         .iter()
+        .filter(|i| route_iface == Some(i.name.as_str()))
         .filter(|i| ["utun", "ppp", "ipsec", "tun", "tap", "wg"].iter().any(|p| i.name.starts_with(p)))
-        .find_map(|i| i.ips.iter().find(|ip| ip.parse::<std::net::Ipv4Addr>().is_ok()).map(|ip| (i.name.clone(), ip.clone())));
-    candidate.filter(|(name, _)| route_iface == Some(name))
+        .find_map(|i| i.ips.iter().find(|ip| ip.parse::<std::net::Ipv4Addr>().is_ok()).map(|ip| (i.name.clone(), ip.clone())))
 }
 
 fn parse_route_interface(text: &str) -> Option<String> {
@@ -287,7 +292,7 @@ pub fn media(app: &str, action: &str) -> Result<(), String> {
     if !matches!(app, "Music" | "Spotify") {
         return Err("only Music and Spotify can be controlled".into());
     }
-    run_timeout("/usr/bin/osascript", &["-e", &format!("tell application \"{app}\" to {verb}")], 4)
+    run_ok("/usr/bin/osascript", &["-e", &format!("tell application \"{app}\" to {verb}")], 4)
         .map(|_| ())
         .ok_or("the app did not answer".into())
 }
@@ -295,7 +300,7 @@ pub fn media(app: &str, action: &str) -> Result<(), String> {
 // ------------------------------------------------------------------ one-click toggles
 
 fn osa(script: &str) -> Result<String, String> {
-    run_timeout("/usr/bin/osascript", &["-e", script], 6)
+    run_ok("/usr/bin/osascript", &["-e", script], 6)
         .map(|s| s.trim().to_string())
         .ok_or_else(|| "macOS refused (allow Top Frame under System Settings › Privacy & Security › Automation)".into())
 }
@@ -366,7 +371,7 @@ pub fn action(id: &str) -> Result<String, String> {
             if disks.is_empty() {
                 return Ok("No external disks to eject".into());
             }
-            let failed: Vec<&String> = disks.iter().filter(|d| run_timeout("/usr/sbin/diskutil", &["eject", d], 30).is_none()).collect();
+            let failed: Vec<&String> = disks.iter().filter(|d| run_ok("/usr/sbin/diskutil", &["eject", d], 30).is_none()).collect();
             if failed.is_empty() {
                 Ok(format!("Ejected {} disk{}", disks.len(), if disks.len() > 1 { "s" } else { "" }))
             } else {
@@ -437,6 +442,9 @@ mod tests {
         assert_eq!(vpn_on_route(&ifs, Some("utun4")), Some(("utun4".into(), "100.101.1.2".into())));
         assert_eq!(vpn_on_route(&ifs, Some("en0")), None);
         assert_eq!(vpn_on_route(&ifs[..1], Some("en0")), None);
+        let mut two = ifs.clone();
+        two.push(crate::stats::Iface { name: "utun5".into(), ips: vec!["10.8.0.2".into()] });
+        assert_eq!(vpn_on_route(&two, Some("utun5")), Some(("utun5".into(), "10.8.0.2".into())), "the tunnel on the route, not the first");
     }
 
     #[test]

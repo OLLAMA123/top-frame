@@ -833,8 +833,7 @@ impl Settings {
         static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let tmp = path.with_extension(format!("json.{}.{n}.tmp", std::process::id()));
-        fs::write(&tmp, serde_json::to_vec_pretty(self).map_err(io::Error::other)?)?;
-        fs::rename(tmp, path)
+        crate::history::replace_file(&tmp, path, &serde_json::to_vec_pretty(self).map_err(io::Error::other)?)
     }
 }
 

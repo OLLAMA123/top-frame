@@ -32,9 +32,18 @@ fn write_json<T: Serialize>(path: &Path, v: &T) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_vec(v).map_err(io::Error::other)?)?;
-    fs::rename(tmp, path)
+    replace_file(&path.with_extension("json.tmp"), path, &serde_json::to_vec(v).map_err(io::Error::other)?)
+}
+
+/// Writes `bytes` to `tmp`, flushes it to disk, then renames it over `path`. Without the flush a
+/// power cut right after the rename can leave an empty file, and the next start reads defaults.
+pub fn replace_file(tmp: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use io::Write;
+    let r = fs::File::create(tmp).and_then(|mut f| f.write_all(bytes).and_then(|_| f.sync_all())).and_then(|_| fs::rename(tmp, path));
+    if r.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    r
 }
 
 // ---------------------------------------------------------------- usage

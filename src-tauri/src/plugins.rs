@@ -822,8 +822,14 @@ pub fn run(base: &Path, id: &str) -> Result<Value, String> {
     let mut child = cmd.spawn().map_err(|e| format!("cannot start plugin: {e}"))?;
     let out = child.stdout.take().unwrap();
     let err = child.stderr.take().unwrap();
-    let ot = thread::spawn(|| read_limited(out));
-    let et = thread::spawn(|| read_limited(err));
+    // Read through channels, not `join`: a child that left the process group (`setsid`) can hold
+    // the pipes open after the run ends, and a join would then wait for it forever.
+    let reader = |pipe: Box<dyn std::io::Read + Send>| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        thread::spawn(move || tx.send(read_limited(pipe)));
+        rx
+    };
+    let (ot, et) = (reader(Box::new(out)), reader(Box::new(err)));
     let deadline = Duration::from_secs(m.timeout_seconds as u64);
     let mut timed_out = false;
     let pid = child.id() as i32;
@@ -846,8 +852,8 @@ pub fn run(base: &Path, id: &str) -> Result<Value, String> {
         }
         thread::sleep(Duration::from_millis(30));
     };
-    let stdout = redact_secrets(ot.join().unwrap_or_default(), &env_values);
-    let stderr = redact_secrets(et.join().unwrap_or_default(), &env_values);
+    let stdout = redact_secrets(ot.recv_timeout(Duration::from_secs(1)).unwrap_or_default(), &env_values);
+    let stderr = redact_secrets(et.recv_timeout(Duration::from_secs(1)).unwrap_or_default(), &env_values);
     let duration = started.elapsed().as_millis() as u64;
     let exit = status.and_then(|s| s.code());
     let signal = status.as_ref().and_then(crate::platform::proc::exit_signal);
@@ -1157,6 +1163,29 @@ mod tests {
         assert_eq!(items[2]["options"]["href"], "kiosk://open");
         // The declared scheme reaches the record the tray and the dashboard read.
         assert_eq!(list(&base).unwrap()[0]["urlScheme"], "kiosk");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_child_that_leaves_the_process_group_cannot_hang_the_run() {
+        let base = std::env::temp_dir().join(format!(
+            "topframe-setsid-{}-{}",
+            std::process::id(),
+            TEMP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&base).unwrap();
+        crate::platform::proc::set_mode(&base, 0o700).unwrap();
+        let blob = json!({
+            "id":"escape", "name":"Escape", "entry":"escape.sh", "refreshSeconds":30, "timeoutSeconds":2, "render":"menu-bar",
+            // The background child keeps stdout open in a session of its own.
+            "script":"#!/bin/sh\necho hi\n/usr/bin/perl -MPOSIX -e 'setsid(); sleep 20' &\n"
+        });
+        install_paste(&base, &blob.to_string()).unwrap();
+        set_enabled(&base, "escape", true).unwrap();
+        let t0 = Instant::now();
+        let _ = run(&base, "escape");
+        assert!(t0.elapsed() < Duration::from_secs(8), "the run waited for an escaped child: {:?}", t0.elapsed());
         let _ = fs::remove_dir_all(&base);
     }
 

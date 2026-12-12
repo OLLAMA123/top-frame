@@ -240,7 +240,10 @@ impl Prober {
             return Prober::Http { url: spec.to_string() };
         }
         match spec.strip_prefix("tcp:").and_then(|r| r.rsplit_once(':')) {
-            Some((h, p)) => Prober::Tcp { host: h.to_string(), port: p.parse().unwrap_or(443) },
+            // `tcp:[2606:4700::1111]:443`: the brackets are URL syntax, not part of the address.
+            Some((h, p)) => {
+                Prober::Tcp { host: h.trim_start_matches('[').trim_end_matches(']').to_string(), port: p.parse().unwrap_or(443) }
+            }
             None => {
                 Prober::Icmp { host: spec.to_string(), ident, pinger: None, seq: 0, fails: 0, tcp: false, since: 0, port: FALLBACK_PORT }
             }
@@ -613,6 +616,7 @@ mod tests {
     #[test]
     fn prober_specs() {
         assert!(matches!(Prober::new("tcp:example.com:443", 1), Prober::Tcp { port: 443, .. }));
+        assert!(matches!(Prober::new("tcp:[2606:4700::1111]:443", 1), Prober::Tcp { ref host, port: 443 } if host == "2606:4700::1111"));
         assert!(matches!(Prober::new("1.1.1.1", 1), Prober::Icmp { .. }));
         assert!(matches!(Prober::new("https://example.com/", 1), Prober::Http { .. }));
         assert_eq!(parse_http("200 0.042"), Some(42.0));

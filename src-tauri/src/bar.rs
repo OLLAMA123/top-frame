@@ -15,8 +15,9 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+#[cfg(target_os = "macos")]
+use tauri::image::Image;
 use tauri::{
-    image::Image,
     menu::Menu,
     tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
     AppHandle, Wry,
@@ -527,6 +528,7 @@ pub fn combined(cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) -> Face
 }
 
 /// Which status items exist for these settings, left to right.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn item_modules(cfg: &Settings) -> Vec<String> {
     let mut modules = if cfg.bar_mode == "items" && !cfg.bar.is_empty() {
         cfg.bar.clone()
@@ -541,6 +543,7 @@ pub fn item_modules(cfg: &Settings) -> Vec<String> {
     modules
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 struct Item {
     module: String,
     tray: TrayIcon<Wry>,
@@ -614,6 +617,7 @@ fn face_for(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ct
 ///
 /// macOS puts the newest item leftmost, so items are created last to first. The first
 /// (leftmost) item hosts the native right-click menu.
+#[cfg(target_os = "macos")]
 pub fn rebuild(app: &AppHandle, bar: &mut Bar, cfg: &Settings, menu: &Menu<Wry>) -> tauri::Result<()> {
     for it in bar.items.drain(..) {
         app.remove_tray_by_id(it.tray.id().as_ref());
@@ -670,6 +674,7 @@ pub fn rebuild(app: &AppHandle, bar: &mut Bar, cfg: &Settings, menu: &Menu<Wry>)
 
 /// Pushes fresh widgets. Main thread (AppKit drawing and status item calls). Only touches an
 /// item when its picture changed.
+#[cfg(target_os = "macos")]
 pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) {
     // Status-item updates share one AppKit composition pass.
     let transaction = objc2::runtime::AnyClass::get(c"CATransaction");
@@ -742,8 +747,43 @@ fn set_picture(tray: &TrayIcon, img: widget::Img) {
             };
         }
     }
+    // Windows and Linux draw no picture yet: the tray shows its tooltip text instead.
     #[cfg(not(target_os = "macos"))]
-    let _ = tray.set_icon_templated(Some(Image::new_owned(img.rgba, img.w, img.h)));
+    let _ = (tray, img);
+}
+
+/// Windows and Linux: one tray icon that carries the bar as its tooltip. A click opens the
+/// dashboard and the right-click menu is the same one macOS shows. Main thread.
+#[cfg(not(target_os = "macos"))]
+pub fn rebuild(app: &AppHandle, bar: &mut Bar, _cfg: &Settings, menu: &Menu<Wry>) -> tauri::Result<()> {
+    for it in bar.items.drain(..) {
+        app.remove_tray_by_id(it.tray.id().as_ref());
+    }
+    let mut builder = TrayIconBuilder::with_id(format!("bar-{MAIN}"))
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(click_handler(MAIN.to_string()))
+        .tooltip("Top Frame")
+        .menu(menu);
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    let tray = builder.build(app)?;
+    bar.items.push(Item { module: MAIN.to_string(), tray, parts: Vec::new(), picture: 0, tip: "Top Frame".into(), tip_at: Instant::now() });
+    Ok(())
+}
+
+/// Windows and Linux: refreshes the tooltip with the bar's text, throttled like macOS's tips.
+#[cfg(not(target_os = "macos"))]
+pub fn update(bar: &mut Bar, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) {
+    let Some(it) = bar.items.first_mut() else { return };
+    let f = face_for(MAIN, cfg, s, v, ctx);
+    if it.tip != f.tip && it.tip_at.elapsed() >= TIP_EVERY {
+        // Windows caps a tooltip at 127 characters.
+        let tip: String = f.tip.chars().take(120).collect();
+        let _ = it.tray.set_tooltip(Some(tip.as_str()));
+        it.tip = f.tip;
+        it.tip_at = Instant::now();
+    }
 }
 
 /// Screen rectangle of the leftmost status item, to anchor the dashboard when it is opened

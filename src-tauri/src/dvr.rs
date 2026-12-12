@@ -8,7 +8,6 @@ use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
     io::{self, BufRead, BufReader, Write},
-    os::unix::fs::OpenOptionsExt,
     path::Path,
 };
 
@@ -56,7 +55,7 @@ fn rows<T: DeserializeOwned>(path: &Path) -> io::Result<Vec<T>> {
 fn append<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     let mut bytes = serde_json::to_vec(value)?;
     bytes.push(b'\n');
-    let mut f = OpenOptions::new().append(true).create(true).mode(0o600).open(path)?;
+    let mut f = crate::platform::proc::with_mode(OpenOptions::new().append(true).create(true), 0o600).open(path)?;
     if f.metadata()?.len().saturating_add(bytes.len() as u64) > MAX_FILE {
         return Err(io::Error::other("recording reached its size cap"));
     }

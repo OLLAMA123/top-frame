@@ -49,8 +49,102 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          save-if: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm ci
+
+      - name: Build the installers
+        run: npx tauri build --bundles nsis,msi -- --locked
+
+      - name: Verify and collect the installers
+        shell: bash
+        run: |
+          version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          out=dist-windows
+          mkdir -p "$out"
+          setup=(src-tauri/target/release/bundle/nsis/*-setup.exe)
+          msi=(src-tauri/target/release/bundle/msi/*.msi)
+          test -f "${setup[0]}" && test -f "${msi[0]}"
+          # The GUI-subsystem binary exits 0 for --version; a crash or a missing DLL does not.
+          src-tauri/target/release/barwatch.exe --version
+          cp "${setup[0]}" "$out/Top-Frame-$version-Windows-x64-setup.exe"
+          cp "${msi[0]}" "$out/Top-Frame-$version-Windows-x64.msi"
+          (cd "$out" && sha256sum * > SHA256SUMS-windows.txt)
+          ls -la "$out"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-installers
+          path: dist-windows/*
+          if-no-files-found: error
+          retention-days: 3
+
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Linux system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libssl-dev libxdo-dev build-essential file libfuse2 \
+            dpkg-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          save-if: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm ci
+
+      - name: Build the packages
+        env:
+          # linuxdeploy (AppImage) runs without FUSE on CI runners.
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: npx tauri build --bundles deb,appimage -- --locked
+
+      - name: Verify and collect the packages
+        shell: bash
+        run: |
+          version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          out=dist-linux
+          mkdir -p "$out"
+          deb=(src-tauri/target/release/bundle/deb/*.deb)
+          app=(src-tauri/target/release/bundle/appimage/*.AppImage)
+          test -f "${deb[0]}" && test -f "${app[0]}"
+          dpkg-deb --info "${deb[0]}" > /dev/null
+          src-tauri/target/release/barwatch --version
+          cp "${deb[0]}" "$out/Top-Frame-$version-Linux-amd64.deb"
+          cp "${app[0]}" "$out/Top-Frame-$version-Linux-x86_64.AppImage"
+          (cd "$out" && sha256sum * > SHA256SUMS-linux.txt)
+          ls -la "$out"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-installers
+          path: dist-linux/*
+          if-no-files-found: error
+          retention-days: 3
+
   release:
-    needs: build
+    needs: [build, windows, linux]
     runs-on: macos-latest
     permissions:
       contents: write
@@ -114,6 +208,18 @@ jobs:
           test "$(plutil -extract CFBundleName raw -o - "$unzip_dir/Barwatch.app/Contents/Info.plist")" = "$APP_NAME"
           (cd dist && shasum -a 256 -c SHA256SUMS.txt)
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-installers
+          path: dist-windows
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-installers
+          path: dist-linux
+
+      - name: Add the Windows and Linux packages
+        run: cp dist-windows/* dist-linux/* dist/
+
       - name: Publish the release
         if: github.ref_type == 'tag' || inputs.publish
         env:
@@ -127,6 +233,8 @@ jobs:
           fi
           {
             echo "Download **${APP_NAME// /-}-$version-macOS.dmg**, open it and drag $APP_NAME to Applications."
+            echo
+            echo "Windows: run **${APP_NAME// /-}-$version-Windows-x64-setup.exe** (or the **.msi**). Linux: install **${APP_NAME// /-}-$version-Linux-amd64.deb** (Debian, Ubuntu) or run the **.AppImage** (any distribution)."
             echo
             echo "This build is ad-hoc signed, not notarized. On first launch macOS asks you to confirm:"
             echo "open **System Settings > Privacy & Security** and click **Open Anyway**, or run"

@@ -261,8 +261,20 @@ impl Prober {
                 // refuses anything but HTTP(S), and no shell is involved.
                 let out = timeout(
                     Duration::from_secs(7),
-                    tokio::process::Command::new("/usr/bin/curl")
-                        .args(["-q", "-s", "-I", "-o", "/dev/null", "--proto", "=http,https", "--max-time", "6", "-A", "TopFrame"])
+                    tokio::process::Command::new(if cfg!(target_os = "macos") { "/usr/bin/curl" } else { "curl" })
+                        .args([
+                            "-q",
+                            "-s",
+                            "-I",
+                            "-o",
+                            if cfg!(windows) { "NUL" } else { "/dev/null" },
+                            "--proto",
+                            "=http,https",
+                            "--max-time",
+                            "6",
+                            "-A",
+                            "TopFrame",
+                        ])
                         .args(["-w", "%{http_code} %{time_starttransfer}", "--", url.as_str()])
                         .stdin(std::process::Stdio::null())
                         .stderr(std::process::Stdio::null())

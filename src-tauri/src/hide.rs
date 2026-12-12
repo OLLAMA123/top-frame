@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 // The bundle id keeps the old name: changing it would cut existing installs off from updates.
 pub const OWN_ID: &str = "io.github.ollama123.barwatch";
 /// Legacy menu extras (Siri, Time Machine, VPN...) live in this one bundle.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const SYSTEM_UI_SERVER: &str = "com.apple.systemuiserver";
 
 /// What the menu bar shows right now.
@@ -78,10 +79,12 @@ pub fn base64(bytes: &[u8]) -> String {
 
 /// Apps worth listing for the menu bar: Apple's background helpers (loginwindow, coreautha,
 /// WebKit's processes...) only add noise; Apple's own menu extras are the system items.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn listed(id: &str, regular: bool) -> bool {
     regular || !id.starts_with("com.apple.")
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn parse_major(version: &str) -> u32 {
     version.split('.').next().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
 }

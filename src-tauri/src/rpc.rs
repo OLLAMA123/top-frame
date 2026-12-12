@@ -2,32 +2,117 @@
 //!
 //! The tray process never loads a web view. The dashboard and settings run in a second
 //! process of the same binary (`--ui`) that exits when its window closes, so all WebKit
-//! memory goes back to the OS. The UI process asks the tray process for data over a Unix
-//! socket in the per-user temp directory (mode 0600), framed as newline-delimited JSON.
+//! memory goes back to the OS. The UI process asks the tray process for data over a local
+//! channel, framed as newline-delimited JSON.
+//!
+//! On macOS and Linux the channel is a Unix socket in the per-user temp directory (mode 0600).
+//! Windows has no Unix socket for this, so the tray listens on 127.0.0.1 on a random port and
+//! writes the port and a random 256-bit token to an endpoint file in the per-user temp folder.
+//! Every connection must send that token as its first line or it is closed. Other users cannot
+//! read the file; programs running as the same user can, as they can already reach the socket.
 
+use crate::platform::proc;
 use serde_json::{json, Value};
-use std::{io, os::unix::fs::PermissionsExt, path::PathBuf, time::Duration};
+use std::{io, path::PathBuf, time::Duration};
 use tauri::AppHandle;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    net::{UnixListener, UnixStream},
     time::timeout,
 };
+
+#[cfg(windows)]
+use std::net::TcpStream as BlockingStream;
+#[cfg(unix)]
+use std::os::unix::net::UnixStream as BlockingStream;
+#[cfg(windows)]
+use tokio::net::{TcpListener as Listener, TcpStream as Stream};
+#[cfg(unix)]
+use tokio::net::{UnixListener as Listener, UnixStream as Stream};
 
 /// Largest request we accept (settings are the biggest payload).
 const MAX_REQUEST: u64 = 64 * 1024;
 
+#[cfg(unix)]
+const DEFAULT_NAME: &str = "topframe.sock";
+#[cfg(windows)]
+const DEFAULT_NAME: &str = "topframe-rpc.json";
+
+/// The socket path on unix, the endpoint file on Windows. `TOPFRAME_SOCK` overrides it, and the
+/// dashboard process gets it that way from the tray.
 pub fn socket_path() -> PathBuf {
-    std::env::var_os("TOPFRAME_SOCK").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("topframe.sock"))
+    std::env::var_os("TOPFRAME_SOCK").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join(DEFAULT_NAME))
+}
+
+#[cfg(unix)]
+async fn listen() -> io::Result<(Listener, Option<String>)> {
+    let path = socket_path();
+    let _ = std::fs::remove_file(&path);
+    let listener = Listener::bind(&path)?;
+    let _ = proc::set_mode(&path, 0o600);
+    Ok((listener, None))
+}
+
+#[cfg(windows)]
+async fn listen() -> io::Result<(Listener, Option<String>)> {
+    let listener = Listener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+    let mut bytes = [0u8; 32];
+    proc::random_bytes(&mut bytes)?;
+    let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let path = socket_path();
+    let temp = path.with_extension("tmp");
+    std::fs::write(&temp, json!({ "port": port, "token": token }).to_string())?;
+    std::fs::rename(&temp, &path)?;
+    Ok((listener, Some(token)))
+}
+
+#[cfg(unix)]
+fn dial_blocking() -> io::Result<(BlockingStream, Option<String>)> {
+    Ok((BlockingStream::connect(socket_path())?, None))
+}
+
+#[cfg(unix)]
+async fn dial() -> io::Result<(Stream, Option<String>)> {
+    Ok((Stream::connect(socket_path()).await?, None))
+}
+
+/// Where the tray process listens on Windows, from the endpoint file.
+#[cfg(windows)]
+fn read_endpoint() -> io::Result<(u16, String)> {
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(socket_path())?).map_err(io::Error::other)?;
+    let port = v["port"].as_u64().and_then(|p| u16::try_from(p).ok()).ok_or_else(|| io::Error::other("bad endpoint file"))?;
+    Ok((port, v["token"].as_str().unwrap_or_default().to_string()))
+}
+
+#[cfg(windows)]
+fn dial_blocking() -> io::Result<(BlockingStream, Option<String>)> {
+    let (port, token) = read_endpoint()?;
+    Ok((BlockingStream::connect(("127.0.0.1", port))?, Some(token)))
+}
+
+#[cfg(windows)]
+async fn dial() -> io::Result<(Stream, Option<String>)> {
+    let (port, token) = read_endpoint()?;
+    Ok((Stream::connect(("127.0.0.1", port)).await?, Some(token)))
+}
+
+/// Constant-time comparison, so the token check does not leak how much of it matched.
+fn same_token(offered: &str, expected: &str) -> bool {
+    offered.len() == expected.len() && offered.bytes().zip(expected.bytes()).fold(0, |acc, (a, b)| acc | (a ^ b)) == 0
 }
 
 /// True when another tray process already answers on the socket (single-instance guard).
 pub fn another_instance_running() -> bool {
     use std::io::{BufRead, BufReader, Write};
-    let Ok(mut s) = std::os::unix::net::UnixStream::connect(socket_path()) else { return false };
+    let Ok((mut s, token)) = dial_blocking() else { return false };
     let _ = s.set_read_timeout(Some(Duration::from_millis(400)));
     let _ = s.set_write_timeout(Some(Duration::from_millis(400)));
     let mut buf = String::new();
+    if let Some(token) = token {
+        if s.write_all(format!("{token}\n").as_bytes()).is_err() {
+            return false;
+        }
+    }
     s.write_all(b"{\"cmd\":\"ping\"}\n").is_ok() && BufReader::new(s).read_line(&mut buf).is_ok() && buf.contains("pong")
 }
 
@@ -35,12 +120,10 @@ pub fn another_instance_running() -> bool {
 pub fn serve(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let path = socket_path();
-        let _ = std::fs::remove_file(&path);
-        let listener = match UnixListener::bind(&path) {
-            Ok(l) => l,
+        let (listener, token) = match listen().await {
+            Ok(v) => v,
             Err(e) => return eprintln!("topframe: cannot open {}: {e}", path.display()),
         };
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
         loop {
             let Ok((stream, _)) = listener.accept().await else {
                 // Out of file descriptors: back off instead of spinning a worker.
@@ -48,16 +131,26 @@ pub fn serve(app: AppHandle) {
                 continue;
             };
             let app = app.clone();
+            let token = token.clone();
             tauri::async_runtime::spawn(async move {
-                let _ = handle(app, stream).await;
+                let _ = handle(app, stream, token).await;
             });
         }
     });
 }
 
-async fn handle(app: AppHandle, stream: UnixStream) -> io::Result<()> {
+async fn handle(app: AppHandle, stream: Stream, token: Option<String>) -> io::Result<()> {
     let (read, mut write) = stream.into_split();
     let mut read = BufReader::new(read);
+    if let Some(expected) = token {
+        let mut first = String::new();
+        timeout(Duration::from_secs(5), (&mut read).take(256).read_line(&mut first))
+            .await
+            .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+        if !same_token(first.trim_end(), &expected) {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "missing or wrong token"));
+        }
+    }
     let mut line = String::new();
     loop {
         line.clear();
@@ -94,22 +187,27 @@ fn parse_reply(line: &str) -> Result<Value, String> {
 /// Blocking client for the command line (`topframe toggle`, ...). No async runtime needed.
 pub fn call_blocking(cmd: &str, args: Value) -> Result<Value, String> {
     use std::io::{BufRead, BufReader, Write};
-    let mut s = std::os::unix::net::UnixStream::connect(socket_path()).map_err(|_| "Top Frame is not running".to_string())?;
+    let (mut s, token) = dial_blocking().map_err(|_| "Top Frame is not running".to_string())?;
     let _ = s.set_read_timeout(Some(Duration::from_secs(180)));
+    if let Some(token) = token {
+        writeln!(s, "{token}").map_err(|e| e.to_string())?;
+    }
     writeln!(s, "{}", json!({ "cmd": cmd, "args": args })).map_err(|e| e.to_string())?;
     let mut line = String::new();
     BufReader::new(s).read_line(&mut line).map_err(|e| e.to_string())?;
     parse_reply(&line)
 }
 
-type Wire = BufReader<UnixStream>;
+type Wire = BufReader<Stream>;
 static FAST: tokio::sync::Mutex<Option<Wire>> = tokio::sync::Mutex::const_new(None);
 
-async fn connect() -> io::Result<Wire> {
-    timeout(Duration::from_secs(3), UnixStream::connect(socket_path()))
-        .await
-        .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?
-        .map(BufReader::new)
+async fn open() -> io::Result<Wire> {
+    let (stream, token) = timeout(Duration::from_secs(3), dial()).await.map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+    let mut wire = BufReader::new(stream);
+    if let Some(token) = token {
+        wire.get_mut().write_all(format!("{token}\n").as_bytes()).await?;
+    }
+    Ok(wire)
 }
 
 async fn exchange(stream: &mut Wire, req: &Value, seconds: u64) -> io::Result<String> {
@@ -133,19 +231,19 @@ pub async fn call(cmd: &str, args: Value) -> Result<Value, String> {
         // unread response for another request.
         let mut stream = match fast.take() {
             Some(stream) => stream,
-            None => connect().await.map_err(io_err)?,
+            None => open().await.map_err(io_err)?,
         };
         let line = match exchange(&mut stream, &req, 3).await {
             Ok(line) => line,
             Err(_) => {
-                stream = connect().await.map_err(io_err)?;
+                stream = open().await.map_err(io_err)?;
                 exchange(&mut stream, &req, 3).await.map_err(io_err)?
             }
         };
         *fast = Some(stream);
         return parse_reply(&line);
     }
-    let mut stream = connect().await.map_err(io_err)?;
+    let mut stream = open().await.map_err(io_err)?;
     let line = exchange(&mut stream, &req, 180).await.map_err(io_err)?;
     parse_reply(&line)
 }
@@ -154,8 +252,10 @@ pub async fn call(cmd: &str, args: Value) -> Result<Value, String> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn request_roundtrip_over_a_socket() {
+        use tokio::net::UnixListener;
         let path = std::env::temp_dir().join(format!("topframe-test-{}.sock", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let listener = UnixListener::bind(&path).unwrap();
@@ -171,5 +271,39 @@ mod tests {
         let out = call("echo", json!({ "n": 7 })).await.unwrap();
         assert_eq!(out["n"], 7);
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn request_roundtrip_over_loopback_with_token() {
+        let path = std::env::temp_dir().join(format!("topframe-rpc-test-{}.json", std::process::id()));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let token = "ab".repeat(32);
+        std::fs::write(&path, json!({ "port": port, "token": token }).to_string()).unwrap();
+        std::env::set_var("TOPFRAME_SOCK", &path);
+        let expected = token.clone();
+        tokio::spawn(async move {
+            let (s, _) = listener.accept().await.unwrap();
+            let (r, mut w) = s.into_split();
+            let mut r = BufReader::new(r);
+            let mut first = String::new();
+            r.read_line(&mut first).await.unwrap();
+            assert_eq!(first.trim_end(), expected);
+            let mut line = String::new();
+            r.read_line(&mut line).await.unwrap();
+            let req: Value = serde_json::from_str(&line).unwrap();
+            w.write_all(format!("{}\n", json!({ "ok": req["args"] })).as_bytes()).await.unwrap();
+        });
+        let out = call("echo", json!({ "n": 7 })).await.unwrap();
+        assert_eq!(out["n"], 7);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn token_check_is_exact() {
+        assert!(same_token("abc", "abc"));
+        assert!(!same_token("abc", "abd"));
+        assert!(!same_token("ab", "abc"));
     }
 }

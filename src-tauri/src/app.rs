@@ -1661,7 +1661,7 @@ fn spawn_sampler(app: AppHandle) {
                         bluetooth: bluetooth_due,
                     };
                     // Drains whatever the system frameworks autorelease on this run-loop-less thread.
-                    let snap = objc2::rc::autoreleasepool(|_| sampler.tick(&want));
+                    let snap = crate::platform::proc::autorelease(|| sampler.tick(&want));
                     *st.snap.write().unwrap_or_else(|e| e.into_inner()) = snap.clone();
                     on_battery = snap.battery.as_ref().is_some_and(|b| !b.on_ac && !b.charging);
                     if !quiet {
@@ -2823,7 +2823,7 @@ fn ping_json(p: &ping::View) -> Value {
 }
 
 fn save_export(name: &str, text: &str) -> Result<String, String> {
-    use std::{io::Write, os::unix::fs::OpenOptionsExt};
+    use std::io::Write;
     let valid = (1..=80).contains(&name.len())
         && !name.starts_with('.')
         && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
@@ -2831,18 +2831,18 @@ fn save_export(name: &str, text: &str) -> Result<String, String> {
     if !valid || text.len() > 8 << 20 {
         return Err("unsupported export file name or size".into());
     }
-    let dir = std::env::var_os("HOME").map(PathBuf::from).ok_or("no home folder")?.join("Downloads");
+    let dir = crate::platform::proc::home().ok_or("no home folder")?.join("Downloads");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let (stem, ext) = name.rsplit_once('.').ok_or("missing file extension")?;
     for n in 0..100 {
         let path = dir.join(if n == 0 { name.to_owned() } else { format!("{stem}-{n}.{ext}") });
-        match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
+        match crate::platform::proc::with_mode(std::fs::OpenOptions::new().write(true).create_new(true), 0o600).open(&path) {
             Ok(mut file) => {
                 if let Err(e) = file.write_all(text.as_bytes()) {
                     let _ = std::fs::remove_file(&path);
                     return Err(e.to_string());
                 }
-                let _ = std::process::Command::new("/usr/bin/open").arg("-R").arg(&path).status();
+                crate::platform::proc::reveal(&path);
                 return Ok(path.display().to_string());
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -2857,9 +2857,7 @@ async fn dvr_json(path: PathBuf, minutes: u64) -> Result<Value, String> {
 }
 
 fn process_rss() -> Option<u64> {
-    // SAFETY: rusage is a plain C record; getrusage writes one record for the caller.
-    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
-    (unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) } == 0).then_some(usage.ru_maxrss as u64)
+    crate::platform::proc::peak_rss()
 }
 
 fn folder_action(app: &AppHandle, st: &AppState, arg: &str) -> Result<Value, String> {
@@ -3138,6 +3136,7 @@ fn quit_target(pid: i64) -> Option<i32> {
 /// `topframe://` (and legacy `barwatch://`) links can be opened by any web page or app. They must not arm the lid action
 /// (it powers the Mac off on lid close) or change the battery charge limit; disarming, skipping
 /// and cancelling stay allowed.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn url_allowed(action: &str, arg: &str) -> bool {
     match action {
         // Not from a web page: an install-and-restart, or a layout read from a file path.
@@ -3381,10 +3380,10 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let pid = args["pid"].as_i64().and_then(quit_target).ok_or("refusing to control that process")? as u32;
             if cmd == "proc_signal" {
                 let signal = match str_arg(&args, "signal")? {
-                    "term" => libc::SIGTERM,
-                    "kill" => libc::SIGKILL,
-                    "stop" => libc::SIGSTOP,
-                    "cont" => libc::SIGCONT,
+                    "term" => crate::platform::proc::SIGTERM,
+                    "kill" => crate::platform::proc::SIGKILL,
+                    "stop" => crate::platform::proc::SIGSTOP,
+                    "cont" => crate::platform::proc::SIGCONT,
                     _ => return Err("use term, kill, stop or cont".into()),
                 };
                 blocking(move || network_tools::signal_process(pid, signal)).await??;
@@ -3640,7 +3639,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let pid = args.get("pid").and_then(Value::as_i64).ok_or("missing pid")?;
             let pid = quit_target(pid).ok_or("refusing to quit that process")?;
             // SAFETY: a plain SIGTERM; the kernel refuses processes this user does not own.
-            if unsafe { libc::kill(pid, libc::SIGTERM) } == 0 {
+            if crate::platform::proc::kill(pid, crate::platform::proc::SIGTERM) == 0 {
                 to_json("asked to quit")
             } else {
                 Err(std::io::Error::last_os_error().to_string())
@@ -4012,6 +4011,7 @@ pub fn run() {
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => ui::open(app, "popover", None),
         // `topframe://toggle`, `topframe://reveal-all`, `topframe://timer?minutes=25`, ... (`barwatch://` from before the rename still works)
+        #[cfg(target_os = "macos")]
         RunEvent::Opened { urls } => {
             for url in urls.iter().filter(|u| matches!(u.scheme(), "topframe" | "barwatch")) {
                 let action = url.host_str().unwrap_or("").to_string();

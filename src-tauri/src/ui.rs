@@ -4,10 +4,12 @@
 
 use crate::{app::AppState, bar, ping::lock, rpc};
 use serde_json::Value;
+#[cfg(unix)]
+use std::sync::atomic::AtomicI32;
 use std::{
     process::{Command, Stdio},
     sync::{
-        atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
         Mutex,
     },
     thread,
@@ -85,8 +87,8 @@ fn open_with(app: &AppHandle, kind: &'static str, anchor: Option<Rect>, welcome:
         if let Some(pid) = *lock(&st.pop_pid) {
             let a = anchor.or_else(|| bar::anchor(&lock(&st.bar))).map(anchor_arr);
             *lock(&st.ui_req) = Some((a, focus.map(str::to_owned)));
-            // SAFETY: a plain signal to our own child process.
-            if unsafe { libc::kill(pid as i32, libc::SIGUSR1) } == 0 {
+            // Windows has no SIGUSR1: the kill fails and the dashboard is started again instead.
+            if crate::platform::proc::kill(pid as i32, crate::platform::proc::SIGUSR1) == 0 {
                 return;
             }
             *lock(&st.ui_req) = None;
@@ -155,10 +157,8 @@ fn pid_slot<'a>(st: &'a AppState, kind: &str) -> &'a Mutex<Option<u32>> {
 }
 
 fn terminate(pid: u32) {
-    // SAFETY: plain signal to a child process we spawned; a stale pid just fails with ESRCH.
-    unsafe {
-        libc::kill(pid as i32, libc::SIGTERM);
-    }
+    // A plain signal to a child process we spawned; a stale pid just fails with ESRCH.
+    crate::platform::proc::kill(pid as i32, crate::platform::proc::SIGTERM);
 }
 
 /// Closes any open UI process (used on quit).
@@ -210,8 +210,10 @@ static SHOWN_GEN: AtomicU64 = AtomicU64::new(0);
 /// Dismissed and kept ready: late "show now" fallbacks must not bring it back.
 static HIDDEN: AtomicBool = AtomicBool::new(false);
 /// Write end of the pipe the SIGUSR1 handler pokes.
+#[cfg(unix)]
 static WAKE_FD: AtomicI32 = AtomicI32::new(-1);
 
+#[cfg(unix)]
 extern "C" fn on_usr1(_: libc::c_int) {
     let fd = WAKE_FD.load(Relaxed);
     if fd >= 0 {
@@ -275,7 +277,12 @@ fn place(w: &tauri::WebviewWindow, a: [f64; 4]) {
     let _ = w.set_position(PhysicalPosition::new(x, a[1] + a[3] + 4.0 * scale));
 }
 
+/// Windows: nothing listens. The tray starts a new dashboard instead of signalling a kept one.
+#[cfg(not(unix))]
+fn listen_for_reopen(_app: tauri::AppHandle) {}
+
 /// SIGUSR1 from the tray process: show the kept dashboard again, where and how it asks.
+#[cfg(unix)]
 fn listen_for_reopen(app: tauri::AppHandle) {
     let mut fds = [0 as libc::c_int; 2];
     // SAFETY: plain pipe(2) and signal(2); the handler only writes one byte.
@@ -397,12 +404,10 @@ pub fn run_child(kind: &str, anchor: Option<[f64; 4]>, welcome: bool, focus: Opt
     KEEP_S.store(keep_s.min(120), Relaxed);
     let focus = focus.filter(|f| valid_focus(f)).map(str::to_owned);
     // Never outlive the tray process (it may be killed without a chance to clean up).
-    // SAFETY: getppid has no preconditions.
-    let parent = unsafe { libc::getppid() };
+    let parent = crate::platform::proc::parent_pid();
     spawn_small("bw-watchdog", move || loop {
         thread::sleep(Duration::from_secs(2));
-        // SAFETY: as above.
-        if unsafe { libc::getppid() } != parent {
+        if crate::platform::proc::parent_pid() != parent {
             std::process::exit(0);
         }
     });

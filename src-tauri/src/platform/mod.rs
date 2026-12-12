@@ -130,6 +130,10 @@ impl Capabilities {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
+pub mod power;
+pub mod proc;
+
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(not(target_os = "macos"))]

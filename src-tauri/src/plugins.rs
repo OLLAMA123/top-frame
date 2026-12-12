@@ -7,8 +7,6 @@ use std::collections::HashMap;
 use std::{
     fs,
     io::{Read, Write},
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
-    os::unix::process::{CommandExt, ExitStatusExt},
     path::{Component, Path, PathBuf},
     process::{Command, Stdio},
     thread,
@@ -167,7 +165,7 @@ fn copy_tree(src: &Path, dst: &Path, total: &mut u64) -> Result<(), String> {
         let to = dst.join(ent.file_name());
         if meta.is_dir() {
             fs::create_dir(&to).map_err(|e| e.to_string())?;
-            fs::set_permissions(&to, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+            crate::platform::proc::set_mode(&to, 0o700).map_err(|e| e.to_string())?;
             copy_tree(&ent.path(), &to, total)?;
         } else if meta.is_file() {
             *total += meta.len();
@@ -175,8 +173,8 @@ fn copy_tree(src: &Path, dst: &Path, total: &mut u64) -> Result<(), String> {
                 return Err("plugin package exceeds 8 MiB".into());
             }
             fs::copy(ent.path(), to).map_err(|e| e.to_string())?;
-            let mode = if meta.permissions().mode() & 0o111 != 0 { 0o700 } else { 0o600 };
-            fs::set_permissions(dst.join(ent.file_name()), fs::Permissions::from_mode(mode)).map_err(|e| e.to_string())?;
+            let mode = if crate::platform::proc::mode_bits(&meta) & 0o111 != 0 { 0o700 } else { 0o600 };
+            crate::platform::proc::set_mode(dst.join(ent.file_name()), mode).map_err(|e| e.to_string())?;
         } else {
             return Err("plugin package contains unsupported file".into());
         }
@@ -187,13 +185,13 @@ fn copy_tree(src: &Path, dst: &Path, total: &mut u64) -> Result<(), String> {
 fn install_dir(base: &Path, src: &Path) -> Result<Value, String> {
     let m = checked_manifest(src)?;
     fs::create_dir_all(root(base)).map_err(|e| e.to_string())?;
-    fs::set_permissions(root(base), fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    crate::platform::proc::set_mode(root(base), 0o700).map_err(|e| e.to_string())?;
     let dst = base.join(&m.id);
     if dst.exists() {
         return Err("plugin id already installed".into());
     }
     fs::create_dir(&dst).map_err(|e| e.to_string())?;
-    fs::set_permissions(&dst, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    crate::platform::proc::set_mode(&dst, 0o700).map_err(|e| e.to_string())?;
     let result = copy_tree(src, &dst, &mut 0);
     if let Err(e) = result {
         let _ = fs::remove_dir_all(&dst);
@@ -242,7 +240,9 @@ fn fetch_https(url: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
         return Err("gallery download must use the pinned raw.githubusercontent.com HTTPS host".into());
     }
     let path = temp_path("download");
-    let _reserve = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(|e| e.to_string())?;
+    let _reserve = crate::platform::proc::with_mode(fs::OpenOptions::new().write(true).create_new(true), 0o600)
+        .open(&path)
+        .map_err(|e| e.to_string())?;
     let max = max_bytes.to_string();
     let result = Command::new("/usr/bin/curl")
         .args(["-q", "-fsS", "--proto", "=https", "--max-filesize", &max, "-m", "20", "-o"])
@@ -410,20 +410,23 @@ pub fn install_gallery(base: &Path, source: &str) -> Result<Value, String> {
 fn stage_and_install(base: &Path, manifest: &Manifest, script: &[u8], label: &str) -> Result<Value, String> {
     let staging = temp_path(label);
     fs::create_dir(&staging).map_err(|e| e.to_string())?;
-    fs::set_permissions(&staging, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    crate::platform::proc::set_mode(&staging, 0o700).map_err(|e| e.to_string())?;
     let result = (|| {
         let manifest_bytes = serde_json::to_vec_pretty(manifest).map_err(|e| e.to_string())?;
-        let mut mf =
-            fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(staging.join("plugin.json")).map_err(|e| e.to_string())?;
+        let mut mf = crate::platform::proc::with_mode(fs::OpenOptions::new().write(true).create_new(true), 0o600)
+            .open(staging.join("plugin.json"))
+            .map_err(|e| e.to_string())?;
         mf.write_all(&manifest_bytes).map_err(|e| e.to_string())?;
         let entry = Path::new(&manifest.entry);
         // `validate_manifest` already refused absolute paths and `..`; create any named subfolder.
         if let Some(parent) = entry.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(staging.join(parent)).map_err(|e| e.to_string())?;
         }
-        let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(0o700).open(staging.join(entry)).map_err(|e| e.to_string())?;
+        let mut f = crate::platform::proc::with_mode(fs::OpenOptions::new().write(true).create_new(true), 0o700)
+            .open(staging.join(entry))
+            .map_err(|e| e.to_string())?;
         f.write_all(script).map_err(|e| e.to_string())?;
-        f.set_permissions(fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+        crate::platform::proc::set_file_mode(&f, 0o700).map_err(|e| e.to_string())?;
         install_dir(base, &staging)
     })();
     let _ = fs::remove_dir_all(&staging);
@@ -580,8 +583,10 @@ fn write_state(p: &Path, v: &Value) -> Result<(), String> {
     if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err("plugin state file cannot be a symlink".into());
     }
-    let mut f = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path).map_err(|e| e.to_string())?;
-    f.set_permissions(fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+    let mut f = crate::platform::proc::with_mode(fs::OpenOptions::new().write(true).create(true).truncate(true), 0o600)
+        .open(path)
+        .map_err(|e| e.to_string())?;
+    crate::platform::proc::set_file_mode(&f, 0o600).map_err(|e| e.to_string())?;
     f.write_all(&serde_json::to_vec(v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 fn record(p: &Path, m: &Manifest) -> Value {
@@ -647,8 +652,10 @@ pub fn set_env(base: &Path, id: &str, values: &Value) -> Result<Value, String> {
     if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err("plugin environment file cannot be a symlink".into());
     }
-    let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path).map_err(|e| e.to_string())?;
-    file.set_permissions(fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+    let mut file = crate::platform::proc::with_mode(fs::OpenOptions::new().write(true).create(true).truncate(true), 0o600)
+        .open(path)
+        .map_err(|e| e.to_string())?;
+    crate::platform::proc::set_file_mode(&file, 0o600).map_err(|e| e.to_string())?;
     file.write_all(&serde_json::to_vec(&safe).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     Ok(json!({"saved":true}))
 }
@@ -768,7 +775,7 @@ pub fn run(base: &Path, id: &str) -> Result<Value, String> {
         return Err("plugin cache path is not a regular directory".into());
     }
     fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
-    fs::set_permissions(&cache, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    crate::platform::proc::set_mode(&cache, 0o700).map_err(|e| e.to_string())?;
     let quote_path = |path: &Path| path.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
     let cache_profile_path = quote_path(&cache);
     let plugin_profile_path = quote_path(&p);
@@ -803,26 +810,9 @@ pub fn run(base: &Path, id: &str) -> Result<Value, String> {
             cmd.env(key, v);
         }
     }
-    let cpu_limit = m.timeout_seconds as libc::rlim_t + 1;
-    unsafe {
-        cmd.pre_exec(move || {
-            if libc::setpgid(0, 0) != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            for (resource, value) in [
-                (libc::RLIMIT_CPU, cpu_limit),
-                (libc::RLIMIT_FSIZE, 2 * 1024 * 1024 as libc::rlim_t),
-                (libc::RLIMIT_NOFILE, 32 as libc::rlim_t),
-                (libc::RLIMIT_CORE, 0 as libc::rlim_t),
-            ] {
-                let limit = libc::rlimit { rlim_cur: value, rlim_max: value };
-                if libc::setrlimit(resource, &limit) != 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-            }
-            Ok(())
-        });
-    }
+    // Own process group (killed as a whole on timeout), CPU / file size / open file caps on unix.
+    crate::platform::proc::own_group(&mut cmd);
+    crate::platform::proc::cap_resources(&mut cmd, m.timeout_seconds as u64 + 1, 2 * 1024 * 1024, 32);
     let started = Instant::now();
     let mut child = cmd.spawn().map_err(|e| format!("cannot start plugin: {e}"))?;
     let out = child.stdout.take().unwrap();
@@ -837,15 +827,13 @@ pub fn run(base: &Path, id: &str) -> Result<Value, String> {
         if leader_status.is_none() {
             leader_status = child.try_wait().map_err(|e| e.to_string())?;
         }
-        let group_alive = unsafe { libc::kill(-pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) };
+        let group_alive = crate::platform::proc::group_alive(pid as u32);
         if leader_status.is_some() && !group_alive {
             break leader_status;
         }
         if started.elapsed() >= deadline {
             timed_out = true;
-            unsafe {
-                libc::kill(-pid, libc::SIGKILL);
-            }
+            crate::platform::proc::kill_group(pid as u32, crate::platform::proc::SIGKILL);
             if leader_status.is_none() {
                 leader_status = child.wait().ok();
             }
@@ -857,7 +845,7 @@ pub fn run(base: &Path, id: &str) -> Result<Value, String> {
     let stderr = redact_secrets(et.join().unwrap_or_default(), &env_values);
     let duration = started.elapsed().as_millis() as u64;
     let exit = status.and_then(|s| s.code());
-    let signal = status.as_ref().and_then(|s| s.signal());
+    let signal = status.as_ref().and_then(crate::platform::proc::exit_signal);
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
     s["lastRunMs"] = json!(now);
     s["durationMs"] = json!(duration);
@@ -1019,9 +1007,9 @@ mod tests {
         let store = root.join("store");
         fs::create_dir_all(&source).unwrap();
         fs::create_dir_all(&store).unwrap();
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-        fs::set_permissions(&source, fs::Permissions::from_mode(0o700)).unwrap();
-        fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+        crate::platform::proc::set_mode(&root, 0o700).unwrap();
+        crate::platform::proc::set_mode(&source, 0o700).unwrap();
+        crate::platform::proc::set_mode(&store, 0o700).unwrap();
         let manifest = json!({
             "id":"runner-test", "name":"Runner Test", "entry":"probe.sh",
             "refreshSeconds":60, "timeoutSeconds":timeout, "environment":environment,
@@ -1029,7 +1017,7 @@ mod tests {
         });
         fs::write(source.join("plugin.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
         fs::write(source.join("probe.sh"), script).unwrap();
-        fs::set_permissions(source.join("probe.sh"), fs::Permissions::from_mode(0o700)).unwrap();
+        crate::platform::proc::set_mode(source.join("probe.sh"), 0o700).unwrap();
         (root, source)
     }
 
@@ -1065,8 +1053,10 @@ mod tests {
         assert!(!output.contains("private-test-value"));
         assert_eq!(fs::read_to_string(outside).unwrap(), "outside secret marker");
         assert!(!serde_json::to_string(&list(&base).unwrap()).unwrap().contains("private-test-value"));
-        assert_eq!(fs::metadata(base.join("runner-test/.env.json")).unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(fs::metadata(base.join("runner-test/.topframe-state.json")).unwrap().permissions().mode() & 0o777, 0o600);
+        #[cfg(unix)]
+        assert_eq!(crate::platform::proc::mode_bits(&fs::metadata(base.join("runner-test/.env.json")).unwrap()) & 0o777, 0o600);
+        #[cfg(unix)]
+        assert_eq!(crate::platform::proc::mode_bits(&fs::metadata(base.join("runner-test/.topframe-state.json")).unwrap()) & 0o777, 0o600);
         let _ = fs::remove_dir_all(root);
     }
 
@@ -1127,7 +1117,7 @@ mod tests {
             TEMP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         fs::create_dir_all(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        crate::platform::proc::set_mode(&base, 0o700).unwrap();
         let blob = json!({
             "id":"kiosk", "name":"Kiosk", "entry":"kiosk.sh", "refreshSeconds":30,
             "timeoutSeconds":5, "render":"menu-bar", "urlScheme":"kiosk",
@@ -1156,7 +1146,7 @@ mod tests {
             TEMP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         fs::create_dir_all(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        crate::platform::proc::set_mode(&base, 0o700).unwrap();
 
         let made = install_code(&base, "kiosk").unwrap();
         assert_eq!(made["id"], "kiosk");
@@ -1172,7 +1162,8 @@ mod tests {
         assert!(script.contains("\"$BIN\" state"), "script:\n{script}");
         assert!(script.contains("href=kiosk://open"), "script:\n{script}");
         assert!(script.contains("Kiosk not installed"), "script:\n{script}");
-        assert_eq!(fs::metadata(dir.join("kiosk.sh")).unwrap().permissions().mode() & 0o777, 0o700);
+        #[cfg(unix)]
+        assert_eq!(crate::platform::proc::mode_bits(&fs::metadata(dir.join("kiosk.sh")).unwrap()) & 0o777, 0o700);
         eprintln!("--- generated bridge ---\n{script}--- end ---");
 
         // A hyphenated code reads as two words.
@@ -1199,7 +1190,7 @@ mod tests {
             TEMP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         fs::create_dir_all(&base).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
+        crate::platform::proc::set_mode(&base, 0o700).unwrap();
 
         let blob = json!({
             "id":"pasted", "name":"Pasted", "entry":"go.sh", "refreshSeconds":60,
@@ -1215,7 +1206,8 @@ mod tests {
         assert_eq!(made["items"], Value::Null);
         let dir = base.join("pasted");
         assert!(dir.join("plugin.json").is_file() && dir.join("go.sh").is_file());
-        assert_eq!(fs::metadata(dir.join("go.sh")).unwrap().permissions().mode() & 0o777, 0o700);
+        #[cfg(unix)]
+        assert_eq!(crate::platform::proc::mode_bits(&fs::metadata(dir.join("go.sh")).unwrap()) & 0o777, 0o700);
         // The script is not left inside the manifest we wrote.
         let written: Value = serde_json::from_slice(&fs::read(dir.join("plugin.json")).unwrap()).unwrap();
         assert!(written.get("script").is_none());

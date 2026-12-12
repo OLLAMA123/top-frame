@@ -976,6 +976,7 @@ pub fn power_now(action: &str) -> Result<&'static str, String> {
 #[cfg(test)]
 mod tests {
     /// The speed-test child slot is process-wide: tests that use it run one at a time.
+    #[cfg(unix)]
     static SPEED_TESTS: Mutex<()> = Mutex::new(());
     #[test]
     fn beta_channel_skips_drafts() {

@@ -1,4 +1,6 @@
-# Comparison
+# Top Frame vs Bartender, Ice, Hidden Bar, Stats and iStat Menus
+
+A free, open-source Mac menu bar app compared with the apps people use to hide menu bar icons (Bartender, Ice, Hidden Bar, Dimble) and to monitor the system (Stats, iStat Menus). Detailed tables cover Dimble, PingBar, Stats, iStat Menus, Amphetamine and AlDente; Top Frame's icon hiding is still experimental and needs macOS 27, while Bartender's is mature.
 
 Top Frame merges the ideas of three open-source menu bar apps into one small native tool, and adds
 keep-awake, a charge limit, a lid action and more. This page is the detailed, feature-by-feature

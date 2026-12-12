@@ -1,0 +1,32 @@
++++
+title = "Keep your Mac awake: free menu bar app with timers and triggers"
+description = "Top Frame can keep a Mac awake for a set time, until a clock time or when an app runs, even with the lid closed. Free and open source, an Amphetamine-style option."
+template = "page.html"
+[extra]
+h1 = "Keep your Mac awake with a free menu bar app"
++++
+
+Macs sleep to save power, which is a problem during a long download, a build, a presentation or a task running in the background. macOS ships a `caffeinate` command, and many people use an app such as Amphetamine. Top Frame has a keep-awake feature of its own, built into the same small menu bar app.
+
+## Start a session
+
+- From the dashboard or the menu bar menu, choose a length up to 24 hours, type a clock time such as `18:30`, or leave it open-ended.
+- From the command line: `topframe awake 30` for 30 minutes, `topframe awake off` to stop.
+- From a link or a Shortcut: `topframe://awake?minutes=30`.
+- Optionally let the display sleep while the Mac stays awake.
+
+## Let it decide for you
+
+Triggers keep the Mac awake automatically: while on the power adapter, above a battery level, while the CPU is busy, while chosen apps run, on chosen Wi-Fi networks, with an external display, during a download, on a call, while audio plays, or on a weekly schedule.
+
+It can also watch **AI coding agents**. It stays awake while Claude Code, OpenCode, Kilo Code, Codex, Gemini CLI or Aider is working, then lets the Mac sleep when the agent is done and sends a notification.
+
+## Lid closed and power bank mode
+
+Keeping a Mac awake with the lid closed goes through the power helper, with no password per session. **Power bank mode** is for charging a phone from a Mac in a bag: it keeps the ports powered, sleeps the screen, turns on Low Power Mode, and stops at a battery floor or a CPU-temperature limit. Treat any closed-lid use with care for heat, and use the temperature limit.
+
+## Compared with Amphetamine
+
+The project's [comparison table](https://github.com/OLLAMA123/top-frame/blob/main/docs/COMPARISON.md) lists timed and open-ended sessions, triggers, closed-lid use, power bank mode, display-only sleep and session notifications as covered. Amphetamine is a dedicated, long-established app that does only this; Top Frame is the better fit if you also want a system monitor, network view or a battery charge limit (80 to 95 percent, using macOS's native limit on macOS 26.4 and later) in the same app.
+
+Top Frame is free, GPL-3.0, has no account and no telemetry, and needs macOS 12 or later.

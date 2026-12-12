@@ -43,7 +43,7 @@ marketing-speak. Always say you are the developer.
 > a star on GitHub helps more than you know. Happy to answer anything.
 
 **Setup:** Free, topics Mac / Productivity / Developer Tools / Open Source. Launch Tuesday or Wednesday,
-12:01am PT. Line up 20-30 people to upvote and comment in the first two hours. Reply to every comment.
+12:01am PT. Do not ask anyone to upvote: Product Hunt, Hacker News and AlternativeTo all penalise it. Reply to every comment.
 
 ---
 

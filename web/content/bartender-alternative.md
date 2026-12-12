@@ -1,0 +1,37 @@
++++
+title = "Free Bartender alternative for Mac: hide menu bar icons"
+description = "Top Frame hides the menu bar icons you pick on macOS 27 and is free and open source. See what it does, what it does not, and how it differs from Bartender."
+template = "page.html"
+[extra]
+h1 = "A free Bartender alternative for your Mac menu bar"
++++
+
+People look for a Bartender alternative mostly to declutter a crowded menu bar without paying for a licence. Top Frame can do that job, with one important limit up front: **hiding icons is experimental and works on macOS 27 only.** On macOS 12 to 26 Top Frame still runs, but it does not hide other apps' icons.
+
+## How to hide menu bar icons with Top Frame
+
+1. Install Top Frame and open **Settings, Hide icons**.
+2. Switch hiding on.
+3. Drag the apps you want out of the way into **Hidden** or **Always hidden**. Apps you do not touch stay visible.
+4. Reveal hidden icons with the chevron, the hotkeys, hovering the menu bar, or a middle click. They can hide again after a delay or when you click elsewhere.
+
+macOS 26 and later also ask you to allow each app's menu bar items under System Settings, Menu Bar. If an icon never shows up, that permission is the first thing to check.
+
+## What you get
+
+- Three sections per app: Visible, Hidden, Always hidden.
+- Reveal by chevron (click toggles, double-click reveals everything), the hotkeys Option-Command-comma and Control-Option-Command-comma, hover with a delay, middle click, or an opt-in click on empty menu bar space.
+- A type-to-find list of menu bar apps, and separators and app launchers.
+- A command line (`topframe hide`, `topframe reveal`) and `topframe://` links for Shortcuts.
+- Free, GPL-3.0, no account, no telemetry. The menu bar process uses about 19 to 22 MB at idle in the project's measurements.
+
+## Honest differences from Bartender
+
+| | Bartender | Top Frame |
+|---|---|---|
+| Price | Paid licence | Free, open source |
+| Icon hiding | Long-established, animated | Experimental, macOS 27 only, no animation styles of its own |
+| Per-display behaviour | Not something Top Frame claims to match | Not implemented |
+| Beyond hiding | Focused on the menu bar | Also a system monitor, ping and DNS view, keep-awake and a charge limit |
+
+If you need hiding that works on an older macOS today, a dedicated hiding app is the safer choice. If you are on macOS 27 and want hiding plus monitoring in one small app, Top Frame fits. The full feature tables are in the [comparison document](https://github.com/OLLAMA123/top-frame/blob/main/docs/COMPARISON.md) and the limits are listed under Transparency and limits in the [README](https://github.com/OLLAMA123/top-frame#readme).

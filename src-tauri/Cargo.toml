@@ -1,14 +1,15 @@
 [package]
 name = "topframe"
-version = "2.1.1"
-description = "One tiny menu bar app: hide icons, watch your network, monitor your Mac."
+version = "2.1.2"
+description = "Free open-source Bartender alternative: hide menu bar icons, monitor CPU, GPU, RAM, battery and temps, ping and DNS, keep awake."
 authors = ["Top Frame contributors"]
 license = "GPL-3.0-or-later"
 edition = "2021"
 rust-version = "1.92"
 repository = "https://github.com/OLLAMA123/top-frame"
-keywords = ["macos", "menu-bar", "system-monitor", "ping", "tauri"]
-categories = ["command-line-utilities", "gui"]
+homepage = "https://ollama123.github.io/top-frame/"
+keywords = ["macos", "menu-bar", "system-monitor", "bartender", "ping"]
+categories = ["gui", "os"]
 
 # The executable inside the app keeps its old name: login items and command line symlinks made by
 # earlier versions point at Contents/MacOS/barwatch.

@@ -1,0 +1,68 @@
+{%- set v = config.extra.version -%}
+{%- set dl = config.extra.repo ~ "/releases/download/v" ~ v ~ "/Top-Frame-" ~ v ~ "-macOS.dmg" -%}
+{%- set url = page.permalink -%}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ page.title }} | Top Frame</title>
+<meta name="description" content="{{ page.description }}">
+<link rel="canonical" href="{{ url }}">
+<meta name="theme-color" content="#0b0d14" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Top Frame">
+<meta property="og:title" content="{{ page.title }}">
+<meta property="og:description" content="{{ page.description }}">
+<meta property="og:url" content="{{ url }}">
+<meta property="og:image" content="{{ get_url(path='images/social.png') }}">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="{{ get_url(path='images/top-frame.png') }}">
+<link rel="stylesheet" href="{{ get_url(path='css/site.css', cachebust=true) }}">
+<script>try{var t=localStorage.getItem('top-frame-theme');if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.dataset.theme='dark'}catch(e){}</script>
+<style>
+.lp{max-width:44rem;margin:0 auto;padding:2rem 1.25rem 4rem;line-height:1.65}
+.lp-nav{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:2.5rem}
+.lp-nav a.brand{display:inline-flex;align-items:center;gap:.5rem;font-weight:650;color:var(--ink);text-decoration:none}
+.lp h1{font-size:clamp(2rem,5vw,2.75rem);line-height:1.1;letter-spacing:-.03em;margin:0 0 1rem}
+.lp h2{font-size:1.5rem;letter-spacing:-.02em;margin:2.5rem 0 .75rem}
+.lp p{margin:0 0 1rem}
+.lp ol,.lp ul:not(.more){margin:0 0 1rem;padding-left:1.5rem}
+.lp ol{list-style:decimal}.lp ul:not(.more){list-style:disc}
+.lp li{margin:.35rem 0}
+.lp a{color:var(--blue)}
+.lp .button{color:var(--control-text);text-decoration:none}
+.lp .lead{font-size:1.15rem;color:var(--muted)}
+.lp table{width:100%;border-collapse:collapse;margin:1rem 0;font-size:.95rem}
+.lp th,.lp td{text-align:left;padding:.6rem .5rem;border-bottom:1px solid var(--line);vertical-align:top}
+.lp .cta{margin:2rem 0;padding:1.5rem;border-radius:1rem;background:var(--surface)}
+.lp .cta p{margin:.25rem 0 1rem}
+.lp .more{display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;padding:0;list-style:none}
+.lp footer{margin-top:3rem;padding-top:1.5rem;border-top:1px solid var(--line);color:var(--muted);font-size:.9rem}
+</style>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Top Frame","item":"{{ get_url(path='/') }}"},{"@type":"ListItem","position":2,"name":{{ page.title | json_encode() | safe }},"item":"{{ url }}"}]}</script>
+</head>
+<body>
+<main class="lp">
+<div class="lp-nav"><a class="brand" href="{{ get_url(path='/') }}"><img src="{{ get_url(path='images/top-frame.png') }}" alt="" width="32" height="32">Top Frame</a>
+<a href="{{ get_url(path='/') }}">Home</a></div>
+<h1>{{ page.extra.h1 }}</h1>
+<p class="lead">{{ page.description }}</p>
+{{ page.content | safe }}
+<div class="cta">
+<h2 style="margin-top:0">Download Top Frame {{ v }}</h2>
+<p>Free, GPL-3.0, no account. macOS 12 or later (hiding icons needs macOS 27).</p>
+<a class="button button-dark" href="{{ dl }}">Download for macOS (.dmg)</a>
+<p style="margin-top:1rem">Or <code>brew install --cask top-frame</code>. <a href="{{ config.extra.repo }}/releases/latest">All downloads</a></p>
+</div>
+<h2>More from Top Frame</h2>
+<ul class="more">
+<li><a href="{{ get_url(path='@/bartender-alternative.md') }}">Free Bartender alternative</a></li>
+<li><a href="{{ get_url(path='@/istat-menus-alternative.md') }}">Free iStat Menus and Stats alternative</a></li>
+<li><a href="{{ get_url(path='@/keep-mac-awake.md') }}">Keep your Mac awake</a></li>
+<li><a href="{{ get_url(path='/') }}">Top Frame home</a></li>
+</ul>
+<footer>Top Frame is free and open source (<a href="{{ config.extra.repo }}/blob/main/LICENSE">GPL-3.0-or-later</a>). Other apps named here belong to their authors. Facts: <a href="{{ config.extra.repo }}/blob/main/docs/COMPARISON.md">feature comparison</a>.</footer>
+</main>
+</body>
+</html>

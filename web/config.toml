@@ -1,11 +1,11 @@
 base_url = "https://ollama123.github.io/top-frame"
 title = "Top Frame"
-description = "Monitor your Mac, organize menu bar icons, diagnose network issues and manage power with Top Frame. Free and open source for macOS 12+, with Windows and Linux preview builds."
+description = "Top Frame is a free, open-source menu bar app for Mac. Hide menu bar icons, monitor CPU, RAM and battery, test your network and keep awake."
 compile_sass = false
 minify_html = true
 build_search_index = false
 
 [extra]
 # Bumped by the release workflow; every download link is built from it.
-version = "2.1.1"
+version = "2.1.2"
 repo = "https://github.com/OLLAMA123/top-frame"

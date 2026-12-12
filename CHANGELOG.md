@@ -4,6 +4,18 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.1.2
+
+**Easier to find.** No changes to the app itself.
+
+- The website has a clearer title and description, a canonical URL, Open Graph and Twitter cards,
+  structured data, a full icon set, a web manifest, a sitemap, robots.txt and llms.txt.
+- Three new pages on the site: a free Bartender alternative, a free iStat Menus and Stats
+  alternative, and keeping your Mac awake. Each says plainly what Top Frame does not do.
+- The README opens with a plain description, links the website, and has a visible FAQ.
+  docs/COMPARISON.md is titled for the apps it compares.
+- Package metadata (Cargo, npm, Homebrew cask) describes the app the same way.
+
 ## 2.1.1
 
 **A new website.** No changes to the app itself.

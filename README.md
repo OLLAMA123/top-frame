@@ -28,7 +28,8 @@
   <a href="#core-modules">Features</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#small-by-design">Architecture</a> ·
-  <a href="#how-it-compares">Compared</a> ·
+  <a href="#how-it-compares-to-bartender-ice-and-istat-menus">Compared</a> ·
+  <a href="#faq">FAQ</a> ·
   <a href="#documentation">Docs</a> ·
   <a href="#transparency-and-limits">Limits</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
@@ -36,23 +37,23 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/demo.gif" width="620" alt="Top Frame: menu bar items, Activity Rings, spring animations, the command palette and the simple view, on macOS">
+  <img src="docs/screenshots/demo.gif" width="620" alt="Top Frame menu bar app for Mac: menu bar items, Activity Rings, spring animations, the command palette and the simple view, on macOS">
 </p>
 
-**[Website](https://ollama123.github.io/top-frame/)** · **Top Frame is one tiny native menu bar app that replaces four.** It hides menu bar icons (macOS 27), shows CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures in the menu bar, pings your hosts, measures DNS and packet loss, keeps your Mac awake, caps battery charge and can act when you close the lid. No account, no telemetry, no subscription.
+**Top Frame is a free, open-source menu bar app for Mac.** It hides menu bar icons (macOS 27; a free [Bartender alternative](docs/COMPARISON.md)), works as a system monitor (an iStat Menus and Stats alternative) and shows CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures in the menu bar, pings your hosts, measures DNS and packet loss, keeps your Mac awake, caps battery charge and can act when you close the lid. No account, no telemetry, no subscription. [Website](https://ollama123.github.io/top-frame/) · [Install](#install) · [FAQ](#faq)
 
 > Built in Rust with a native AppKit menu bar process and an on-demand Tauri dashboard. **No web view ever runs at idle** — the menu bar process is Rust and status items only.
 
 ---
 
-## What's new in 2.0
+## What's new in 2.x
 
-The reliability release: about 60 audit issues fixed, new Swap, Thermal, Disk I/O and VPN tiles,
+2.1 hides only the icons you pick and brings re-shown icons back ([release notes](CHANGELOG.md#210)). 2.0 was the reliability release: about 60 audit issues fixed, new Swap, Thermal, Disk I/O and VPN tiles,
 one-click DNS switching, a cancellable speed test, an honest battery-wear band, and **preview builds
 for Windows and Linux** ([platform status](docs/PLATFORMS.md)). See
 [the release notes](CHANGELOG.md#200).
 
-## Top Frame 1.0
+## Folders, modes and the local MCP bridge (since 1.0)
 
 Create menu bar folders and display-triggered layout snapshots under **Settings → Hide Icons**.
 Use **Tools → Modes** or `topframe mode` for temporary monitoring and power presets. **Settings › Plugins**
@@ -116,11 +117,11 @@ and [the release notes](CHANGELOG.md#100).
 <table align="center">
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/menubar-strip-light.png" width="480" alt="Top Frame menu bar strip in light mode (placeholder)">
+      <img src="docs/screenshots/menubar-strip-light.png" width="480" alt="Placeholder for a close-up of the Top Frame menu bar strip in light mode">
       <br><sub><b>Menu bar strip · Light</b> — placeholder</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/menubar-strip-dark.png" width="480" alt="Top Frame menu bar strip in dark mode (placeholder)">
+      <img src="docs/screenshots/menubar-strip-dark.png" width="480" alt="Placeholder for a close-up of the Top Frame menu bar strip in dark mode">
       <br><sub><b>Menu bar strip · Dark</b> — placeholder</sub>
     </td>
   </tr>
@@ -201,7 +202,7 @@ Five pillars. Each one is a click away in the dashboard, and every value can liv
 
 Top Frame is ad-hoc signed, not notarized, so macOS may warn about a downloaded app. **Both options below clear that for you** — you will not see the "Top Frame is damaged" dialog.
 
-### Homebrew (recommended)
+### Install Top Frame with Homebrew (recommended)
 
 ```bash
 brew tap OLLAMA123/top-frame https://github.com/OLLAMA123/top-frame
@@ -211,7 +212,7 @@ brew install --cask OLLAMA123/top-frame/top-frame
 
 The cask clears the download quarantine in a postflight step, so there is no "Open Anyway" detour. Updates keep working after the one-time `brew trust`.
 
-### One-line script (also clears it, and checks the SHA-256)
+### Install with one command (curl script, checks the SHA-256)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/OLLAMA123/top-frame/main/scripts/install.sh | bash
@@ -219,7 +220,7 @@ curl -fsSL https://raw.githubusercontent.com/OLLAMA123/top-frame/main/scripts/in
 
 It downloads the latest release, verifies its SHA-256, installs Top Frame in Applications, clears the quarantine and opens it. After that Top Frame keeps itself up to date: it checks every 6 hours and installs new versions on its own while you are not using it (Settings › General).
 
-### Manual DMG
+### Download the DMG manually
 
 Download the latest `.dmg` from [Releases](https://github.com/OLLAMA123/top-frame/releases) and drag **Top Frame** to Applications. If macOS warns that the app is **"damaged"** or **"cannot be opened"**, that is the download quarantine, not the app; run this once:
 
@@ -227,7 +228,7 @@ Download the latest `.dmg` from [Releases](https://github.com/OLLAMA123/top-fram
 xattr -dr com.apple.quarantine "/Applications/Top Frame.app"
 ```
 
-### Windows and Linux
+### Windows and Linux (preview builds)
 
 Windows and Linux builds ship from the release that adds them, next to the dmg. They run a smaller
 set of features; [docs/PLATFORMS.md](docs/PLATFORMS.md) lists exactly which ones.
@@ -280,7 +281,7 @@ Automatic updates replace the app in place, so an existing copy may still be nam
 
 ---
 
-## How it compares
+## How it compares to Bartender, Ice and iStat Menus
 
 Top Frame is a free alternative to Bartender, Ice, iStat Menus, Stats, Amphetamine and AlDente in one native app.
 
@@ -291,7 +292,7 @@ Top Frame is a free alternative to Bartender, Ice, iStat Menus, Stats, Amphetami
 | **Privacy** | Separate accounts and telemetry settings | **Zero telemetry, no account** |
 | **Menu bar hiding** | Mature, animated | Experimental (macOS 27), per app |
 
-Full feature-by-feature parity tables for **Dimble, PingBar, Stats, iStat Menus, Amphetamine and AlDente** are in **[docs/COMPARISON.md](docs/COMPARISON.md)**.
+Feature-by-feature tables against **Dimble, PingBar, Stats, iStat Menus, Amphetamine and AlDente** are in **[docs/COMPARISON.md](docs/COMPARISON.md)**.
 
 ---
 
@@ -345,20 +346,37 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITECT
 
 </details>
 
-<details>
-<summary><b>FAQ</b></summary>
+---
 
-**How do I hide menu bar icons on a Mac for free?** Install Top Frame, open Settings › Hide icons, switch hiding on and drag the apps you want gone into Hidden or Always hidden — the rest stay visible. Reveal with the chevron, ⌥⌘, or the command palette (⌘K). Needs macOS 27.
+## FAQ
 
-**Is Top Frame a Bartender or Ice alternative?** For hiding icons, yes. It also replaces a system monitor (Stats / iStat Menus), a ping and DNS monitor (PingBar), a keep-awake app (Amphetamine) and a charge limiter (AlDente).
+### How do I hide menu bar icons on a Mac for free?
 
-**How much memory and battery does it use?** About 19–22 MB with the dashboard closed in the release-candidate measurements. The dashboard is a separate process that exits when you close it. See [docs/RAM.md](docs/RAM.md).
+Install Top Frame, open Settings › Hide icons, switch hiding on and drag the apps you want gone into Hidden or Always hidden — the rest stay visible. Reveal with the chevron, ⌥⌘, or the command palette (⌘K). Needs macOS 27 (hiding uses a private macOS 27 API, so it is experimental).
 
-**Does it work on Apple Silicon and Intel?** Yes, every release is a universal app. Monitoring works on macOS 12 and later; hiding icons needs macOS 27.
+### Is Top Frame a Bartender or Ice alternative?
 
-**Does it collect data?** No. No telemetry and no account. The only traffic is the probes and checks listed under [Privacy & security](#privacy--security).
+Yes for hiding icons, though that part is still experimental while Bartender's is mature. It also replaces a system monitor (Stats / iStat Menus), a ping and DNS monitor (PingBar), a keep-awake app (Amphetamine) and a charge limiter (AlDente).
 
-</details>
+### How much memory and battery does it use?
+
+About 19–22 MB with the dashboard closed in the release-candidate measurements. The dashboard is a separate process that exits when you close it. See [docs/RAM.md](docs/RAM.md).
+
+### Does it work on Apple Silicon and Intel?
+
+Yes, every release is a universal app. Monitoring works on macOS 12 and later, including macOS 26; hiding icons needs macOS 27. On macOS 26 and later, allow Top Frame under System Settings › Menu Bar or nothing appears. Release builds have only been tested on arm64.
+
+### Does it collect data?
+
+No. No telemetry and no account. The only traffic is the probes and checks listed under [Privacy & security](#privacy--security).
+
+### Is there a free alternative to iStat Menus or Stats?
+
+Yes. Top Frame shows CPU, GPU, memory, disk, network, battery and temperatures in the menu bar, with per-module graphs. See [docs/COMPARISON.md](docs/COMPARISON.md).
+
+### Top Frame's icons do not appear in the menu bar
+
+On macOS 26 and later, allow Top Frame under System Settings › Menu Bar; Settings › Top Frame has a shortcut button. A full menu bar also hides the newest items, so show fewer modules.
 
 ---
 

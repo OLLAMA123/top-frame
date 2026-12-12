@@ -6,15 +6,49 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Top Frame | Free, open-source menu bar app for Mac</title>
+<title>Top Frame: free menu bar app for Mac to hide icons</title>
 <meta name="description" content="{{ config.description }}">
+<link rel="canonical" href="{{ config.base_url }}/">
+<meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="theme-color" content="#c0d6ef" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0b0d14" media="(prefers-color-scheme: dark)">
-<meta property="og:title" content="Top Frame">
-<meta property="og:description" content="{{ config.description }}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Top Frame">
+<meta property="og:locale" content="en_US">
+<meta property="og:url" content="{{ config.base_url }}/">
+<meta property="og:title" content="Top Frame: free menu bar app for Mac to hide icons">
+<meta property="og:description" content="Free, open-source menu bar app for Mac: hide menu bar icons, monitor CPU, RAM and battery, and test your network. A free alternative to Bartender and iStat Menus.">
 <meta property="og:image" content="{{ get_url(path='images/social.png') }}">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Top Frame menu bar app for Mac on an alpine landscape">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" type="image/png" href="images/top-frame.png">
+<meta name="twitter:title" content="Top Frame: free menu bar app for Mac to hide icons">
+<meta name="twitter:description" content="Free, open-source menu bar app for Mac: hide menu bar icons, monitor your Mac and test your network.">
+<meta name="twitter:image" content="{{ get_url(path='images/social.png') }}">
+<meta name="twitter:image:alt" content="Top Frame menu bar app for Mac on an alpine landscape">
+<link rel="icon" type="image/png" sizes="32x32" href="{{ get_url(path='icons/icon-32.png') }}">
+<link rel="icon" type="image/png" sizes="48x48" href="{{ get_url(path='icons/icon-48.png') }}">
+<link rel="icon" type="image/png" sizes="192x192" href="{{ get_url(path='icons/icon-192.png') }}">
+<link rel="apple-touch-icon" sizes="180x180" href="{{ get_url(path='icons/icon-180.png') }}">
+<link rel="manifest" href="{{ get_url(path='site.webmanifest') }}">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[
+{"@type":"WebSite","@id":"{{ config.base_url }}/#website","name":"Top Frame","url":"{{ config.base_url }}/","inLanguage":"en"},
+{"@type":"SoftwareApplication","@id":"{{ config.base_url }}/#app","name":"Top Frame","description":"Free, open-source menu bar app for Mac that hides menu bar icons, monitors CPU, GPU, memory, battery and temperatures, tests your network and manages power.","url":"{{ config.base_url }}/","applicationCategory":"UtilitiesApplication","operatingSystem":"macOS 12 or later, Windows 10/11 (preview), Linux x86_64 (preview)","softwareVersion":"{{ v }}","downloadUrl":"{{ dl }}macOS.dmg","installUrl":"{{ config.extra.repo }}","license":"https://www.gnu.org/licenses/gpl-3.0.html","isAccessibleForFree":true,"screenshot":"{{ get_url(path='shots/wide-dark.webp') }}","image":"{{ get_url(path='images/social.png') }}","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Organization","name":"OLLAMA123","url":"https://github.com/OLLAMA123"},"publisher":{"@type":"Organization","name":"OLLAMA123","url":"https://github.com/OLLAMA123"},"codeRepository":"{{ config.extra.repo }}"},
+{"@type":"FAQPage","mainEntity":[
+{"@type":"Question","name":"Will Top Frame work on my computer?","acceptedAnswer":{"@type":"Answer","text":"The full app runs on macOS 12 and later on Apple silicon and Intel. The project reports testing on Apple silicon. Windows 10/11 x64 and Linux x86_64 have smaller preview builds with a single tray icon. Check the platform comparison before installing."}},
+{"@type":"Question","name":"Which download should I choose?","acceptedAnswer":{"@type":"Answer","text":"On a Mac, use Homebrew for the simplest first launch, the DMG for drag-and-drop installation or the ZIP for an archive. Use the setup EXE or MSI on Windows. Choose the DEB for Debian or Ubuntu and the AppImage for other Linux distributions. See all downloads."}},
+{"@type":"Question","name":"Why does my computer warn me about the installer?","acceptedAnswer":{"@type":"Answer","text":"The Mac app is ad-hoc signed, not notarized by Apple. Homebrew and the install script clear the download quarantine. If a direct install is blocked, verify the file against the official release and follow the first-open instructions. Windows packages are unsigned, so SmartScreen may show a warning. Only run a file if you trust its source."}},
+{"@type":"Question","name":"How do I hide and reveal menu bar icons?","acceptedAnswer":{"@type":"Answer","text":"In Settings > Hide icons, turn on hiding and drag apps to Hidden or Always hidden. Use the chevron to reveal hidden icons or double-click it to reveal all. This is experimental and uses a private macOS 27 API. Results can vary after macOS updates. Read the limitations."}},
+{"@type":"Question","name":"Why are some power controls unavailable?","acceptedAnswer":{"@type":"Answer","text":"Charge limits require a supported Mac laptop on macOS 26.4 or later. Lid actions and Power Bank mode depend on hardware, macOS version and an optional power helper. These controls are not in the Windows or Linux previews."}},
+{"@type":"Question","name":"Does Top Frame collect my data?","acceptedAnswer":{"@type":"Answer","text":"There is no telemetry or account. Network tools do contact external services, including configured probe targets and DNS resolvers. The captive-portal check can be disabled. See what connects and when."}},
+{"@type":"Question","name":"How much memory does it use?","acceptedAnswer":{"@type":"Answer","text":"The project measured about 19–22 MB at idle on an M3 Max MacBook Pro. The separate dashboard and its web helpers use more while open and exit when closed. Your results depend on your Mac, active modules and workload."}},
+{"@type":"Question","name":"Where can I get help or report a problem?","acceptedAnswer":{"@type":"Answer","text":"Check the documentation or search GitHub Issues. For a new issue, include the app version, your operating system and steps to reproduce it. Report vulnerabilities privately via GitHub Security, not in a public issue."}}
+]}
+]}
+</script>
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" as="image" type="image/avif" href="images/alpine.avif" fetchpriority="high" media="(prefers-color-scheme: light)">
 <link rel="stylesheet" href="{{ get_url(path='css/site.css', cachebust=true) }}">
@@ -160,7 +194,7 @@
 <span class="meteor" style="--d:0s;--x:72%;--y:8%"></span><span class="meteor" style="--d:3.2s;--x:38%;--y:4%"></span><span class="meteor" style="--d:6.4s;--x:88%;--y:18%"></span>
 </div>
 <div class="hero-intro">
-<h1 id="product-title"><span class="sr-only">Top Frame</span><span class="title-letters" aria-hidden="true"><span style="--i:0">T</span><span style="--i:1">o</span><span style="--i:2">p</span><span style="--i:3">&nbsp;</span><span style="--i:4">F</span><span style="--i:5">r</span><span style="--i:6">a</span><span style="--i:7">m</span><span style="--i:8">e</span></span></h1>
+<h1 id="product-title"><span class="sr-only">Top Frame: free, open-source menu bar app for Mac</span><span class="title-letters" aria-hidden="true"><span style="--i:0">T</span><span style="--i:1">o</span><span style="--i:2">p</span><span style="--i:3">&nbsp;</span><span style="--i:4">F</span><span style="--i:5">r</span><span style="--i:6">a</span><span style="--i:7">m</span><span style="--i:8">e</span></span></h1>
 <p>One free, open-source app to organize your menu bar, monitor your Mac, test your network, and manage power.</p>
 <div class="hero-actions">
 <div class="download-split button-dark">
@@ -957,6 +991,9 @@ brew install --cask OLLAMA123/top-frame/top-frame</code>
 <li>
 <a href="https://github.com/OLLAMA123/top-frame/blob/main/CHANGELOG.md">Changelog</a>
 </li>
+<li><a href="{{ get_url(path='@/bartender-alternative.md') }}">Bartender alternative</a></li>
+<li><a href="{{ get_url(path='@/istat-menus-alternative.md') }}">iStat Menus alternative</a></li>
+<li><a href="{{ get_url(path='@/keep-mac-awake.md') }}">Keep Mac awake</a></li>
 </ul>
 </div>
 <div>

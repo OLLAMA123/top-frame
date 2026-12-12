@@ -4,7 +4,7 @@ cask "top-frame" do
 
   url "https://github.com/OLLAMA123/top-frame/releases/download/v#{version}/Top-Frame-#{version}-macOS.dmg"
   name "Top Frame"
-  desc "One tiny menu bar app: hide icons, monitor every stat, watch your network"
+  desc "Hides menu bar icons and monitors system stats, network and ping"
   homepage "https://github.com/OLLAMA123/top-frame"
 
   livecheck do

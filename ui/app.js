@@ -1447,8 +1447,9 @@
     [["", "Normal"], ["gaming", "Gaming"], ["work", "Work"], ["meeting", "Meeting"], ["battery-saver", "Battery Saver"], ["cooldown", "Cooldown"]].forEach(([v, label]) => { const o = el("option", "", label); o.value = v; sel.append(o); });
     sel.setAttribute("aria-label", "Runtime mode");
     sel.addEventListener("change", async () => { sel.disabled = true; const r = await call("mode", sel.value ? { name: sel.value } : { name: "off" }); sel.disabled = false; if (!ok(r)) { toast(errText(r)); return; } drawMode(r); });
-    const drawMode = (r) => { if (!ok(r)) return; const active = r.requested || ""; sel.value = active.replaceAll("_", "-"); msg.textContent = active ? `${r.effective || active} · ${r.cost || "normal"} monitoring${r.pending ? " · change pending" : ""}` : "Normal monitoring"; };
-    c.append(wrapEl("pill", sel, btn("Undo automatic switch", async () => { const r = await call("mode", { name: "undo" }); if (ok(r)) drawMode(r); else toast(errText(r)); })), msg);
+    const undo = btn("Undo automatic switch", async () => { const r = await call("mode", { name: "undo" }); if (ok(r)) drawMode(r); else toast(errText(r)); }); undo.hidden = true;
+    const drawMode = (r) => { if (!ok(r)) return; undo.hidden = !r.automatic; const active = r.requested || ""; sel.value = active.replaceAll("_", "-"); msg.textContent = active ? `${r.effective || active} · ${r.cost || "normal"} monitoring${r.pending ? " · change pending" : ""}` : "Normal monitoring"; };
+    c.append(wrapEl("pill", sel, undo), msg);
     (tools.sec?.mode || p).append(c); tools.mode = { sel, msg, draw: drawMode };
   }
   async function loadMode() { if (!tools.mode) return; const r = await call("mode"); if (ok(r)) tools.mode.draw(r); }
@@ -1878,8 +1879,13 @@
     const out = [group("Hiding",
       note(hide.note),
       row("Hide menu bar icons", "Hidden apps come back on reveal. Visible apps never hide.", onoff(H, "enabled")),
-      row("Hide again after", "After a reveal", choose([[0, "Never"], [1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], H, "auto_rehide_s")),
+      row("Hide again after", "After a normal reveal; Show every icon stays until you hide again", choose([[0, "Never"], [1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], H, "auto_rehide_s")),
       row("Hide again when I click elsewhere", "Clicks inside menus and other apps' menu bar windows don't count", onoff(H, "click_away")))];
+    // Hover, click-away and middle click need a global mouse monitor, which macOS only delivers with
+    // Input Monitoring; without it they silently do nothing, so say so (#114).
+    const im = hide.input_monitoring === false ? group(null, wrapEl("perm-hint", note("Hover, middle click and click-away need Input Monitoring. macOS does not tell apps without it about mouse clicks in the menu bar."),
+      btn("Allow Input Monitoring", async () => { const r = await call("request_input_monitoring"); if (!done(r)) flash(errText(r)); else flash(r && r.input_monitoring ? "Input Monitoring allowed" : "Turn on Top Frame in System Settings › Privacy & Security › Input Monitoring"); }, "primary"))) : null;
+    if (im) out.push(im);
     out.push(group("Reveal",
       row("Reveal on hover", "Rest the pointer in the right part of the menu bar", onoff(H, "hover")),
       adv(row("Hover delay", null, choose([...new Set([100, 200, 300, 500, 800, 1200, 2000, H.hover_delay_ms])].sort((a, b) => a - b).map((v) => [v, v < 1000 ? v + " ms" : v / 1000 + " s"]), H, "hover_delay_ms"))),

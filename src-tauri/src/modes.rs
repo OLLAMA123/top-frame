@@ -98,6 +98,11 @@ impl Runtime {
         self.proposed.map(|(m, _)| m)
     }
 
+    /// True while an automatic switch is active or about to happen, i.e. when Undo has something to undo.
+    pub fn automatic(&self) -> bool {
+        self.manual.is_none() && (self.auto.is_some() || self.proposed.is_some())
+    }
+
     pub fn undo(&mut self) {
         self.blocked = self.pending().or(self.auto);
         self.auto = None;

@@ -108,10 +108,10 @@ html[data-m=solid], html[data-m=solid] body { background: var(--panel); }
 .seg .thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / var(--tabs, 4)); border-radius: 99px; background: var(--lens); box-shadow: var(--rim), 0 3px 10px rgba(0, 0, 0, .15); transition: transform .5s cubic-bezier(.3, 1.3, .4, 1); }
 .seg .thumb.go { animation: lens .55s cubic-bezier(.3, 1.2, .4, 1); }
 @keyframes lens { 0% { scale: 1 1; } 38% { scale: 1.16 .92; } 100% { scale: 1 1; } }
-.seg button { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 3px; padding: 8px 0; border: 0; border-radius: 99px; background: none; font-size: 9.5px; font-weight: 600; color: var(--fg2); transition: color .2s; white-space: nowrap; }
+.seg button { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 3px; padding: 8px 0; border: 0; border-radius: 99px; background: none; font-size: clamp(11px, 2.8vw, 12.5px); font-weight: 600; color: var(--fg2); transition: color .2s; white-space: nowrap; }
 .seg button:hover { color: var(--fg); }
 .seg button.on { color: var(--fg); }
-.seg button .ic { font-size: 11px; opacity: .85; }
+.seg button .ic { font-size: 12.5px; opacity: .85; }
 .seg button.on .ic { color: var(--accent); opacity: 1; }
 
 main { flex: 1; min-height: 0; position: relative; }
@@ -689,3 +689,4 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .history-detail { margin-top: 4px; }
 .plugin-env-fields label { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; }
 .plugin-env-clear { display: inline-flex; gap: 4px; align-items: center; color: var(--fg2); font-size: 11px; }
+.perm-hint { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }

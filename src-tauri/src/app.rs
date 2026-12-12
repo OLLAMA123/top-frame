@@ -1498,7 +1498,7 @@ fn mode_action(st: &AppState, name: &str) -> Result<Value, String> {
     let effective = active_mode(st);
     let rt = lock(&st.modes);
     to_json(json!({
-        "requested": rt.requested(), "effective": effective, "pending": rt.pending(),
+        "requested": rt.requested(), "effective": effective, "pending": rt.pending(), "automatic": rt.automatic(),
         "cost": if powerbank_on(st) { modes::Cost::Minimal } else { monitor_cost(st, effective) },
         "available": modes::Mode::ALL
     }))

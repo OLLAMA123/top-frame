@@ -39,7 +39,7 @@
   <img src="docs/screenshots/demo.gif" width="620" alt="Top Frame: menu bar items, Activity Rings, spring animations, the command palette and the simple view, on macOS">
 </p>
 
-**Top Frame is one tiny native menu bar app that replaces four.** It hides menu bar icons (macOS 27), shows CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures in the menu bar, pings your hosts, measures DNS and packet loss, keeps your Mac awake, caps battery charge and can act when you close the lid. No account, no telemetry, no subscription.
+**[Website](https://ollama123.github.io/top-frame/)** · **Top Frame is one tiny native menu bar app that replaces four.** It hides menu bar icons (macOS 27), shows CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures in the menu bar, pings your hosts, measures DNS and packet loss, keeps your Mac awake, caps battery charge and can act when you close the lid. No account, no telemetry, no subscription.
 
 > Built in Rust with a native AppKit menu bar process and an on-demand Tauri dashboard. **No web view ever runs at idle** — the menu bar process is Rust and status items only.
 

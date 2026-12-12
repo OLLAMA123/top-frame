@@ -11,7 +11,10 @@
 
 use crate::settings::HideSettings;
 use serde::Serialize;
-use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
+use std::{
+    sync::atomic::{AtomicU8, Ordering::Relaxed},
+    time::{Duration, Instant},
+};
 
 /// Bundle id of the bundled app: must always stay visible or the user loses the menu.
 // The bundle id keeps the old name: changing it would cut existing installs off from updates.
@@ -126,10 +129,43 @@ pub fn apply(cfg: &HideSettings, mode: Mode) -> Result<(), String> {
         set_mode(Mode::Revealed);
         return Ok(());
     }
-    let (items, ids) = allowlist(cfg, OWN_ID, mode, &[]);
-    activate(&items, &ids)?;
+    // Recorded before the call: if it fails, `mode` stays Hidden with no assertion, which is what
+    // the retry in app.rs (`Retry`) looks for. Recording it after used to revert the state silently (#119).
     set_mode(mode);
-    Ok(())
+    let (items, ids) = allowlist(cfg, OWN_ID, mode, &[]);
+    activate(&items, &ids)
+}
+
+/// Backoff for re-applying hiding while the assertion is missing (a failed call, or one macOS
+/// dropped). Each attempt waits longer; a live assertion resets it. Main thread only.
+#[derive(Default)]
+pub struct Retry {
+    attempts: u32,
+    next: Option<Instant>,
+}
+
+impl Retry {
+    pub fn due(&self, now: Instant) -> bool {
+        self.next.is_none_or(|t| now >= t)
+    }
+    pub fn attempted(&mut self, now: Instant) {
+        self.next = Some(now + retry_delay(self.attempts));
+        self.attempts = self.attempts.saturating_add(1);
+    }
+    pub fn settled(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// Wait after `attempts` tries: 2, 4, 8... s, at most a minute.
+pub fn retry_delay(attempts: u32) -> Duration {
+    Duration::from_secs((2u64 << attempts.min(5)).min(60))
+}
+
+/// Whether the Mac slept between two checks: the wall clock ran on much further than the
+/// monotonic clock, which stops while the Mac sleeps.
+pub fn slept(mono: Duration, wall: Duration) -> bool {
+    wall > mono + Duration::from_secs(10)
 }
 
 /// After a reveal: hides the running Always Hidden apps again, keeping everything else visible.
@@ -442,6 +478,37 @@ mod tests {
         assert!(!w.observe(s(&["b", "a"])), "nothing new since");
         assert!(!w.observe(s(&["a"])), "a change back is a new pending change");
         assert!(!w.observe(s(&["a", "b"])), "flapping resets the debounce");
+    }
+
+    #[test]
+    fn retry_backs_off_until_the_assertion_holds() {
+        let t0 = Instant::now();
+        let mut r = Retry::default();
+        assert!(r.due(t0), "nothing tried yet");
+        r.attempted(t0);
+        assert!(!r.due(t0 + Duration::from_secs(1)));
+        assert!(r.due(t0 + Duration::from_secs(2)));
+        r.attempted(t0 + Duration::from_secs(2));
+        assert!(!r.due(t0 + Duration::from_secs(5)), "the second wait is longer");
+        assert!(r.due(t0 + Duration::from_secs(6)));
+        r.settled();
+        assert!(r.due(t0 + Duration::from_secs(2)), "a live assertion starts over");
+    }
+
+    #[test]
+    fn retry_wait_is_capped() {
+        assert_eq!(retry_delay(0), Duration::from_secs(2));
+        assert_eq!(retry_delay(1), Duration::from_secs(4));
+        assert_eq!(retry_delay(4), Duration::from_secs(32));
+        assert_eq!(retry_delay(9), Duration::from_secs(60));
+        assert_eq!(retry_delay(u32::MAX), Duration::from_secs(60));
+    }
+
+    #[test]
+    fn a_wall_clock_gap_without_monotonic_time_is_a_sleep() {
+        assert!(slept(Duration::from_secs(2), Duration::from_secs(600)));
+        assert!(!slept(Duration::from_secs(2), Duration::from_secs(4)), "normal tick");
+        assert!(!slept(Duration::from_secs(600), Duration::from_secs(602)), "both clocks ran");
     }
 
     #[test]

@@ -24,7 +24,7 @@ use std::{
         Arc, Mutex, OnceLock,
     },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 use tauri::{
     async_runtime::JoinHandle,
@@ -2339,15 +2339,24 @@ fn hide_after_placed(app: &AppHandle, mode: hide::Mode) {
         // Placement is seen before the frames settle: a short pause keeps the assertion from
         // landing mid-layout.
         tokio::time::sleep(Duration::from_millis(300)).await;
-        if hide::mode() == hide::Mode::All && a.state::<AppState>().hide_gen.load(Relaxed) == gen {
-            hide_post(&a, mode);
+        if hide::mode() == hide::Mode::All {
+            hide_post_as(&a, mode, gen);
         }
     });
 }
 
+/// What `watch_apps` remembers between its checks. Main thread only.
+#[derive(Default)]
+struct Watch {
+    apps: hide::AppWatch,
+    retry: hide::Retry,
+    /// Monotonic and wall clock at the last check: a sleep shows as wall time with no monotonic time.
+    last_tick: Option<(Instant, SystemTime)>,
+    screens: Option<Vec<[f64; 4]>>,
+}
+
 thread_local! {
-    /// Main thread only: the debounced view of the running apps for `watch_apps`.
-    static APP_WATCH: RefCell<hide::AppWatch> = RefCell::new(hide::AppWatch::default());
+    static WATCH: RefCell<Watch> = RefCell::new(Watch::default());
 }
 
 /// Bundle ids of the apps in the menu bar folders.
@@ -2361,32 +2370,78 @@ fn hide_rules(st: &AppState, rules: &HideSettings) -> HideSettings {
     hide::with_folder_apps(rules, &folder_apps(st))
 }
 
-/// Re-applies hiding when apps launch or quit, since macOS then has new status items to place
-/// (#73, #68). Hidden: the assertion is made again for the current set, whether or not an
-/// Always Hidden list exists. Revealed: Always Hidden apps are hidden again, which also lets a
-/// newly launched app show. Main thread.
+/// Periodic reconcile of the hide state, every 2 s while hiding is on. Main thread.
+/// - After a sleep or a display change macOS drops the menu bar items: they are rebuilt, and hiding
+///   is applied again once they are placed.
+/// - Hidden without a live assertion (a failed call, or one macOS dropped): applied again, backing off.
+/// - Apps launching or quitting (#73, #68): hiding is applied again once the change is seen twice.
+/// - Input Monitoring granted after start (#114): the mouse monitor is installed.
 fn watch_apps(app: &AppHandle) {
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
         let st = a.state::<AppState>();
         let cfg = st.effective_cfg();
-        let mode = hide::mode();
-        // A Meeting holds its own, stricter assertion (`sync_mode`); the normal one must not replace it.
-        if !cfg.hide.enabled || !hide::supported() || mode == hide::Mode::All || active_mode(&st) == Some(modes::Mode::Meeting) {
+        let now = Instant::now();
+        let wall = SystemTime::now();
+        let screens = mouse::screen_frames();
+        let (woke, screens_changed) = WATCH.with(|w| {
+            let mut w = w.borrow_mut();
+            let woke = w
+                .last_tick
+                .replace((now, wall))
+                .is_some_and(|(mono, at)| hide::slept(now - mono, wall.duration_since(at).unwrap_or_default()));
+            let changed = w.screens.as_ref().is_some_and(|old| *old != screens);
+            w.screens = Some(screens);
+            (woke, changed)
+        });
+        if !cfg.hide.enabled || !hide::supported() {
+            return;
+        }
+        let meeting = active_mode(&st) == Some(modes::Mode::Meeting);
+        if (woke || screens_changed) && !meeting {
+            debug("menu bar: the Mac woke or the displays changed, rebuilding the items");
+            rebuild_bar(&a);
+            return;
+        }
+        let wants_mouse = cfg.hide.hover || cfg.hide.click_away || cfg.hide.middle_click || cfg.hide.empty_click;
+        if wants_mouse && !mouse::live() && mouse::input_monitoring() {
+            sync_mouse(&a, &cfg.hide);
+        }
+        if meeting {
             return;
         }
         let running = hide::running_apps(false).into_iter().map(|app| app.id).collect();
-        if !APP_WATCH.with(|w| w.borrow_mut().observe(running)) {
-            return;
-        }
-        debug("menu bar: running apps changed, applying hiding again");
-        let rules = hide_rules(&st, &cfg.hide);
-        let result = match mode {
-            hide::Mode::Revealed => hide::rehide_always(&rules),
-            _ => hide::apply(&rules, mode),
-        };
-        if let Err(e) = result {
-            eprintln!("topframe: hide: {e}");
+        // Looked at in every mode, so the baseline is current when hiding starts again (#73).
+        let apps_changed = WATCH.with(|w| w.borrow_mut().apps.observe(running));
+        let mode = hide::mode();
+        match mode {
+            hide::Mode::All => WATCH.with(|w| w.borrow_mut().retry.settled()),
+            hide::Mode::Hidden if !hide::is_active() => {
+                if WATCH.with(|w| w.borrow().retry.due(now)) {
+                    debug("menu bar: hiding is not in place, applying it again");
+                    if let Err(e) = hide::apply(&hide_rules(&st, &cfg.hide), mode) {
+                        eprintln!("topframe: hide: {e}");
+                    }
+                    WATCH.with(|w| w.borrow_mut().retry.attempted(now));
+                }
+            }
+            hide::Mode::Hidden => {
+                WATCH.with(|w| w.borrow_mut().retry.settled());
+                if apps_changed {
+                    debug("menu bar: running apps changed, applying hiding again");
+                    if let Err(e) = hide::apply(&hide_rules(&st, &cfg.hide), mode) {
+                        eprintln!("topframe: hide: {e}");
+                    }
+                }
+            }
+            hide::Mode::Revealed => {
+                if apps_changed {
+                    debug("menu bar: running apps changed, applying hiding again");
+                    if let Err(e) = hide::rehide_always(&hide_rules(&st, &cfg.hide)) {
+                        eprintln!("topframe: hide: {e}");
+                    }
+                }
+            }
         }
     });
 }
@@ -2416,21 +2471,23 @@ fn watch_icons(app: &AppHandle) {
 // ------------------------------------------------------------------ hide (Dimble)
 
 /// Switches the menu bar to `mode`. Main thread only.
-fn do_hide(app: &AppHandle, mode: hide::Mode, settings: &HideSettings) -> Result<(), String> {
+/// `gen` is the hide generation this change belongs to: its delayed follow-up is dropped once a
+/// newer hide action has happened.
+fn do_hide(app: &AppHandle, mode: hide::Mode, settings: &HideSettings, gen: u64) -> Result<(), String> {
     let st = app.state::<AppState>();
     let cfg = hide_rules(&st, settings);
     let result = hide::apply(&cfg, mode);
     if mode == hide::Mode::Revealed && result.is_ok() && cfg.enabled && !cfg.always_hidden.is_empty() {
         // The reveal released every icon; once macOS has put them back, hide Always Hidden again.
-        let (a, gen) = (app.clone(), st.hide_gen.load(Relaxed));
+        let a = app.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(Duration::from_millis(700)).await;
-            if a.state::<AppState>().hide_gen.load(Relaxed) != gen {
-                return;
-            }
             let a2 = a.clone();
             let _ = a.run_on_main_thread(move || {
                 let st = a2.state::<AppState>();
+                if st.hide_gen.load(Relaxed) != gen {
+                    return;
+                }
                 let rules = hide_rules(&st, &st.effective_cfg().hide);
                 if let Err(e) = hide::rehide_always(&rules) {
                     eprintln!("topframe: hide: {e}");
@@ -2445,12 +2502,22 @@ fn do_hide(app: &AppHandle, mode: hide::Mode, settings: &HideSettings) -> Result
     result
 }
 
-/// Fire-and-forget version for menu, hotkey, mouse and timer callers.
+/// Fire-and-forget hide of `mode`, for callers that are not delayed.
 fn hide_post(app: &AppHandle, mode: hide::Mode) {
+    hide_post_as(app, mode, app.state::<AppState>().hide_gen.load(Relaxed));
+}
+
+/// Hides to `mode` on the main thread, unless a newer hide action bumped `hide_gen` after `gen` was
+/// taken. The check runs on the main thread, where hide actions are serialised, so a stale timer
+/// cannot land after a later reveal or hide and undo it.
+fn hide_post_as(app: &AppHandle, mode: hide::Mode, gen: u64) {
     let cfg = app.state::<AppState>().effective_cfg().hide.clone();
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
-        if let Err(e) = do_hide(&a, mode, &cfg) {
+        if a.state::<AppState>().hide_gen.load(Relaxed) != gen {
+            return;
+        }
+        if let Err(e) = do_hide(&a, mode, &cfg, gen) {
             eprintln!("topframe: hide: {e}");
         }
     });
@@ -2464,9 +2531,7 @@ fn schedule_rehide(app: &AppHandle, gen: u64, secs: u32) {
     let a = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(secs as u64)).await;
-        if a.state::<AppState>().hide_gen.load(Relaxed) == gen {
-            hide_post(&a, hide::Mode::Hidden);
-        }
+        hide_post_as(&a, hide::Mode::Hidden, gen);
     });
 }
 
@@ -2731,7 +2796,8 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
                 hide_after_placed(&a, hide::Mode::Hidden);
             } else if !cfg.enabled || hide::mode() != hide::Mode::All {
                 // Re-applying while hidden picks up allow-list changes.
-                let _ = do_hide(&a, if cfg.enabled { hide::mode() } else { hide::Mode::All }, &cfg);
+                let gen = a.state::<AppState>().hide_gen.load(Relaxed);
+                let _ = do_hide(&a, if cfg.enabled { hide::mode() } else { hide::Mode::All }, &cfg, gen);
             }
             sync_mouse(&a, &cfg);
         });
@@ -3736,7 +3802,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             // Bumps the generation first, so a hide still queued by `rebuild_bar` or `hide_enable` cannot fire over this (#119).
             let gen = st.hide_gen.fetch_add(1, Relaxed) + 1;
             let (a, secs) = (app.clone(), cfg.auto_rehide_s);
-            on_main(app, move || do_hide(&a, mode, &cfg)).await.ok_or("timed out talking to the menu bar")??;
+            on_main(app, move || do_hide(&a, mode, &cfg, gen)).await.ok_or("timed out talking to the menu bar")??;
             if let Some(secs) = rehide_delay(mode, secs) {
                 schedule_rehide(app, gen, secs);
             }

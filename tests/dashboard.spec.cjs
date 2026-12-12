@@ -202,3 +202,16 @@ test("slow process samples do not overlap", async ({ page }) => {
   expect(await page.evaluate(() => window.__procCalls)).toBe(1);
   await expect(page.getByRole("searchbox", { name: "Filter processes by name" })).toBeVisible();
 });
+
+test("simple view offers swap, thermal, disk I/O and VPN tiles", async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem("bw-view", "simple"); localStorage.setItem("bw-tiles", "swap,thermal,diskio,vpn"); });
+  await page.goto("/index.html#mock");
+  for (const label of ["Swap", "Thermal", "Disk I/O", "VPN"]) await expect(page.locator(".tile small", { hasText: label })).toBeVisible();
+  await expect(page.locator(".tile", { hasText: "Thermal" })).toContainText("Fair");
+});
+
+test("DNS latency rows switch to a public resolver in one click", async ({ page }) => {
+  await page.goto("/index.html#mock-net");
+  await page.getByRole("button", { name: "Use 1.1.1.1 as DNS" }).click();
+  await expect(page.getByText("DNS: cloudflare")).toBeVisible();
+});

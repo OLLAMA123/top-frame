@@ -449,6 +449,10 @@
     ["fan", "Fans", (s) => { const f = s.sensors && s.sensors.fans; if (!f || !f.length) return null; const r = Math.max(...f.map((x) => x.rpm)); return [r > 0 ? r.toFixed(0) + " rpm" : "Off", f.length > 1 ? f.length + " fans" : "", ""]; }],
     ["load", "Load", (s) => [s.load[0].toFixed(2), "1-minute average", ""]],
     ["uptime", "Uptime", (s) => (s.uptime ? [uptime(s.uptime), "Since the last restart", ""] : null)],
+    ["swap", "Swap", (s) => (s.swap_total ? [size(s.swap_used), `of ${size(s.swap_total)}`, s.swap_used > 0.75 * s.swap_total ? "warn" : ""] : null)],
+    ["thermal", "Thermal", (s) => (s.thermal == null ? null : [THERMAL[s.thermal] || "—", s.low_power ? "Low Power Mode" : "macOS thermal state", s.thermal >= 3 ? "bad" : s.thermal === 2 ? "warn" : ""])],
+    ["diskio", "Disk I/O", (s) => (s.disk_read == null ? null : [rate(s.disk_read + s.disk_write) + "/s", `R ${rate(s.disk_read)}/s · W ${rate(s.disk_write)}/s`, ""])],
+    ["vpn", "VPN", (s) => [s.vpn ? "On" : "Off", s.vpn ? `${s.vpn[0]} · ${s.vpn[1]}` : "No tunnel", ""]],
   ];
   const TILE_DEFAULT = "cpu,mem,gpu,disk,batt,ping,down,up";
   // Cards of the detailed view, by menu bar module id (the first word of data-m).
@@ -526,6 +530,7 @@
       ["eyeoff", "--gpu-b", "Show every icon", "⌃⌥⌘,", async () => did("All icons shown")(await call("hide_mode", { mode: "all" }))],
       ["activity", "--ping-a", "Run a speed test", "", () => { selectTab("net"); setTimeout(() => $$("#p-net button").find((b) => /run speed test/i.test(b.textContent))?.click(), 80); }],
       ["globe", "--net-b", "Flush the DNS cache", "", async () => did("DNS cache flushed")(await call("dns_flush"))],
+      ["globe", "--net-b", "Copy IP address", "", async () => { const ip = d.snap && d.snap.ifaces && d.snap.ifaces[0] && d.snap.ifaces[0].ips[0]; toast(ip && (await copyText(ip)) ? `Copied ${ip}` : "No network address"); }, "ip address local lan copy"],
       ["archive", "--misc-a", "Copy stats as text", "", async () => toast(lastDash && (await copyText(tileText(lastDash))) ? "Copied" : "Could not copy")],
       ["list", "--mem-a", "Open Activity Monitor", "", () => call("open_activity_monitor")],
       ["pin", "--wifi-a", "Pin the dashboard open", "⌘P", () => $("#b-pin").click()],
@@ -756,9 +761,9 @@
   const tileRows = (d) => { const want = pref("tiles", TILE_DEFAULT).split(","), order = pref("tile-order", "").split(","); return TILES.filter(([id]) => want.includes(id)).map(([id, label, f]) => [id, label, f(d.snap, d)]).filter((r) => r[2]).sort((a, b) => { const ai = order.indexOf(a[0]), bi = order.indexOf(b[0]); return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi); }); };
   const tileText = (d) => tileRows(d).map(([, label, [big]]) => `${label} ${big}`).join(" · ");
   // A tile opens the card (or tab) with the details.
-  const TILE_CARD = { down: "net", up: "net", load: "cpu", uptime: "cpu", fan: "power" };
+  const TILE_CARD = { down: "net", up: "net", load: "cpu", uptime: "cpu", fan: "power", swap: "mem", thermal: "temp", diskio: "disk" };
   function openTile(id) {
-    if (id === "ping") { selectTab("net"); return; }
+    if (id === "ping" || id === "vpn") { selectTab("net"); return; }
     setPref("view", "detailed");
     if (lastDash) render(lastDash);
     focusModule(TILE_CARD[id] || id);
@@ -1063,6 +1068,21 @@
     return c;
   }
   let netExtra = null, netExtraAt = 0;
+  // Public resolvers Top Frame can switch to in one click (same names as `topframe dns <preset>`).
+  const DNS_PRESET_OF = { "1.1.1.1": "cloudflare", "1.0.0.1": "cloudflare", "8.8.8.8": "google", "8.8.4.4": "google", "9.9.9.9": "quad9", "149.112.112.112": "quad9", "94.140.14.14": "adguard", "94.140.15.15": "adguard" };
+  function dnsLatencyList(rows) {
+    const l = el("div", "list"), best = rows.filter((r) => r.ms != null).reduce((a, r) => (!a || r.ms < a.ms ? r : a), null);
+    rows.forEach((r) => {
+      const li = liRow(r.server + (r.system ? "  (system)" : "") + (r === best && rows.length > 1 ? " · fastest" : ""), r.ms == null ? "no reply" : ms(r.ms)), preset = !r.system && DNS_PRESET_OF[r.server];
+      if (preset && r.ms != null) {
+        const b = btn("Use", async () => { b.disabled = true; const x = await call("dns_set", { preset }); b.disabled = false; toast(done(x) ? `DNS: ${preset}` : errText(x)); if (done(x)) loadDns(); }, "mini qb");
+        b.title = `Use ${preset} for this network (asks for your password)`; b.setAttribute("aria-label", `Use ${r.server} as DNS`);
+        li.insertBefore(b, li.lastChild);
+      }
+      l.append(li);
+    });
+    return l;
+  }
   function renderNet(d) {
     drawUsage(d.snap);
     const p = d.ping, out = [], st = p.captive.state;
@@ -1078,7 +1098,7 @@
     p.targets.forEach((t, i) => out.push(hostCard(t, i)));
     if (!p.targets.length) out.push(keyed("empty", "", () => tpl('<div class="empty"><b>No ping data yet</b>Hosts are probed every few seconds.</div>')));
     if (p.dns.length) {
-      out.push(keyed("dns", JSON.stringify(p.dns), () => { const c = card("DNS latency", "globe", "--net-a", "--net-b"); c.append(listEl(p.dns.map((r) => [r.server + (r.system ? "  (system)" : ""), r.ms == null ? "no reply" : ms(r.ms)]))); return c; }));
+      out.push(keyed("dns", JSON.stringify(p.dns), () => { const c = card("DNS latency", "globe", "--net-a", "--net-b"); c.append(dnsLatencyList(p.dns)); return c; }));
     }
     if (d.net_up) {
       // Reliability: share of time up (from the outage log), then the last outages.

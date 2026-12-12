@@ -1238,6 +1238,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)] // runs sh
     fn child_reports_stderr_and_exit_status() {
         let _one_at_a_time = SPEED_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let r = run_child("/bin/sh", &["-c", "echo out; echo err >&2; exit 3"], 5, true).unwrap();
@@ -1248,6 +1249,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)] // runs sh
     fn cancel_stops_the_running_speed_child() {
         let _one_at_a_time = SPEED_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let runner = std::thread::spawn(|| run_child("/bin/sleep", &["30"], 60, true));

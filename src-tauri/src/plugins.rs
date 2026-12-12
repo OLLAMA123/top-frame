@@ -1081,6 +1081,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "macos")] // needs sandbox-exec
     fn timed_out_installed_script_is_killed_and_paused() {
         let (root, source) =
             fixture(1, &[], "#!/bin/sh\n(/bin/sleep 2; printf descendant-survived > \"$TOPFRAME_CACHE/late-marker\") &\nwait\n");

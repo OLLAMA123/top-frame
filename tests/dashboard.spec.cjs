@@ -84,3 +84,23 @@ test("command palette finds a running menu bar app", async ({ page }) => {
   await page.getByRole("textbox", { name: "Search commands" }).fill("Xcode");
   await expect(page.getByRole("option", { name: /Xcode/ })).toBeVisible();
 });
+
+test("network history updates missed replies in a single reusable SVG path", async ({ page }) => {
+  await page.route("**/mock.js", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: `${await response.text()}
+      const invoke = window.__TAURI__.core.invoke;
+      window.__TAURI__.core.invoke = async (name, args) => {
+        const result = await invoke(name, args);
+        if (args?.cmd === "dash") result.ping.targets[0].hist = window.testPingHistory || [null, 20, null];
+        return result;
+      };` });
+  });
+  await page.goto("/index.html#mock-net");
+  const marks = page.locator(".spark path.marks").first();
+  await expect(marks).toHaveAttribute("d", "M176.0 29V40M180.0 29V40");
+  const original = await marks.elementHandle();
+  await page.evaluate(() => { window.testPingHistory = [10, 20, 30]; return window.__reopen(); });
+  await expect(marks).toHaveAttribute("d", "");
+  expect(await original.evaluate((node) => node.isConnected)).toBe(true);
+});

@@ -4,6 +4,31 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.0.1
+
+**Hiding icons you can rely on.** Hide icons no longer gives up after one failed try, and nothing
+undoes a reveal you just made.
+
+### Fixed
+
+- A hide that macOS refused, or dropped later, is applied again with a back-off (2 s up to 60 s)
+  instead of silently leaving icons visible.
+- A delayed hide (after startup, the auto re-hide timer, Always Hidden after a reveal) can no longer
+  land over a reveal or hide you made in the meantime.
+- After the Mac wakes or a display is connected or rearranged, the menu bar items are rebuilt and
+  hidden again.
+- Granting Input Monitoring now turns on hover, middle click and click-away right away, without a
+  restart (#114).
+- Revealing everything no longer makes icons flash when hiding resumes.
+
+### New
+
+- A showcase website: https://ollama123.github.io/top-frame/
+
+### Known limits
+
+- Always Hidden icons can still flash during an ordinary reveal on macOS 27 (#67, #30).
+
 ## 2.0.0
 
 **Windows and Linux, and the reliability release.** The whole open bug backlog — about 60 issues from the audit — is fixed or

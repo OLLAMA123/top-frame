@@ -192,6 +192,23 @@ mod imp {
         unsafe { CGPreflightListenEventAccess() }
     }
 
+    /// Whether the global monitor is installed and can deliver events (see `install`).
+    pub fn live() -> bool {
+        LIVE.with(|l| l.get().is_some())
+    }
+
+    /// Frames of every screen (Cocoa global coordinates). Main thread only.
+    pub fn screen_frames() -> Vec<[f64; 4]> {
+        let Some(mtm) = MainThreadMarker::new() else { return vec![] };
+        NSScreen::screens(mtm)
+            .iter()
+            .map(|s| {
+                let f = s.frame();
+                [f.origin.x, f.origin.y, f.size.width, f.size.height]
+            })
+            .collect()
+    }
+
     /// Asks macOS for Input Monitoring (the system prompt shows only while it is undecided).
     pub fn request_input_monitoring() -> bool {
         // SAFETY: parameterless CoreGraphics request.
@@ -316,9 +333,15 @@ mod imp {
     pub fn request_input_monitoring() -> bool {
         false
     }
+    pub fn live() -> bool {
+        false
+    }
+    pub fn screen_frames() -> Vec<[f64; 4]> {
+        vec![]
+    }
 }
 
-pub use imp::{input_monitoring, install, own_status_items_placed, request_input_monitoring, uninstall, windows};
+pub use imp::{input_monitoring, install, live, own_status_items_placed, request_input_monitoring, screen_frames, uninstall, windows};
 
 #[cfg(test)]
 mod tests {

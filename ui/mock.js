@@ -50,7 +50,7 @@
       ifaces: [{ name: "en0", ips: ["192.168.1.24", "2a02:8109::24"] }],
       wifi: { on: true, ssid: null, rssi: -63, noise: -93, tx_rate: 288, channel: 44, band: 5, name_access: "ask" },
       battery: { percent: 83, charging: true, plugged: true, on_ac: true, full: false, cycles: 497, health: 89.3, temp_c: null, adapter_watts: 96, watts: 38.6, minutes: 47 },
-      cycles: { actual_cycles: 497, design_cycles: 1000, used_pct: 49.7, saved_cycles: 12.43, energy_wh: 666.2, ac_hours: 27.1, avg_ac_w: 24.6, per_30d: 110.3, today_saved: 0.16, tracked_days: 41.2, since: "2026-10-25", samples: 11842, reset_gaps: 3 },
+      cycles: { actual_cycles: 497, design_cycles: 1000, used_pct: 49.7, saved_cycles: 4.1, saved_low: -2.6, saved_high: 10.8, avoided_cycles: 12.43, calendar_cycles: 8.3, ac_hours_per_day: 6.6, energy_wh: 666.2, ac_hours: 27.1, avg_ac_w: 24.6, per_30d: 110.3, today_saved: 0.16, tracked_days: 41.2, since: "2026-10-25", samples: 11842, reset_gaps: 3 },
       temps: [{ label: "PMU tdie1", c: 65.8 }, { label: "PMU tdie2", c: 68.3 }, { label: "PMU tdev1", c: 56.2 }, { label: "NAND CH0 temp", c: 43 }, { label: "gas gauge battery", c: 34 }],
       bluetooth: [{ name: "Magic Keyboard", percent: 72 }, { name: "Magic Trackpad", percent: 15 }],
       sensors: { fans: [{ rpm: 2410, min: 2317, max: 6898 }, { rpm: 0, min: 2502, max: 7450 }], power: [["System total", 18.4], ["Power adapter", 52.9], ["GPU", 0.18]], voltage: [["Power adapter", 19.5]], current: [["Power adapter", 2.7]], system_w: 18.4, cpu_mhz: [["Efficiency cores", 1648], ["Performance cores", 3204]], gpu_mhz: 444 } },

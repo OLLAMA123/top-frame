@@ -197,6 +197,8 @@
   // The Wi-Fi band arrives as 2, 5 or 6. "2" is the 2.4 GHz band, never a 2 GHz one.
   const bandText = (b) => (b === 2 ? "2.4 GHz" : b === 5 ? "5 GHz" : b === 6 ? "6 GHz" : "");
   const pct = (v) => Math.round(v || 0) + "%";
+  /** Cycle-equivalents with a sign when negative: "-1.20", "0.35". */
+  const cyc = (v, d = 2) => (Number.isFinite(v) ? v.toFixed(d) : "—");
   const uptime = (s) => { const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d}d${h ? ` ${h}h` : ""}` : h ? `${h}h${m ? ` ${m}m` : ""}` : `${m}m`; };
   const mmss = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60, pad = (n) => String(n).padStart(2, "0"); return h ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`; };
   const dur = (s) => { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60; return h ? `${h}h${m ? ` ${m}m` : ""}` : m ? `${m}m${sec ? ` ${sec}s` : ""}` : `${sec}s`; };
@@ -881,9 +883,11 @@
       b.adapter_watts ? ["Charger", b.adapter_watts + " W"] : null,
       b.health != null ? ["Maximum capacity", b.health.toFixed(0) + "%"] : null,
       cycles ? ["Cycles", `${cycles.actual_cycles} used · ${cycles.used_pct.toFixed(1)}% of ${cycles.design_cycles.toLocaleString()}`] : b.cycles != null ? ["Cycles", String(b.cycles)] : null,
-      cycles ? ["Avoided on AC", `${cycles.saved_cycles.toFixed(2)} cycles since ${cycles.since}`] : null,
-      cycles ? ["Measured on AC", `${cycles.ac_hours.toFixed(1)} h · ${cycles.energy_wh.toFixed(1)} Wh`] : null,
-      cycles ? ["Projected", `≈${cycles.per_30d.toFixed(0)} cycles / 30 d avoided`] : null,
+      // 2.5: an honest band, net of the calendar wear of sitting at a high charge (#135); it can be negative.
+      cycles ? ["Saved on AC (est.)", cycles.saved_low != null ? `${cyc(cycles.saved_low)} to ${cyc(cycles.saved_high)} cycles since ${cycles.since}` : `${cyc(cycles.saved_cycles)} cycles since ${cycles.since}`] : null,
+      cycles && cycles.avoided_cycles != null ? ["Of which", `${cyc(cycles.avoided_cycles)} avoided · ${cyc(cycles.calendar_cycles)} calendar wear at high charge`] : null,
+      cycles ? ["Measured on AC", `${cycles.ac_hours.toFixed(1)} h${cycles.ac_hours_per_day != null ? ` (${cycles.ac_hours_per_day.toFixed(1)} h/day)` : ""} · ${cycles.energy_wh.toFixed(1)} Wh`] : null,
+      cycles ? ["Projected", `≈${cyc(cycles.per_30d, 0)} net cycles / 30 d`] : null,
       bt ? ["Temperature", tmp(bt.c)] : b.temp_c != null ? ["Temperature", tmp(b.temp_c, 1)] : null,
     ];
     swap(ov.batt.body, Math.round(b.percent) + rows.join(), () => [bar(b.percent / 100, "--batt-a", "--mem-b"), kvEl(rows)]);

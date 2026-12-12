@@ -254,6 +254,7 @@
     pause: '<path d="M9 6v12M15 6v12"/>',
     play: '<path d="M8 5.5v13l10.5-6.5z"/>',
     laptop: '<rect x="4.5" y="5" width="15" height="10.5" rx="1.6"/><path d="M2.5 19h19"/>',
+    bolt: '<path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5z"/>',
     power: '<path d="M12 3v8.5"/><path d="M6.6 6.9a8 8 0 1 0 10.8 0"/>',
     bell: '<path d="M6 16.5V11a6 6 0 1 1 12 0v5.5l1.6 2H4.4z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/>',
     eyeoff: '<path d="M3.5 3.5l17 17"/><path d="M10.7 5.1c.4-.1.8-.1 1.3-.1 5 0 8.4 3.9 9.5 7a14.5 14.5 0 0 1-2.6 3.8M6.2 6.9C4.4 8.3 3.2 10.2 2.5 12c1.1 3.1 4.5 7 9.5 7 1.4 0 2.7-.3 3.8-.8"/>',
@@ -607,7 +608,6 @@
   }
 
   function selectTab(t, instant) {
-    if (t === "dvr" || t === "plugins") { call("open_settings", { section: t }); return; } // moved into Settings
     const from = TABS.indexOf(tab);
     tab = t;
     if (t === "tools" && tools.loadApps) { tools.loadApps(); tools.macRefresh(); tools.npRefresh(); loadMode(); loadAgentAudit(); }
@@ -915,7 +915,7 @@
         });
       }
     }
-    const x = s.sensors, has = x && (x.fans.length || x.power.length || x.cpu_mhz.length);
+    const x = s.sensors, has = x && (x.fans.length || x.power.length || x.cpu_mhz.length || x.voltage.length || x.current.length || x.gpu_mhz != null || x.system_w != null);
     if (on(ov.pwr)) { hide(ov.pwr, !has); if (has) updatePower(x); }
     if (on(ov.bt)) {
       hide(ov.bt, !s.bluetooth.length);
@@ -1116,7 +1116,7 @@
     if (signal === "kill" && !confirm(`Force-kill ${clean(r.name)} (pid ${r.pid})? Unsaved work may be lost.`)) return;
     const x = await call("proc_signal", { pid: r.pid, signal }); toast(ok(x) ? `${clean(r.name)}: ${label.toLowerCase()}` : errText(x));
   }, `mini${danger ? " danger" : ""}`);
-  const reniceControl = (r) => { const w = el("span", "proc-nice"), n = el("input"); n.type = "number"; n.min = -20; n.max = 20; n.value = 0; n.title = "Priority (-20 higher, 20 lower)"; n.setAttribute("aria-label", `Priority for ${r.name}`); const b = btn("Set priority", async () => { const x = await call("proc_renice", { pid: r.pid, nice: Math.max(-20, Math.min(20, Number(n.value) || 0)) }); toast(ok(x) ? `${clean(r.name)} priority updated` : errText(x)); }, "mini"); w.append(n, b); return w; };
+  const reniceControl = (r) => { const w = el("span", "proc-nice"), n = el("input"); n.type = "number"; n.min = 0; n.max = 20; n.value = 0; n.title = "Lower priority (0 normal, 20 lowest); raising priority is not supported"; n.setAttribute("aria-label", `Priority for ${r.name}`); const b = btn("Set priority", async () => { const value = Number(n.value); if (n.value.trim() === "" || !Number.isInteger(value) || value < 0 || value > 20) { toast("Enter a priority from 0 to 20; raising priority is not supported."); return; } const x = await call("proc_renice", { pid: r.pid, nice: value }); toast(ok(x) ? `${clean(r.name)} priority updated` : errText(x)); }, "mini"); w.append(n, b); return w; };
 
   async function pollProcs() {
     if (window.__hidden) return; // closed but kept ready: no process table reads nobody sees
@@ -1173,25 +1173,26 @@
     const sec = (title, one) => { const s = el("section", "tsec" + (one ? " one" : "")); s.append(el("h2", "", title)); p.append(s); return s; };
     tools.sec = { mode: sec("Mode", true), focus: sec("Focus"), power: sec("Power"), bar: sec("Menu bar and Mac"), agents: sec("Agents") };
     const speed = card("Speed test", "gauge", "--net-a", "--cpu-b"), sRow = el("div", "pill"), sRes = el("div");
-    const sOut = el("div", "msg", "Measures download, then upload, with Apple's networkQuality and tells you what limits you: Wi-Fi, the line, or bufferbloat. About 30 s; fast lines use 1 GB or more.");
+    const sOut = el("div", "msg", "Measures download, then upload, with Apple's networkQuality and reports throughput and latency under load. About 30 s; fast lines use 1 GB or more.");
     const lat = (v) => (v == null ? "—" : ms(v));
+    const mbps = (v) => Number.isFinite(v) ? `${v.toFixed(0)} Mbit/s` : "—";
     const showSpeed = (r) => {
       const g = r.grade;
       sRes.replaceChildren(...(g ? [chip("Bufferbloat " + g, /^[CDF]/.test(g) ? "bad" : g === "B" ? "warn" : "")] : []), kvEl([
-        ["Download", `${r.down_mbps.toFixed(0)} Mbit/s`], ["Upload", `${r.up_mbps.toFixed(0)} Mbit/s`],
+        ["Download", mbps(r.down_mbps)], ["Upload", mbps(r.up_mbps)],
         ["Latency idle", lat(r.rtt_ms)], ["While downloading", lat(r.down_lat_ms)], ["While uploading", lat(r.up_lat_ms)],
         r.wifi_link ? ["Wi-Fi link", `${r.wifi_link.toFixed(0)} Mbit/s · ${r.wifi_rssi} dBm · ${bandText(r.wifi_band)}`] : null,
-        ["Connection", `${r.kind || "unknown"}${r.iface ? " (" + r.iface + ")" : ""} · ${(r.data_mb || 0).toFixed(0)} MB used`]]));
+        ["Connection", `${r.kind || "unknown"}${r.iface ? " (" + r.iface + ")" : ""} · ${Number.isFinite(r.data_mb) ? r.data_mb.toFixed(0) + " MB used" : "data usage unknown"}`]]));
     };
     sRow.append(btn("Run speed test", async (b) => {
       b.disabled = true; sOut.className = "msg"; sRes.replaceChildren(); const t0 = Date.now();
-      const tk = setInterval(() => (sOut.textContent = `Measuring ${Date.now() - t0 < 14000 ? "download" : "upload"}… ${Math.round((Date.now() - t0) / 1000)} s`), 500);
+      const tk = setInterval(() => (sOut.textContent = `Measuring… ${Math.round((Date.now() - t0) / 1000)} s`), 500);
       const r = await call("speed_test"); clearInterval(tk); b.disabled = false;
       say(sOut, r, ok(r) && (r.verdict || ""));
       if (ok(r)) { showSpeed(r); saveSpeed(r); drawSpeed(); }
     }, "primary", "play"));
     const speedHist = el("div", "list");
-    const histGet = () => { try { return JSON.parse(localStorage.getItem("bw-speed") || "[]"); } catch (_) { return []; } };
+    const histGet = () => { try { const rows = JSON.parse(localStorage.getItem("bw-speed") || "[]"); return Array.isArray(rows) ? rows.filter((x) => x && Number.isFinite(x.t) && Number.isFinite(new Date(x.t).getTime()) && Number.isFinite(x.d) && Number.isFinite(x.u)) : []; } catch (_) { return []; } };
     const saveSpeed = (r) => { try { localStorage.setItem("bw-speed", JSON.stringify([{ t: Date.now(), d: r.down_mbps, u: r.up_mbps, g: r.grade }, ...histGet()].slice(0, 8))); } catch (_) { /* private mode */ } };
     const drawSpeed = () => {
       const h = histGet().slice(0, 5);
@@ -1317,7 +1318,7 @@
     // Network tools: is a port open, what does a name resolve to, wake a Mac or PC on the LAN.
     const nt = card("Network tools", "wrench", "--ping-a", "--net-b"), ntMsg = el("div", "msg"), ntOut = el("div", "list");
     const ntHost = el("input"), ntPort = el("input"), wol = el("input");
-    ntHost.type = "text"; ntHost.placeholder = "example.com"; ntHost.style.flex = "1"; ntHost.setAttribute("aria-label", "Host");
+    ntHost.type = "text"; ntHost.value = "example.com"; ntHost.style.flex = "1"; ntHost.setAttribute("aria-label", "Host");
     ntPort.type = "number"; ntPort.min = 1; ntPort.max = 65535; ntPort.value = 443; ntPort.style.cssText = "flex:none;width:84px"; ntPort.setAttribute("aria-label", "Port");
     wol.type = "text"; wol.placeholder = "MAC address  aa:bb:cc:dd:ee:ff"; wol.style.flex = "1"; wol.value = pref("wol", ""); wol.setAttribute("aria-label", "MAC address to wake");
     const busy = async (b, text, f) => { b.disabled = true; ntMsg.className = "msg"; ntMsg.textContent = text; try { await f(); } finally { b.disabled = false; } };
@@ -1335,7 +1336,7 @@
       const sorted = [...(Array.isArray(rows) ? rows : [])].sort((a, b) => (a.median_ms ?? Infinity) - (b.median_ms ?? Infinity));
       dnsOut.replaceChildren(...sorted.map((x, i) => {
         const line = liRow(`${x.resolver || x.key || x.server}${i === 0 ? " · fastest" : ""}`, `${x.median_ms == null ? "No result" : ms(x.median_ms)} median · ${x.samples || 0} samples`);
-        if (i === 0 && x.key) line.append(btn("Use fastest", async () => { const r = await call("dns_set", { key: x.key }); say(ntMsg, r, "Fastest resolver selected"); }, "mini"));
+        if (i === 0 && x.key && x.key !== "default" && x.median_ms != null) line.append(btn("Use fastest", async () => { const r = await call("dns_set", { preset: x.key }); say(ntMsg, r, "Fastest resolver selected"); }, "mini"));
         return line;
       })); say(ntMsg, rows, sorted.length ? `Ranked ${sorted.length} resolvers` : "No resolvers tested");
     })));
@@ -1837,7 +1838,7 @@
     const out = [group("Hiding",
       note(hide.note),
       row("Hide menu bar icons", "Hidden apps come back on reveal. Visible apps never hide.", onoff(H, "enabled")),
-      row("Hide again after", "After a reveal", choose([[0, "Never"], [1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], H, "auto_rehide_s")),
+      row("Hide again after", "After a normal reveal; Reveal all stays visible", choose([[0, "Never"], [1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], H, "auto_rehide_s")),
       row("Hide again when I click elsewhere", "Clicks inside menus and other apps' menu bar windows don't count", onoff(H, "click_away")))];
     out.push(group("Reveal",
       row("Reveal on hover", "Rest the pointer in the right part of the menu bar", onoff(H, "hover")),
@@ -2286,7 +2287,7 @@
   }
 
   // ------------------------------------------------------------ boot
-  let clocksCache = null;
+  let clocksCache = null, clocksAt = 0;
   // The window stays hidden until the first frame exists (no white flash).
   // WebKit pauses requestAnimationFrame in a window that was never shown, so the timer is what
   // actually fires there (before, the window waited for the 2 s fallback in the tray process).
@@ -2305,10 +2306,12 @@
   async function tickOnce() {
     applyTheme();
     syncUnits();
-    clocksCache ??= call("settings_get"); // in parallel with the first dash
+    if (!clocksCache || Date.now() - clocksAt >= 5000) { clocksAt = Date.now(); clocksCache = call("settings_get"); } // refresh settings alongside dash
+    const cached = clocksCache;
     const d = await call("dash");
-    if (!ok(d)) { if (!lastDash) { set($("#sub"), "Can't reach the menu bar app"); shown(); } return; }
-    const s = await clocksCache;
+    if (!ok(d)) { if (ov.clk) hide(ov.clk, true); if (!lastDash) { set($("#sub"), "Can't reach the menu bar app"); shown(); } return; }
+    const s = await cached;
+    if (!ok(s) && clocksCache === cached) clocksCache = null;
     d.clocks = ok(s) ? s.clocks || [] : [];
     if (smart == null) { smart = ""; call("smart").then((r) => { if (ok(r) && r) smart = r; }); }
     scheduleRender(d);

@@ -84,3 +84,36 @@ test("command palette finds a running menu bar app", async ({ page }) => {
   await page.getByRole("textbox", { name: "Search commands" }).fill("Xcode");
   await expect(page.getByRole("option", { name: /Xcode/ })).toBeVisible();
 });
+
+
+for (const value of ["{}", '[{}]', '[{"t":1,"d":null,"u":3}]']) {
+  test(`malformed speed history cannot break tools: ${value}`, async ({ page }) => {
+    await page.addInitScript((v) => localStorage.setItem("bw-speed", v), value);
+    await page.goto("/index.html#mock-tools");
+    await expect(page.getByRole("button", { name: "Run speed test" })).toBeVisible();
+    await expect(page.getByText("Recent results")).toHaveCount(0);
+  });
+}
+
+test("network tools default to a host and apply the fastest DNS preset", async ({ page }) => {
+  await page.goto("/index.html#mock-net");
+  await expect(page.getByRole("textbox", { name: "Host", exact: true })).toHaveValue("example.com");
+  await page.getByRole("button", { name: "Benchmark DNS" }).click();
+  await page.getByRole("button", { name: "Use fastest" }).click();
+  await expect(page.getByText("Fastest resolver selected")).toBeVisible();
+});
+
+test("priority control rejects unsupported values without sending them", async ({ page }) => {
+  await page.goto("/index.html#mock-proc");
+  const input = page.getByRole("spinbutton", { name: /Priority for/ }).first();
+  await expect(input).toHaveAttribute("min", "0");
+  await input.fill("-5");
+  await page.getByRole("button", { name: "Set priority" }).first().click();
+  await expect(page.getByText(/Enter a priority from 0 to 20/)).toBeVisible();
+});
+
+test("system history power icon has a sprite definition", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "System history" }).click();
+  await expect(page.locator("#tf-icon-bolt")).toHaveCount(1);
+});

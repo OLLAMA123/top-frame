@@ -2364,7 +2364,7 @@ fn schedule_rehide(app: &AppHandle, gen: u64, secs: u32) {
     });
 }
 
-/// Goes to `mode`; anything but `Hidden` hides again after the configured delay.
+/// A normal reveal is temporary; an explicit reveal-all stays until the next action.
 pub fn hide_to(app: &AppHandle, mode: hide::Mode) {
     if !hide::supported() {
         return;
@@ -2373,7 +2373,7 @@ pub fn hide_to(app: &AppHandle, mode: hide::Mode) {
     let secs = lock(&st.cfg).hide.auto_rehide_s;
     let gen = st.hide_gen.fetch_add(1, Relaxed) + 1;
     hide_post(app, mode);
-    if mode != hide::Mode::Hidden {
+    if mode == hide::Mode::Revealed {
         schedule_rehide(app, gen, secs);
     }
 }
@@ -3604,7 +3604,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let gen = st.hide_gen.fetch_add(1, Relaxed) + 1;
             let (a, secs) = (app.clone(), cfg.auto_rehide_s);
             on_main(app, move || do_hide(&a, mode, &cfg)).await.ok_or("timed out talking to the menu bar")??;
-            if mode != hide::Mode::Hidden {
+            if mode == hide::Mode::Revealed {
                 schedule_rehide(app, gen, secs);
             }
             to_json(hide::status())

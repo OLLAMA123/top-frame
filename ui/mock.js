@@ -7,7 +7,7 @@
   window.__VIEW = h === "settings" || h === "welcome" ? "settings" : "popover";
   if (h === "welcome") window.__WELCOME = true;
   if (h.startsWith("focus-")) window.__FOCUS = h.slice(6);
-  if (["net", "proc", "tools", "dvr", "plugins"].includes(h)) window.__TAB = h;
+  if (["net", "proc", "tools"].includes(h)) window.__TAB = h;
   let t = 0, cpu = 22, down = 4e5, up = 6e4;
   const H = { cpu: [], mem: [], gpu: [], down: [], up: [], p1: [], p2: [] };
   const push = (a, v) => { a.push(v); if (a.length > 90) a.shift(); };
@@ -80,7 +80,7 @@
     charge_get: () => charge, charge_set: ({ limit }) => Object.assign(charge, { limit }), charge_full: () => charge, wifi_power: () => null, wifi_name_access: () => "asked", update_check: () => ({ latest: "v0.7.0", url: "https://github.com/OLLAMA123/top-frame", newer: false }),
     dns_info: () => ({ servers: ["192.168.1.1"], service: "Wi-Fi", interface: "en0", presets: ["default", "cloudflare", "google", "quad9", "114dns", "dnscrypt-proxy"] }),
     dns_benchmark: () => [{ key: "cloudflare", resolver: "Cloudflare · 1.1.1.1", median_ms: 12.4, samples: 5 }, { key: "google", resolver: "Google · 8.8.8.8", median_ms: 18.8, samples: 5 }, { key: "quad9", resolver: "Quad9 · 9.9.9.9", median_ms: 23.5, samples: 5 }], tls_expiry: () => ({ host: "1.1.1.1", port: 443, expires_unix: 1835769600, days_remaining: 331 }), net_connections: () => [{ pid: 9921, process: "Xcode", protocol: "TCP", local: "192.168.1.24:54002", remote: "104.18.12.123:443", state: "ESTABLISHED" }], proc_signal: () => "Process updated", proc_renice: () => "Process updated",
-    dns_set: ({ preset }) => `DNS for Wi-Fi: ${preset}`, dns_set_custom: ({ servers }) => `DNS for Wi-Fi: ${servers}`, dns_flush: () => "DNS cache flushed",
+    dns_set: ({ preset }) => preset ? `DNS for Wi-Fi: ${preset}` : ({ __error: "missing preset" }), dns_set_custom: ({ servers }) => `DNS for Wi-Fi: ${servers}`, dns_flush: () => "DNS cache flushed",
     hide_status: () => ({ supported: true, active: false, mode: hideMode, backend: "assessment", note: "Experimental: hides the menu bar items of apps you do not keep visible. Uses a private macOS 27 API (same approach as Dimble)." }),
     hide_mode: ({ mode }) => { hideMode = mode; return { supported: true, active: mode !== "all", mode, backend: "assessment", note: "" }; },
     running_apps: () => [{ id: "com.apple.systemuiserver", name: "System extras (Siri, Time Machine, VPN…)" }, { id: "com.apple.Safari", name: "Safari" }, { id: "com.tailscale.ipn.macos", name: "Tailscale" }, { id: "com.spotify.client", name: "Spotify" }],

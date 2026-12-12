@@ -105,7 +105,7 @@ pub struct Speed {
     /// `wifi`, `wired` or `cellular`.
     pub kind: Option<String>,
     /// Data the test used, in MB.
-    pub data_mb: f64,
+    pub data_mb: Option<f64>,
     pub server: Option<String>,
     /// Wi-Fi link speed (Mbit/s), signal (dBm) and band (GHz) during the test.
     pub wifi_link: Option<f64>,
@@ -139,15 +139,15 @@ pub fn parse_speed(json: &str) -> Option<Speed> {
     let kind = v.pointer("/other/interface-type").and_then(Value::as_object).and_then(|o| o.keys().next().cloned());
     Some(Speed {
         down_mbps: num("dl_throughput")? / 1e6,
-        up_mbps: num("ul_throughput").unwrap_or(0.0) / 1e6,
+        up_mbps: num("ul_throughput")? / 1e6,
         rtt_ms,
         down_lat_ms,
         up_lat_ms,
         rpm: worst.map(|w| (60_000.0 / w).round() as u32),
-        grade: worst.map(|w| bloat_grade(w - rtt_ms.unwrap_or(0.0)).to_string()),
+        grade: worst.zip(rtt_ms).map(|(w, idle)| bloat_grade(w - idle).to_string()),
         iface: v.get("interface_name").and_then(Value::as_str).map(str::to_string),
         kind,
-        data_mb: (num("dl_bytes_transferred").unwrap_or(0.0) + num("ul_bytes_transferred").unwrap_or(0.0)) / 1e6,
+        data_mb: num("dl_bytes_transferred").zip(num("ul_bytes_transferred")).map(|(down, up)| (down + up) / 1e6),
         server: v.get("test_endpoint").and_then(Value::as_str).map(str::to_string),
         ..Speed::default()
     })
@@ -163,12 +163,12 @@ pub fn verdict(s: &Speed) -> String {
                 out.push(format!("Weak Wi-Fi signal ({} dBm) holds this back: move closer to the router.", s.wifi_rssi.unwrap_or(0)));
             } else if s.down_mbps >= link * 0.55 {
                 let hint = if s.wifi_band == Some(2) { "switch to 5 or 6 GHz" } else { "move closer or use a cable" };
-                out.push(format!("Wi-Fi is the limit (link {link:.0} Mbit/s): {hint} for more."));
+                out.push(format!("Wi-Fi may be limiting throughput (link {link:.0} Mbit/s): {hint} and test again."));
             } else {
-                out.push(format!("Wi-Fi is not the limit (link {link:.0} Mbit/s): this is what your internet line delivers."));
+                out.push(format!("Measured throughput is below the Wi-Fi link rate ({link:.0} Mbit/s); the connection, server, VPN, or other traffic may limit it."));
             }
         }
-        (Some("wired"), _) => out.push("Wired connection: this is what your internet line delivers.".into()),
+        (Some("wired"), _) => out.push("Wired result: the connection, server, VPN, or other traffic may limit throughput.".into()),
         _ => {}
     }
     if let (Some(g), Some(rtt)) = (s.grade.as_deref(), s.rtt_ms) {
@@ -1002,6 +1002,11 @@ mod tests {
         assert_eq!((s.down_mbps, s.rpm, s.rtt_ms), (250.0, Some(1200), Some(18.5)));
         assert!(parse_speed("{}").is_none());
         assert!(parse_speed("not json").is_none());
+        assert!(parse_speed(r#"{"dl_throughput":1000000}"#).is_none());
+        let partial =
+            parse_speed(r#"{"dl_throughput":1000000,"ul_throughput":2000000,"dl_responsiveness":600,"dl_bytes_transferred":42}"#).unwrap();
+        assert_eq!(partial.grade, None);
+        assert_eq!(partial.data_mb, None);
     }
 
     #[test]
@@ -1013,10 +1018,10 @@ mod tests {
         let mut s = parse_speed(j).unwrap();
         assert_eq!((s.down_mbps.round(), s.up_mbps.round(), s.kind.as_deref()), (582.0, 45.0, Some("wifi")));
         assert_eq!((s.up_lat_ms.unwrap().round(), s.grade.as_deref(), s.rpm), (656.0, Some("F"), Some(91)));
-        assert_eq!(s.data_mb.round(), 1245.0);
+        assert_eq!(s.data_mb.unwrap().round(), 1245.0);
         (s.wifi_link, s.wifi_rssi, s.wifi_band) = (Some(1441.0), Some(-50), Some(5));
         let v = verdict(&s);
-        assert!(v.contains("Wi-Fi is not the limit") && v.contains("while uploading") && v.contains("grade F"), "{v}");
+        assert!(v.contains("below the Wi-Fi link rate") && v.contains("while uploading") && v.contains("grade F"), "{v}");
         (s.wifi_link, s.wifi_band) = (Some(866.0), Some(2));
         assert!(verdict(&s).contains("5 or 6 GHz"));
         s.wifi_rssi = Some(-78);

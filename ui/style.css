@@ -662,3 +662,17 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .large-text .lanes, .large-text .tiles, .large-text .togs { grid-template-columns: minmax(0, 1fr); }
 .large-text .settings-heading, .large-text .rings { flex-wrap: wrap; }
 .large-text .card, .large-text .group { overflow-wrap: anywhere; }
+
+/* Supporting controls and history visualizations. */
+.tool-subhead { margin: 16px 0 6px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--fg2); }
+.muted { color: var(--fg2); font-size: 12px; margin: 0 0 8px; }
+.plugin-env { margin: 8px 0; }
+.plugin-env > summary { cursor: pointer; color: var(--fg2); font-size: 12px; font-weight: 600; }
+.plugin-env-fields { display: grid; gap: 6px; margin: 8px 0; }
+.plugin-env-fields label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; align-items: center; }
+.plugin-env-fields input { min-width: 0; width: 100%; }
+.history-chart { display: flex; align-items: end; gap: 2px; height: 56px; margin: 8px 0; }
+.history-mark { flex: 1 1 0; min-width: 1px; height: var(--v); background: var(--cpu-a); border-radius: 2px 2px 0 0; }
+.proc-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.proc-nice { display: inline-flex; gap: 4px; align-items: center; }
+.proc-nice input { width: 48px; }

@@ -12,6 +12,14 @@ test("system history renders byte memory, event scrubber and charts", async ({ p
   await expect(page.getByText("Incident report exported")).toBeVisible();
 });
 
+test("an app code writes a bridge locally", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Plugins" }).click();
+  await page.getByRole("textbox", { name: "Plugin source" }).fill("kiosk");
+  await page.getByRole("button", { name: "Install", exact: true }).click();
+  await expect(page.getByText("Kiosk installed disabled")).toBeVisible();
+});
+
 test("settings points at the developer guide", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Plugins" }).click();

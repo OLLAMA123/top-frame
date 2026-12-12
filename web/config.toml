@@ -1,0 +1,69 @@
+base_url = "https://ollama123.github.io/top-frame"
+title = "Top Frame — one tiny menu bar app that replaces four"
+description = "Hide menu bar icons, watch every stat, ping your hosts, keep your Mac awake. Native Rust, about 20 MB idle, no telemetry, free and open source."
+compile_sass = true
+minify_html = false
+build_search_index = false
+
+[extra]
+# Bumped by the release workflow; every download link is built from it.
+version = "2.0.0"
+repo = "https://github.com/OLLAMA123/top-frame"
+
+[[extra.assemblies]]
+name = "Monitor"
+line = "Every stat, in the menu bar or one click away."
+items = [
+  ["CPU", "Total, user, system and idle; per-core split into efficiency and performance cores; load average and temperature."],
+  ["Memory", "App, wired, compressed, cached and free, counted the way Activity Monitor counts them; swap and pressure."],
+  ["GPU and disks", "GPU load and temperature. Disk usage, read and write speed, SMART health and the processes doing the I/O."],
+  ["Network", "Download and upload with history and today's total, interface addresses, Wi-Fi signal, noise, channel and band."],
+  ["Battery", "Level, time left, draw, charger wattage, capacity, cycles, temperature, and an honest estimate of the wear saved on AC."],
+  ["Sensors", "Grouped temperatures, fans, whole-Mac power, voltages and clocks, Bluetooth peripheral batteries, world clocks."],
+]
+
+[[extra.assemblies]]
+name = "Network"
+line = "Know whether it is your Wi-Fi, your router or the internet."
+items = [
+  ["Ping", "ICMP latency to up to four hosts with no root, TCP probes for hosts that drop ping, loss, jitter and a quality grade."],
+  ["DNS", "Real resolver latency, a parallel benchmark, one-click switch to Cloudflare, Google, Quad9 or dnscrypt-proxy, cache flush."],
+  ["Speed test", "Download, upload, latency under load and a bufferbloat grade, with a verdict on Wi-Fi link versus internet line. Cancel any time."],
+  ["Captive portals", "Detects hotel and café logins with an Open login button, and keeps an outage log that survives restarts."],
+  ["Per-app data", "Which apps used the network today, this week or this month, with CSV and JSON export."],
+  ["Tools", "Port check, DNS lookup, Wake-on-LAN, your router and an active VPN."],
+]
+
+[[extra.assemblies]]
+name = "Menu bar"
+line = "A calmer menu bar on macOS 27."
+items = [
+  ["Hide icons", "Visible, Hidden and Always hidden sections per app. Reveal with the chevron, a shortcut, hover, middle click or the menu."],
+  ["Folders and layouts", "Group apps into menu bar folders, and snapshot layouts that switch when a display connects."],
+  ["Layout editor", "Drag app icons into order, add launchers, Shortcut buttons, separators, AirDrop and Lock screen items."],
+  ["Widgets", "Per module: history bars, a line, a bar, a ring, a pie or just the number. One item per module, or one combined item."],
+  ["Privacy dot", "A camera and microphone indicator that appears only while either is in use."],
+]
+
+[[extra.assemblies]]
+name = "Power"
+line = "Keep it awake, keep it healthy, decide what the lid does."
+items = [
+  ["Keep awake", "For a duration, until a time, or on triggers: on AC, while apps run, on a call, during a download, on a schedule."],
+  ["AI agents", "Stays awake while Claude Code, Codex, Gemini CLI, Aider or OpenCode is working, then lets the Mac sleep."],
+  ["Charge limit", "Stop at 80 to 95 percent using macOS's own limit, or charge to 100 once before a trip."],
+  ["Lid action", "Close the lid to power off or restart, with a countdown, conditions and a dry run. Off by default."],
+  ["Power bank", "Charge a phone from a Mac asleep in a bag, with battery and heat stops."],
+]
+
+[[extra.assemblies]]
+name = "Platform"
+line = "Small parts that make it yours."
+items = [
+  ["Dashboard", "A Simple view of large tiles or a Detailed view of cards, Activity Rings, light and dark, 23 themes."],
+  ["Command palette", "Press ⌘K to jump to any card, run a speed test, copy your IP or start keep-awake."],
+  ["Modes", "Temporary monitoring and power presets from the dashboard or `topframe mode`."],
+  ["History and alerts", "Record CPU, memory, power and thermal history; alert on thresholds, outages and restarts."],
+  ["Plugins", "Install plugins and app bridges from a gallery, each run inside the macOS sandbox."],
+  ["CLI and MCP", "Script everything with `topframe`, and give AI agents read access through a local MCP bridge."],
+]

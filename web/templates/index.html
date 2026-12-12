@@ -1,0 +1,189 @@
+{%- set v = config.extra.version -%}
+{%- set dl = config.extra.repo ~ "/releases/download/v" ~ v ~ "/Top-Frame-" ~ v -%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ config.title }}</title>
+<meta name="description" content="{{ config.description }}">
+<meta name="theme-color" content="#f2ede3">
+<meta property="og:title" content="Top Frame">
+<meta property="og:description" content="{{ config.description }}">
+<meta property="og:image" content="{{ get_url(path='img/social.png') }}">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="{{ get_url(path='img/icon.png') }}">
+<link rel="preload" href="{{ get_url(path='fonts/bodoni-moda-latin.woff2') }}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{ get_url(path='style.css', cachebust=true) }}">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="bar">
+  <a class="brand" href="#top"><img src="{{ get_url(path='img/icon.png') }}" alt="" width="28" height="28"><span>Top Frame</span></a>
+  <nav aria-label="Sections">
+    <a href="#movement">Features</a>
+    <a href="#gallery">Screens</a>
+    <a href="#specs">Specs</a>
+    <a href="#download" class="nav-cta">Download</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="hero" id="top">
+  <div class="hero-copy">
+    <h1>A whole instrument panel, <em>in twenty megabytes.</em></h1>
+    <p class="lede">Top Frame is one native menu bar app that replaces four: it hides icons, watches every stat, tests your network and keeps your Mac awake. Rust and AppKit, no web view at idle, no account, no telemetry.</p>
+    <div class="cta-row">
+      <a class="btn primary" id="primary-dl" href="{{ dl }}-macOS.dmg" data-mac="{{ dl }}-macOS.dmg" data-win="{{ dl }}-Windows-x64-setup.exe" data-linux="{{ dl }}-Linux-x86_64.AppImage">
+        <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 3v10m0 0-4-4m4 4 4-4M4 16h12"/></svg>
+        <span id="primary-label">Download for macOS</span>
+      </a>
+      <a class="btn ghost" href="#download">All downloads</a>
+    </div>
+    <p class="fine">Version {{ v }} · macOS 14 or later, universal · <a href="{{ config.extra.repo }}">Free and open source, GPL-3.0</a></p>
+  </div>
+
+  <figure class="dial-wrap" aria-label="Illustration: a watch dial whose four complications show CPU, memory, ping and battery">
+    <svg class="dial" viewBox="0 0 400 400" role="img" aria-hidden="true">
+      <defs>
+        <radialGradient id="face" cx="50%" cy="42%" r="62%"><stop offset="0" stop-color="#fbf8f1"/><stop offset="1" stop-color="#e9e2d3"/></radialGradient>
+      </defs>
+      <circle cx="200" cy="200" r="194" class="bezel"/>
+      <circle cx="200" cy="200" r="182" fill="url(#face)" class="face"/>
+      <g id="ticks"></g>
+      <g class="sub" data-k="cpu" transform="translate(200 112)"><circle r="44"/><g class="sub-ticks"></g><text y="22" class="sub-l">CPU</text><text y="-14" class="sub-v">0%</text><line class="hand" y2="-34"/><circle r="3" class="pin"/></g>
+      <g class="sub" data-k="mem" transform="translate(112 200)"><circle r="44"/><g class="sub-ticks"></g><text y="22" class="sub-l">MEMORY</text><text y="-14" class="sub-v">0%</text><line class="hand" y2="-34"/><circle r="3" class="pin"/></g>
+      <g class="sub" data-k="ping" transform="translate(288 200)"><circle r="44"/><g class="sub-ticks"></g><text y="22" class="sub-l">PING</text><text y="-14" class="sub-v">0 ms</text><line class="hand" y2="-34"/><circle r="3" class="pin"/></g>
+      <g class="sub" data-k="bat" transform="translate(200 288)"><circle r="44"/><g class="sub-ticks"></g><text y="22" class="sub-l">BATTERY</text><text y="-14" class="sub-v">0%</text><line class="hand" y2="-34"/><circle r="3" class="pin"/></g>
+      <line id="seconds" x1="200" y1="226" x2="200" y2="36" class="seconds"/>
+      <circle cx="200" cy="200" r="5" class="seconds-pin"/>
+    </svg>
+    <figcaption>Calibre TF-{{ v }} · values in this drawing are simulated</figcaption>
+  </figure>
+</section>
+
+<section class="strip-sec" aria-label="Menu bar preview">
+  <div class="menubar">
+    <span class="mb-apple"><svg viewBox="0 0 14 16"><path d="M11.6 8.5c0-2 1.6-2.9 1.7-3-1-1.4-2.4-1.6-2.9-1.6-1.2-.1-2.4.7-3 .7s-1.6-.7-2.6-.7C3.4 4 2 4.8 1.3 6.1c-1.5 2.6-.4 6.4 1 8.5.7 1 1.5 2.1 2.6 2.1 1 0 1.4-.7 2.6-.7s1.6.7 2.6.7c1.1 0 1.8-1 2.5-2 .8-1.1 1.1-2.2 1.1-2.3 0 0-2.1-.8-2.1-3.9zM9.7 2.6c.5-.7.9-1.6.8-2.6-.8 0-1.8.5-2.4 1.2-.5.6-1 1.6-.8 2.5.9.1 1.8-.4 2.4-1.1z"/></svg></span>
+    <span class="mb-menu">Finder</span><span class="mb-menu dim">File</span><span class="mb-menu dim">Edit</span><span class="mb-menu dim">View</span>
+    <span class="mb-spacer"></span>
+    <span class="mb-item"><small>CPU</small><b data-live="cpu">12%</b></span>
+    <span class="mb-item"><small>MEM</small><b data-live="mem">61%</b></span>
+    <span class="mb-item"><small>NET</small><b data-live="net">1.2M</b></span>
+    <span class="mb-item dot"><i></i><b data-live="ping">14 ms</b></span>
+    <span class="mb-hidden" id="mb-hidden"><span class="mb-app" title="Dropbox-style sync"><svg viewBox="0 0 16 16"><path d="M4 3l4 2.5L4 8 0 5.5zM12 3l4 2.5L12 8 8 5.5zM4 8l4 2.5L4 13 0 10.5zM12 8l4 2.5-4 2.5-4-2.5z"/></svg></span><span class="mb-app" title="Chat"><svg viewBox="0 0 16 16"><path d="M2 3h12v8H6l-4 3z"/></svg></span><span class="mb-app" title="Password manager"><svg viewBox="0 0 16 16"><circle cx="6" cy="8" r="3.5"/><path d="M9 8h6v2h-2v2h-2v-2H9z"/></svg></span><span class="mb-app" title="Screen recorder"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="2.5" class="cut"/></svg></span><span class="mb-app" title="Clipboard"><svg viewBox="0 0 16 16"><path d="M4 2h8v13H4z"/><path d="M6 1h4v3H6z" class="cut"/></svg></span></span><button type="button" class="mb-chev" id="mb-chev" aria-expanded="false" aria-controls="mb-hidden" aria-label="Reveal hidden menu bar icons"><svg viewBox="0 0 10 16"><path d="M7 3 2 8l5 5"/></svg></button>
+    <span class="mb-clock" data-live="clock">Fri 9:41</span>
+  </div>
+  <p class="strip-note"><strong>Try it:</strong> click the chevron. Icons you never look at fold away behind it and come back on a click, a hover or a shortcut. Each Top Frame module is its own status item, drawn in plain Rust.</p>
+</section>
+
+<section class="movement" id="movement">
+  <header class="sec-head">
+    <h2>The movement</h2>
+    <p>Five assemblies, each a click away in the dashboard. Any value can live in the menu bar.</p>
+  </header>
+  {%- for a in config.extra.assemblies %}
+  <article class="assembly">
+    <div class="asm-title">
+      <h3>{{ a.name }}</h3>
+      <p>{{ a.line }}</p>
+    </div>
+    <dl class="parts">
+      {%- for p in a.items %}
+      <div class="part"><dt>{{ p[0] }}</dt><dd>{{ p[1] | markdown(inline=true) | safe }}</dd></div>
+      {%- endfor %}
+    </dl>
+  </article>
+  {%- endfor %}
+</section>
+
+
+<section class="palette-sec" id="palette-demo">
+  <div class="pal-copy">
+    <h2>Everything is one keystroke away.</h2>
+    <p>Press <kbd>⌘</kbd> <kbd>K</kbd> in the dashboard to jump to any card or run any action. Type here to try it.</p>
+  </div>
+  <div class="pal" role="search">
+    <label class="pal-in"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="6"/><path d="m14 14 4 4"/></svg><input id="pal-q" type="text" placeholder="Search commands…" autocomplete="off" aria-label="Search the demo command palette"></label>
+    <ul id="pal-list" aria-live="polite"></ul>
+    <p class="pal-out" id="pal-out" role="status"></p>
+  </div>
+</section>
+
+<section class="gallery" id="gallery">
+  <header class="sec-head">
+    <h2>Under the crystal</h2>
+    <p>The dashboard opens as its own process and is gone, every byte of it, when you close it.</p>
+  </header>
+  <div class="shots">
+    <figure class="shot wide"><img loading="lazy" src="{{ get_url(path='img/overview-dark.jpg') }}" alt="Dashboard overview in dark mode with Activity Rings, CPU and memory cards" width="1600" height="1000"><figcaption>Overview, dark</figcaption></figure>
+    <figure class="shot"><img loading="lazy" src="{{ get_url(path='img/overview-light.jpg') }}" alt="Dashboard overview in light mode" width="1600" height="1000"><figcaption>Overview, light</figcaption></figure>
+    <figure class="shot"><img loading="lazy" src="{{ get_url(path='img/network-dark.jpg') }}" alt="Network tab with ping latency, packet loss, jitter and DNS latency" width="1600" height="1000"><figcaption>Network</figcaption></figure>
+    <figure class="shot"><img loading="lazy" src="{{ get_url(path='img/command-palette-dark.jpg') }}" alt="Command palette searching for keep awake" width="1600" height="1000"><figcaption>Command palette, ⌘K</figcaption></figure>
+    <figure class="shot"><img loading="lazy" src="{{ get_url(path='img/simple-dark.jpg') }}" alt="Simple view with large number tiles" width="1600" height="1000"><figcaption>Simple view</figcaption></figure>
+    <figure class="shot"><img loading="lazy" src="{{ get_url(path='img/processes-dark.jpg') }}" alt="Processes tab" width="1600" height="1000"><figcaption>Processes</figcaption></figure>
+    <figure class="shot"><img loading="lazy" src="{{ get_url(path='img/tools-dark.jpg') }}" alt="Tools tab" width="1600" height="1000"><figcaption>Tools</figcaption></figure>
+    <figure class="shot"><img loading="lazy" src="{{ get_url(path='img/settings-light.jpg') }}" alt="Settings window in light mode" width="1600" height="1000"><figcaption>Settings</figcaption></figure>
+  </div>
+</section>
+
+<section class="specs" id="specs">
+  <header class="sec-head">
+    <h2>Specifications</h2>
+    <p>Measured on an M3 Max running macOS 27.2. <a href="{{ config.extra.repo }}/blob/main/docs/RAM.md">Method and raw numbers</a>.</p>
+  </header>
+  <table>
+    <tbody>
+      <tr><th scope="row">Menu bar process, idle</th><td class="num">19–22 MB</td><td>9 threads, Rust and AppKit only</td></tr>
+      <tr><th scope="row">Web views at idle</th><td class="num">0</td><td>The dashboard is a separate process</td></tr>
+      <tr><th scope="row">Dashboard while open</th><td class="num">≈ 23 MB</td><td>Exits with its WebKit helpers on close</td></tr>
+      <tr><th scope="row">CPU</th><td class="num">0.3–2 %</td><td>Of one core, one text item to three live graphs</td></tr>
+      <tr><th scope="row">Network calls</th><td class="num">Yours only</td><td>Probes to hosts you choose; captive check, public IP and updates can all be switched off</td></tr>
+      <tr><th scope="row">Licence</th><td class="num">GPL-3.0</td><td>No account, no telemetry, no subscription</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="download" id="download">
+  <header class="sec-head">
+    <h2>Download {{ v }}</h2>
+    <p>macOS is the full app. Windows and Linux are new in 2.0 and run a smaller set: one tray icon, the dashboard, stats, battery, keep-awake, ping and DNS.</p>
+  </header>
+  <div class="platforms">
+    <article class="plat" data-os="mac">
+      <h3>macOS</h3>
+      <p class="req">macOS 14 or later · Apple silicon and Intel</p>
+      <a class="btn primary" href="{{ dl }}-macOS.dmg">Disk image (.dmg)</a>
+      <a class="alt" href="{{ dl }}-macOS.zip">or .zip</a>
+      <div class="cmd"><code id="brew">brew install --cask OLLAMA123/top-frame/top-frame</code><button type="button" class="copy" data-copy="brew" aria-label="Copy Homebrew command">Copy</button></div>
+      <p class="note">Not notarized yet. Homebrew clears the download quarantine for you; with the dmg, right-click the app and choose Open the first time.</p>
+    </article>
+    <article class="plat" data-os="win">
+      <h3>Windows <span class="tag">Preview</span></h3>
+      <p class="req">Windows 10 or 11 · x64</p>
+      <a class="btn primary" href="{{ dl }}-Windows-x64-setup.exe">Installer (.exe)</a>
+      <a class="alt" href="{{ dl }}-Windows-x64.msi">or .msi</a>
+      <p class="note">One tray icon whose tooltip carries the menu bar text; a click opens the dashboard.</p>
+    </article>
+    <article class="plat" data-os="linux">
+      <h3>Linux <span class="tag">Preview</span></h3>
+      <p class="req">x86_64 · needs a tray host</p>
+      <a class="btn primary" href="{{ dl }}-Linux-x86_64.AppImage">AppImage</a>
+      <a class="alt" href="{{ dl }}-Linux-amd64.deb">or .deb for Debian and Ubuntu</a>
+      <p class="note">Keep-awake uses systemd-inhibit. Sensors and Wi-Fi details are macOS only for now.</p>
+    </article>
+  </div>
+  <p class="all-rel"><a href="{{ config.extra.repo }}/releases">Every release and checksum</a> · <a href="{{ config.extra.repo }}/blob/main/CHANGELOG.md">Changelog</a> · <a href="{{ config.extra.repo }}/blob/main/docs/PLATFORMS.md">Platform status</a></p>
+</section>
+</main>
+
+<footer class="foot">
+  <img src="{{ get_url(path='img/icon.png') }}" alt="" width="40" height="40">
+  <p>Top Frame reimplements ideas from Dimble, PingBar and Stats in Rust, with none of their code. Thanks to their authors.</p>
+  <p><a href="{{ config.extra.repo }}">Source on GitHub</a> · <a href="{{ config.extra.repo }}/blob/main/SECURITY.md">Security</a> · <a href="{{ config.extra.repo }}/issues">Report a bug</a></p>
+</footer>
+
+<script src="{{ get_url(path='site.js', cachebust=true) }}" defer></script>
+</body>
+</html>

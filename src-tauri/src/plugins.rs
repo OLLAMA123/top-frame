@@ -457,6 +457,10 @@ pub fn install(base: &Path, source: &str) -> Result<Value, String> {
     }
     // A downloaded `.json` blob installs the same way as a paste.
     if path.is_file() {
+        // Checked before reading: a huge file must not be loaded whole just to be refused.
+        if fs::metadata(&path).map_or(true, |m| m.len() > MAX_PASTE as u64) {
+            return Err("that plugin file is too large".into());
+        }
         return match fs::read_to_string(&path) {
             Ok(text) if text.trim_start().starts_with('{') => install_paste(base, &text),
             _ => Err("a plugin file must be a JSON blob; use a folder, or paste the JSON".into()),

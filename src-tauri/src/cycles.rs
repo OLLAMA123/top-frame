@@ -205,6 +205,11 @@ impl Tracker {
             return;
         }
 
+        if now < self.state.last_seen {
+            // The clock stepped back: start over from here instead of skipping until it catches up.
+            self.baseline(b, now, day, on_ac);
+            return;
+        }
         let dt = now.saturating_sub(self.state.last_seen) as f64;
         if dt < MIN_INTERVAL_S as f64 {
             return;

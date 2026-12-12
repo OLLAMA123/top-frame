@@ -47,7 +47,12 @@ pub fn socket_path() -> PathBuf {
 async fn listen() -> io::Result<(Listener, Option<String>)> {
     let path = socket_path();
     let _ = std::fs::remove_file(&path);
-    let listener = Listener::bind(&path)?;
+    // Owner-only from the moment it exists, not only after `set_mode`.
+    // SAFETY: umask is process-wide; restored right after the bind.
+    let old = unsafe { libc::umask(0o177) };
+    let listener = Listener::bind(&path);
+    unsafe { libc::umask(old) };
+    let listener = listener?;
     let _ = proc::set_mode(&path, 0o600);
     Ok((listener, None))
 }

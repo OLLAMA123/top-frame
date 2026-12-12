@@ -4,6 +4,18 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.1.6
+
+**Small fixes.** The last findings from the 2.1.3 audit.
+
+### Fixed
+
+- The menu bar socket is owner-only from the moment it is created, not a moment later.
+- Installing a plugin from a file checks its size before reading it.
+- A clock or time zone that goes back a day no longer files network usage twice or out of order.
+- Battery cycle tracking starts over after the clock steps back instead of skipping readings until
+  it catches up.
+
 ## 2.1.5
 
 **A robustness release.** Three gaps found in the 2.1.3 audit.

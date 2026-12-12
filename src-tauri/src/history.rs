@@ -96,7 +96,9 @@ impl Usage {
     /// Adds traffic; a new local day files the old one away and starts from zero. Returns
     /// whether a new day began (the caller saves then).
     pub fn add(&mut self, today: &str, down: u64, up: u64) -> bool {
-        let new_day = self.date != today;
+        // Dates are `YYYY-MM-DD`: a clock or time zone going back a day stays on the current day
+        // instead of filing it twice or out of order.
+        let new_day = today > self.date.as_str();
         if new_day {
             let apps = std::mem::take(&mut self.apps);
             if !self.date.is_empty() && !apps.is_empty() {
@@ -220,6 +222,8 @@ mod tests {
         }
         assert_eq!(u.days.len(), USAGE_DAYS);
         assert_eq!(u.days.last().unwrap().0, "2026-01-39");
+        assert_eq!(u.date, "2026-01-40");
+        assert!(!u.add("2026-01-39", 1, 1), "a day back is not a new day");
         assert_eq!(u.date, "2026-01-40");
         let old: Usage = serde_json::from_str(r#"{"date":"2026-01-01","down":1,"up":2}"#).unwrap();
         assert!(old.days.is_empty(), "files from older versions still load");

@@ -28,7 +28,9 @@
   /** Commands of the window process itself (not the tray process). */
   const native = (name) => { try { return window.__TAURI__.core.invoke(name).catch(() => {}); } catch (_) { return null; } };
   const closeWindow = () => native("close_window");
-  const ok = (v) => v != null && !v.__error;
+  // RPC commands commonly return null on success (for example timer_stop and settings_set).
+  // Errors are represented explicitly, so null must not be mistaken for a failed command.
+  const ok = (v) => v == null || !v.__error;
   const errText = (v) => (v && v.__error) || "Failed";
   /** Shows the outcome of a call in a .msg line: `text` when it worked, the error otherwise. */
   const say = (n, r, text) => { n.className = ok(r) ? "msg" : "msg err"; n.textContent = ok(r) ? text : errText(r); };
@@ -147,7 +149,17 @@
     try { window.__TAURI__.core.invoke("set_theme", { mode: scheme || "auto" }).catch(() => {}); } catch (_) { /* mock */ }
   }
   function applyMotion() { document.documentElement.dataset.motion = pref("animation", "snappy"); }
-  addEventListener("storage", (e) => { if (!e.key || /^bw-(theme|appearance|accent|textsize|density|customtheme)$/.test(e.key)) applyTheme(); if (!e.key || e.key === "bw-animation") applyMotion(); });
+  addEventListener("storage", (e) => {
+    if (!e.key || /^bw-(theme|appearance|accent|textsize|density|customtheme|lights)$/.test(e.key)) applyTheme();
+    if (!e.key || e.key === "bw-animation") applyMotion();
+    // Storage events are delivered to the *other* window. Refresh visible dashboard
+    // preferences immediately instead of waiting for its next periodic data poll.
+    if (VIEW === "popover" && lastDash && (!e.key || /^bw-(view|cards|tiles|tile-order|tilesize)$/.test(e.key))) scheduleRender(lastDash);
+  });
+  addEventListener("focus", () => { applyTheme(); applyMotion(); if (VIEW === "popover" && lastDash) scheduleRender(lastDash); });
+  addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") { applyTheme(); applyMotion(); if (VIEW === "popover" && lastDash) scheduleRender(lastDash); }
+  });
   /** "Alt+Cmd+Comma" → "⌥⌘,". */
   const KEYSYM = { Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Minus: "-", Equal: "=", Backquote: "`", Space: "Space" };
   const accelText = (a) => (!a ? "Off" : a.split("+").map((p) => ({ Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Cmd: "⌘" })[p] || KEYSYM[p] || p.replace(/^(Key|Digit)/, "")).join(""));
@@ -429,7 +441,7 @@
   const CARDS = [["rings", "Activity rings"], ["cpu", "CPU"], ["mem", "Memory"], ["net", "Network"], ["wifi", "Wi-Fi"], ["disk", "Disk"], ["batt", "Battery"], ["gpu", "GPU"], ["temp", "Sensors"], ["power", "Power & fans"], ["bt", "Bluetooth"], ["clock", "Clocks"]];
 
   // ------------------------------------------------------------ popover
-  let tab = "ov", procTimer = null, netInit = false, lastDash = null, smart = null, sensorsOpen = false, procsMoreBuilt = false;
+  let tab = "ov", procTimer = null, procRequest = 0, netInit = false, lastDash = null, smart = null, sensorsOpen = false, procsMoreBuilt = false;
   const tools = {}, ov = {};
   const TABS = ["ov", "net", "proc", "tools"];
   const volEls = new Map();
@@ -1119,9 +1131,11 @@
   const reniceControl = (r) => { const w = el("span", "proc-nice"), n = el("input"); n.type = "number"; n.min = -20; n.max = 20; n.value = 0; n.title = "Priority (-20 higher, 20 lower)"; n.setAttribute("aria-label", `Priority for ${r.name}`); const b = btn("Set priority", async () => { const x = await call("proc_renice", { pid: r.pid, nice: Math.max(-20, Math.min(20, Number(n.value) || 0)) }); toast(ok(x) ? `${clean(r.name)} priority updated` : errText(x)); }, "mini"); w.append(n, b); return w; };
 
   async function pollProcs() {
-    if (window.__hidden) return; // closed but kept ready: no process table reads nobody sees
+    if (window.__hidden || tab !== "proc") return; // no reads or paints for a hidden tab
+    const request = ++procRequest;
     const p = await call("procs");
-    if (!ok(p)) return;
+    // A tab switch or newer poll may have happened while the RPC was in flight.
+    if (request !== procRequest || window.__hidden || tab !== "proc" || !ok(p)) return;
     const host = $("#p-proc");
     if (p.error) { if (!tools.procErr) { tools.procErr = el("div", "msg err"); host.prepend(tools.procErr); } set(tools.procErr, p.error); }
     else if (tools.procErr) { tools.procErr.remove(); tools.procErr = null; }
@@ -1191,8 +1205,17 @@
       if (ok(r)) { showSpeed(r); saveSpeed(r); drawSpeed(); }
     }, "primary", "play"));
     const speedHist = el("div", "list");
-    const histGet = () => { try { return JSON.parse(localStorage.getItem("bw-speed") || "[]"); } catch (_) { return []; } };
-    const saveSpeed = (r) => { try { localStorage.setItem("bw-speed", JSON.stringify([{ t: Date.now(), d: r.down_mbps, u: r.up_mbps, g: r.grade }, ...histGet()].slice(0, 8))); } catch (_) { /* private mode */ } };
+    const histGet = () => {
+      try {
+        const value = JSON.parse(localStorage.getItem("bw-speed") || "[]");
+        if (!Array.isArray(value)) return [];
+        return value.filter((x) => x && Number.isFinite(x.t) && Number.isFinite(x.d) && Number.isFinite(x.u));
+      } catch (_) { return []; }
+    };
+    const saveSpeed = (r) => {
+      if (!Number.isFinite(r.down_mbps) || !Number.isFinite(r.up_mbps)) return;
+      try { localStorage.setItem("bw-speed", JSON.stringify([{ t: Date.now(), d: r.down_mbps, u: r.up_mbps, g: typeof r.grade === "string" ? r.grade : "" }, ...histGet()].slice(0, 8))); } catch (_) { /* private mode */ }
+    };
     const drawSpeed = () => {
       const h = histGet().slice(0, 5);
       speedHist.replaceChildren(...(h.length ? [el("div", "sub", "Recent results")] : []), ...h.map((x) => liRow(new Date(x.t).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }), `↓ ${x.d.toFixed(0)} · ↑ ${x.u.toFixed(0)} Mbit/s${x.g ? " · " + x.g : ""}`)));
@@ -2286,7 +2309,15 @@
   }
 
   // ------------------------------------------------------------ boot
-  let clocksCache = null;
+  let clocksCache = null, clocksLoadedAt = 0;
+  const CLOCKS_REFRESH_MS = 30_000;
+  function loadClocks() {
+    if (!clocksCache || Date.now() - clocksLoadedAt >= CLOCKS_REFRESH_MS) {
+      clocksLoadedAt = Date.now();
+      clocksCache = call("settings_get").then((s) => ok(s) && Array.isArray(s.clocks) ? s.clocks : []);
+    }
+    return clocksCache;
+  }
   // The window stays hidden until the first frame exists (no white flash).
   // WebKit pauses requestAnimationFrame in a window that was never shown, so the timer is what
   // actually fires there (before, the window waited for the 2 s fallback in the tray process).
@@ -2305,11 +2336,10 @@
   async function tickOnce() {
     applyTheme();
     syncUnits();
-    clocksCache ??= call("settings_get"); // in parallel with the first dash
+    const clocksPromise = loadClocks(); // fetch settings alongside the dashboard sample
     const d = await call("dash");
     if (!ok(d)) { if (!lastDash) { set($("#sub"), "Can't reach the menu bar app"); shown(); } return; }
-    const s = await clocksCache;
-    d.clocks = ok(s) ? s.clocks || [] : [];
+    d.clocks = await clocksPromise;
     if (smart == null) { smart = ""; call("smart").then((r) => { if (ok(r) && r) smart = r; }); }
     scheduleRender(d);
     if (window.__FOCUS && !focusModule.done) { focusModule.done = true; focusModule(window.__FOCUS); }
@@ -2317,7 +2347,7 @@
   }
   // A dashboard kept ready after closing comes back: fresh data first, then the window shows.
   window.__reopen = async (f) => {
-    window.__hidden = false; shown.done = false; clocksCache = null; // world clocks may have changed meanwhile
+    window.__hidden = false; shown.done = false; clocksCache = null; clocksLoadedAt = 0; // settings and world clocks may have changed meanwhile
     if (f) { focusModule.done = true; focusModule(f); }
     await tickOnce(); // straight away, even if an older tick is still waiting for its answer
     const a = $(".app"); if (a) { a.style.animation = "none"; void a.offsetWidth; a.style.animation = ""; } // materialise again

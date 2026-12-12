@@ -1,13 +1,15 @@
 // Demo backend for previewing the UI in a plain browser: open index.html#mock (popover; also
-// #mock-net, #mock-proc, #mock-tools) or #mock-settings / #mock-welcome. Never active inside the
-// app (window.__TAURI__ exists there).
+// #mock-net, #mock-proc, #mock-tools), #mock-settings / #mock-welcome, or the #mock-dvr / #mock-plugins
+// Settings deep links. Never active inside the app (window.__TAURI__ exists there).
 (() => {
   if (window.__TAURI__ || !location.hash.startsWith("#mock")) return;
   const h = location.hash.slice(6);
-  window.__VIEW = h === "settings" || h === "welcome" ? "settings" : "popover";
+  const settingsSection = ["dvr", "plugins"].includes(h) ? h : null;
+  window.__VIEW = h === "settings" || h === "welcome" || settingsSection ? "settings" : "popover";
   if (h === "welcome") window.__WELCOME = true;
+  if (settingsSection) window.__FOCUS = settingsSection;
   if (h.startsWith("focus-")) window.__FOCUS = h.slice(6);
-  if (["net", "proc", "tools", "dvr", "plugins"].includes(h)) window.__TAB = h;
+  if (["net", "proc", "tools"].includes(h)) window.__TAB = h;
   let t = 0, cpu = 22, down = 4e5, up = 6e4;
   const H = { cpu: [], mem: [], gpu: [], down: [], up: [], p1: [], p2: [] };
   const push = (a, v) => { a.push(v); if (a.length > 90) a.shift(); };

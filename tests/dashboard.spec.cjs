@@ -1,8 +1,7 @@
 const { test, expect } = require("@playwright/test");
 
-test("system history renders byte memory, event scrubber and charts", async ({ page }) => {
-  await page.goto("/index.html#mock-settings");
-  await page.getByRole("button", { name: "System history" }).click();
+test("system-history deep link opens its Settings section and renders charts", async ({ page }) => {
+  await page.goto("/index.html#mock-dvr");
   await expect(page.getByRole("slider", { name: "History time" })).toBeVisible();
   await expect(page.getByText("Memory", { exact: true }).last()).toBeVisible();
   await expect(page.getByText("45.0 GB")).toBeVisible();
@@ -76,6 +75,21 @@ test("keyboard tabs remain reachable with large text and reduced motion", async 
   await overview.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "Network" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("button", { name: "Benchmark DNS" })).toBeVisible();
+});
+
+test("malformed speed-test history cannot break Tools", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("bw-speed", JSON.stringify({ t: "bad", d: null, u: {} })));
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/index.html#mock-tools");
+  await expect(page.getByRole("button", { name: "Run speed test" })).toBeVisible();
+  await expect.poll(() => errors).toEqual([]);
+});
+
+test("null-returning commands are treated as successful", async ({ page }) => {
+  await page.goto("/index.html#mock-tools");
+  await page.getByRole("button", { name: "Pomodoro 25 / 5" }).click();
+  await expect(page.getByText("Pomodoro: 25 min of focus")).toBeVisible();
 });
 
 test("command palette finds a running menu bar app", async ({ page }) => {

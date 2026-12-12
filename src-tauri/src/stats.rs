@@ -14,26 +14,13 @@ use sysinfo::{
     Components, CpuRefreshKind, DiskRefreshKind, Disks, Gpus, MemoryRefreshKind, ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System,
 };
 
-#[cfg(target_os = "macos")]
 use crate::iokit;
-#[cfg(not(target_os = "macos"))]
-mod iokit {
-    pub type Battery = serde_json::Value;
-    #[derive(serde::Serialize, Clone, Default)]
-    pub struct Device;
-    pub fn battery() -> Option<Battery> {
-        None
-    }
-    pub fn bluetooth() -> Vec<Device> {
-        vec![]
-    }
-}
 
 #[cfg(target_os = "macos")]
 use crate::sensors::Reader as SensorReader;
 #[cfg(not(target_os = "macos"))]
 #[derive(Default)]
-struct SensorReader;
+struct SensorReader(());
 #[cfg(not(target_os = "macos"))]
 impl SensorReader {
     fn read(&mut self, _: bool) -> Sensors {
@@ -211,6 +198,7 @@ pub struct Want {
     /// UI is open: also read per-core load, interfaces, Wi-Fi, sensors and Bluetooth.
     pub detail: bool,
     /// Count traffic per app (`netapps`).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub net_apps: bool,
     /// Fans, power and clocks for a menu bar item (the dashboard reads them anyway).
     pub sensors: bool,
@@ -269,8 +257,10 @@ pub struct Sampler {
     sensors_detail: bool,
     #[cfg(target_os = "macos")]
     net_apps: crate::netapps::Tracker,
+    #[cfg(target_os = "macos")]
     net_apps_at: Option<Instant>,
     /// Interface bytes since the last per-app reading.
+    #[cfg(target_os = "macos")]
     net_apps_bytes: u64,
     #[cfg(target_os = "macos")]
     quota_monitor: crate::netapps::QuotaMonitor,
@@ -304,10 +294,26 @@ fn mem_pressure() -> u8 {
 
 /// Interfaces that carry real traffic. Summing VPN/tunnel/bridge interfaces would count
 /// the same bytes twice.
+#[cfg(target_os = "macos")]
 fn counts_for_traffic(name: &str) -> bool {
     name.starts_with("en") || name.starts_with("pdp_ip") || name.starts_with("eth") || name.starts_with("wl")
 }
 
+/// Every interface but loopback and the virtual bridges (Docker, WSL, Hyper-V switches), which
+/// would count the same bytes a second time.
+#[cfg(not(target_os = "macos"))]
+fn counts_for_traffic(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    !(lower == "lo"
+        || lower.contains("loopback")
+        || lower.starts_with("docker")
+        || lower.starts_with("veth")
+        || lower.starts_with("br-")
+        || lower.starts_with("virbr")
+        || lower.contains("vethernet"))
+}
+
+#[cfg(target_os = "macos")]
 fn is_link_local(a: &std::net::IpAddr) -> bool {
     match a {
         std::net::IpAddr::V4(v) => v.is_link_local(),
@@ -439,7 +445,9 @@ impl Sampler {
             sensors_detail: false,
             #[cfg(target_os = "macos")]
             net_apps: crate::netapps::Tracker::default(),
+            #[cfg(target_os = "macos")]
             net_apps_at: None,
+            #[cfg(target_os = "macos")]
             net_apps_bytes: 0,
             #[cfg(target_os = "macos")]
             quota_monitor: crate::netapps::QuotaMonitor::default(),
@@ -454,6 +462,12 @@ impl Sampler {
             return Vec::new();
         }
         self.quota_monitor.evaluate_totals(date, &self.usage.apps, limits)
+    }
+
+    /// Per-app network quotas need per-app byte counts, which only macOS reads so far.
+    #[cfg(not(target_os = "macos"))]
+    pub fn quota_alerts(&mut self, _date: &str, _limits: &std::collections::HashMap<String, u64>) -> Vec<crate::netapps::QuotaAlert> {
+        Vec::new()
     }
 
     pub fn tick(&mut self, want: &Want) -> Arc<Snapshot> {
@@ -886,6 +900,8 @@ mod tests {
         assert_eq!(*v.last().unwrap(), (HIST + 9) as f32);
     }
 
+    // Interface names are macOS's (en0, utun3, bridge0): the other platforms have their own.
+    #[cfg(target_os = "macos")]
     #[test]
     fn traffic_interfaces() {
         assert!(counts_for_traffic("en0"));
@@ -953,6 +969,8 @@ mod tests {
         assert!(snap.mem_total > 0 && snap.mem_used <= snap.mem_total);
         assert!(snap.cpu >= 0.0);
         assert!(!snap.cores.is_empty());
+        // The user / system / idle split comes from the Mach ticks: macOS only.
+        #[cfg(target_os = "macos")]
         assert!((snap.cpu_user + snap.cpu_system + snap.cpu_idle - 100.0).abs() < 1.0);
         assert!(!snap.disks.is_empty(), "no volumes");
         // The second detail tick reuses the cached sensor reading; it must still be there.

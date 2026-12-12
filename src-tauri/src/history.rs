@@ -17,14 +17,11 @@ pub fn unix_now_ms() -> u64 {
 
 /// Local calendar date, `YYYY-MM-DD`.
 pub fn local_date(unix: u64) -> String {
-    // SAFETY: localtime_r fills a caller-owned struct; both pointers are valid.
-    let (y, m, d) = unsafe {
-        let t = unix as libc::time_t;
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&t, &mut tm);
-        (tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday)
-    };
-    format!("{y:04}-{m:02}-{d:02}")
+    use chrono::{Local, TimeZone};
+    match Local.timestamp_opt(unix as i64, 0).single() {
+        Some(t) => t.format("%Y-%m-%d").to_string(),
+        None => String::new(),
+    }
 }
 
 fn load_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
@@ -112,6 +109,7 @@ impl Usage {
     }
 
     /// Adds per-app traffic to today (call after `add`, which handles the day change).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn add_apps(&mut self, apps: &[(String, u64, u64)]) {
         for (name, d, u) in apps {
             let e = self.apps.entry(name.clone()).or_default();

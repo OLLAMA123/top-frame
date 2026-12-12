@@ -5,7 +5,6 @@ use std::{
     collections::BTreeMap,
     fs,
     io::{self, Write},
-    os::unix::fs::OpenOptionsExt,
     path::Path,
 };
 
@@ -791,7 +790,7 @@ impl Settings {
         let now = chrono::Local::now().format("%Y%m%d-%H%M%S%.9f");
         let dest = dir.join(format!("settings-{now}.json"));
         let staging = dest.with_extension("pending");
-        let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&staging)?;
+        let mut file = crate::platform::proc::with_mode(fs::OpenOptions::new().write(true).create_new(true), 0o600).open(&staging)?;
         if let Err(e) = file.write_all(&bytes).and_then(|_| file.sync_all()).and_then(|_| fs::rename(&staging, &dest)) {
             let _ = fs::remove_file(&staging);
             return Err(e);

@@ -2,10 +2,8 @@ use crate::rpc;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
-    fs::{self, File, OpenOptions},
-    io::{self, BufRead, BufReader, Read, Write},
-    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
-    os::unix::net::UnixListener,
+    fs::{self, OpenOptions},
+    io::{self, BufRead, Read, Write},
     path::Path,
 };
 
@@ -32,10 +30,10 @@ pub struct Audit {
 
 pub fn issue_token(path: &Path) -> io::Result<String> {
     let mut bytes = [0u8; 32];
-    File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    crate::platform::proc::random_bytes(&mut bytes)?;
     let token: String = bytes.iter().map(|n| format!("{n:02x}")).collect();
     let temp = path.with_extension("new");
-    let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temp)?;
+    let mut file = crate::platform::proc::with_mode(OpenOptions::new().write(true).create_new(true), 0o600).open(&temp)?;
     let result = file.write_all(token.as_bytes()).and_then(|_| file.sync_all()).and_then(|_| fs::rename(&temp, path));
     if result.is_err() {
         let _ = fs::remove_file(temp);
@@ -46,7 +44,7 @@ pub fn issue_token(path: &Path) -> io::Result<String> {
 pub fn authorized(path: &Path, offered: Option<&str>) -> bool {
     let Some(offered) = offered.filter(|s| s.len() == 64) else { return false };
     let Ok(meta) = fs::symlink_metadata(path) else { return false };
-    if !meta.is_file() || meta.len() != 64 || meta.mode() & 0o077 != 0 {
+    if !meta.is_file() || meta.len() != 64 || crate::platform::proc::mode_bits(&meta) & 0o077 != 0 {
         return false;
     }
     fs::read(path).is_ok_and(|secret| secret.iter().zip(offered.bytes()).fold(0, |acc, (a, b)| acc | (*a ^ b)) == 0)
@@ -167,15 +165,21 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
 }
 
+#[cfg(not(unix))]
+fn serve_socket(_path: &Path, _token: Option<&str>) -> io::Result<()> {
+    Err(io::Error::other("the private socket is not available on this platform yet; use stdio"))
+}
+
+#[cfg(unix)]
 fn serve_socket(path: &Path, token: Option<&str>) -> io::Result<()> {
+    use std::{io::BufReader, os::unix::net::UnixListener};
     let parent = path.parent().ok_or_else(|| io::Error::other("socket path needs a private parent directory"))?;
     let dir = fs::metadata(parent)?;
-    // SAFETY: geteuid takes no arguments.
-    if !dir.is_dir() || dir.mode() & 0o077 != 0 || dir.uid() != unsafe { libc::geteuid() } {
+    if !dir.is_dir() || crate::platform::proc::mode_bits(&dir) & 0o077 != 0 || !crate::platform::proc::owned_by_me(&dir) {
         return Err(io::Error::other("socket parent must be a directory owned by this user with mode 0700"));
     }
     let listener = UnixListener::bind(path)?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    crate::platform::proc::set_mode(path, 0o600)?;
     for conn in listener.incoming() {
         let conn = conn?;
         if let Err(e) = serve(BufReader::new(&conn), &conn, token) {
@@ -200,8 +204,12 @@ mod tests {
         let second = issue_token(&path).unwrap();
         assert!(!authorized(&path, Some(&first)));
         assert!(authorized(&path, Some(&second)));
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
-        assert!(!authorized(&path, Some(&second)));
+        // Mode bits do not exist on Windows; there the per-user folder is the protection.
+        #[cfg(unix)]
+        {
+            crate::platform::proc::set_mode(&path, 0o644).unwrap();
+            assert!(!authorized(&path, Some(&second)));
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 

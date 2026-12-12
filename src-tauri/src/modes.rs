@@ -134,6 +134,13 @@ impl Runtime {
     }
 }
 
+/// Windows and Linux: apps are not hidden by the mode switch (macOS only for now).
+#[cfg(not(target_os = "macos"))]
+pub fn hide_others() {}
+
+#[cfg(not(target_os = "macos"))]
+pub fn unhide_others() {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,12 +168,14 @@ mod tests {
     }
 }
 
+#[cfg(target_os = "macos")]
 thread_local! {
     static HIDDEN_APPS: std::cell::RefCell<Vec<objc2::rc::Retained<objc2_app_kit::NSRunningApplication>>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Leave the frontmost app visible and remember exactly which other apps changed.
+#[cfg(target_os = "macos")]
 pub fn hide_others() {
     use objc2_app_kit::{NSApplicationActivationPolicy, NSWorkspace};
     let workspace = NSWorkspace::sharedWorkspace();
@@ -185,6 +194,7 @@ pub fn hide_others() {
     });
 }
 
+#[cfg(target_os = "macos")]
 pub fn unhide_others() {
     HIDDEN_APPS.with(|list| {
         for app in list.borrow_mut().drain(..) {

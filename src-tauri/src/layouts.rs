@@ -1,19 +1,7 @@
-use crate::{
-    hide,
-    settings::Settings,
-    widget::{self, Part},
-};
-use objc2::{rc::Retained, MainThreadMarker};
-use objc2_app_kit::{NSImage, NSImageView, NSPopover, NSPopoverBehavior, NSTextField, NSView, NSViewController};
-use objc2_foundation::{NSData, NSPoint, NSRect, NSRectEdge, NSSize, NSString};
+use crate::settings::Settings;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
-use tauri::{
-    image::Image,
-    menu::{IconMenuItem, Menu, MenuItem},
-    tray::{TrayIcon, TrayIconBuilder, TrayIconEvent},
-    AppHandle,
-};
+use tauri::AppHandle;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
@@ -106,135 +94,165 @@ impl Layouts {
     }
 }
 
-thread_local! {
-    static TRAYS: std::cell::RefCell<Vec<TrayIcon>> = const { std::cell::RefCell::new(Vec::new()) };
-    static PEEK: std::cell::RefCell<Option<(String, Retained<NSPopover>)>> = const { std::cell::RefCell::new(None) };
-}
+/// The menu bar folders: one status item per folder, with an app preview on hover. AppKit only.
+#[cfg(target_os = "macos")]
+mod tray {
+    use super::*;
+    use crate::{
+        hide,
+        widget::{self, Part},
+    };
+    use objc2::{rc::Retained, MainThreadMarker};
+    use objc2_app_kit::{NSImage, NSImageView, NSPopover, NSPopoverBehavior, NSTextField, NSView, NSViewController};
+    use objc2_foundation::{NSData, NSPoint, NSRect, NSRectEdge, NSSize, NSString};
+    use tauri::{
+        image::Image,
+        menu::{IconMenuItem, Menu, MenuItem},
+        tray::{TrayIcon, TrayIconBuilder, TrayIconEvent},
+    };
 
-#[derive(Clone)]
-struct PreviewRow {
-    title: String,
-    png: Option<Vec<u8>>,
-}
+    thread_local! {
+        static TRAYS: std::cell::RefCell<Vec<TrayIcon>> = const { std::cell::RefCell::new(Vec::new()) };
+        static PEEK: std::cell::RefCell<Option<(String, Retained<NSPopover>)>> = const { std::cell::RefCell::new(None) };
+    }
 
-fn close_preview(id: Option<&str>) {
-    PEEK.with(|state| {
-        let mut state = state.borrow_mut();
-        if state.as_ref().is_some_and(|(key, _)| id.is_none_or(|id| key == id)) {
-            if let Some((_, popover)) = state.take() {
-                popover.close();
-            }
-        }
-    });
-}
+    #[derive(Clone)]
+    struct PreviewRow {
+        title: String,
+        png: Option<Vec<u8>>,
+    }
 
-fn show_preview(tray: &TrayIcon, rows: Vec<PreviewRow>) {
-    let id = tray.id().as_ref().to_owned();
-    let _ = tray.with_inner_tray_icon(move |tray| {
-        let (Some(mtm), Some(item)) = (MainThreadMarker::new(), tray.ns_status_item()) else { return };
-        let Some(button) = item.button(mtm) else { return };
-        if button.window().is_none() {
-            return;
-        }
-        close_preview(None);
-        let size = NSSize::new(224.0, rows.len() as f64 * 25.0 + 14.0);
-        let frame = |x, y, w, h| NSRect::new(NSPoint::new(x, y), NSSize::new(w, h));
-        let view = NSView::initWithFrame(mtm.alloc(), NSRect::new(NSPoint::new(0.0, 0.0), size));
-        for (i, row) in rows.into_iter().enumerate() {
-            let y = size.height - 29.0 - i as f64 * 25.0;
-            if let Some(image) = row.png.and_then(|png| {
-                use objc2::AnyThread;
-                NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(&png))
-            }) {
-                let icon = NSImageView::initWithFrame(mtm.alloc(), frame(10.0, y + 3.0, 16.0, 16.0));
-                icon.setImage(Some(&image));
-                view.addSubview(&icon);
-            }
-            let label = NSTextField::labelWithString(&NSString::from_str(&row.title), mtm);
-            label.setFrame(frame(34.0, y, 182.0, 21.0));
-            view.addSubview(&label);
-        }
-        let controller = NSViewController::new(mtm);
-        controller.setView(&view);
-        let panel = NSPopover::new(mtm);
-        panel.setBehavior(NSPopoverBehavior::ApplicationDefined);
-        panel.setAnimates(false);
-        panel.setContentSize(size);
-        panel.setContentViewController(Some(&controller));
-        panel.showRelativeToRect_ofView_preferredEdge(button.bounds(), &button, NSRectEdge::MinY);
-        PEEK.with(|state| *state.borrow_mut() = Some((id, panel)));
-    });
-}
-
-/// Menu items represent apps by bundle id. No private status-item handles cross this boundary.
-pub fn sync_tray(app: &AppHandle, config: &Layouts, show: bool) -> tauri::Result<()> {
-    TRAYS.with(|trays| {
-        let mut trays = trays.borrow_mut();
-        close_preview(None);
-        for tray in trays.drain(..) {
-            app.remove_tray_by_id(tray.id());
-        }
-        if !show {
-            return Ok(());
-        }
-        let names = hide::running_apps(false);
-        for (i, folder) in config.folders.iter().enumerate() {
-            let menu = Menu::new(app)?;
-            menu.append(&MenuItem::new(app, &folder.name, false, None::<&str>)?)?;
-            let mut preview = Vec::new();
-            for id in &folder.apps {
-                let title = names.iter().find(|a| a.id == *id).map_or_else(|| id.rsplit('.').next().unwrap_or(id), |a| a.name.as_str());
-                let id_menu = format!("folder-app:{id}");
-                let png = crate::extras::app_icon(id, 16).map(|(_, png)| png);
-                let icon = png.as_ref().and_then(|bytes| Image::from_bytes(bytes).ok());
-                menu.append(&IconMenuItem::with_id(app, id_menu, title, true, icon, None::<&str>)?)?;
-                if preview.len() < 8 {
-                    preview.push(PreviewRow { title: title.to_owned(), png });
+    fn close_preview(id: Option<&str>) {
+        PEEK.with(|state| {
+            let mut state = state.borrow_mut();
+            if state.as_ref().is_some_and(|(key, _)| id.is_none_or(|id| key == id)) {
+                if let Some((_, popover)) = state.take() {
+                    popover.close();
                 }
             }
-            let part = match folder.style.as_str() {
-                "symbol" => Part::Value { text: if folder.symbol.is_empty() { "▤".into() } else { folder.symbol.clone() }, reserve: "" },
-                "count" => Part::Value { text: folder.apps.len().to_string(), reserve: "00" },
-                "dot" => Part::Status { lat: if folder.apps.is_empty() { 5 } else { 0 }, loss: 0 },
-                _ => Part::Value { text: folder.name.clone(), reserve: "" },
-            };
-            let img = widget::compose(&[part]);
-            let builder = TrayIconBuilder::with_id(format!("folder-{i}")).menu(&menu).show_menu_on_left_click(true).tooltip(&folder.name);
-            let icon = Image::new_owned(img.rgba, img.w, img.h);
-            let builder = if img.template { builder.icon_templated(icon) } else { builder.icon(icon) };
-            let delay = folder.peek_ms;
-            let generation = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
-            let tray = builder
-                .on_tray_icon_event(move |tray, event| {
-                    use std::sync::atomic::Ordering::Relaxed;
-                    if delay == 0 || preview.is_empty() {
-                        return;
+        });
+    }
+
+    fn show_preview(tray: &TrayIcon, rows: Vec<PreviewRow>) {
+        let id = tray.id().as_ref().to_owned();
+        let _ = tray.with_inner_tray_icon(move |tray| {
+            let (Some(mtm), Some(item)) = (MainThreadMarker::new(), tray.ns_status_item()) else { return };
+            let Some(button) = item.button(mtm) else { return };
+            if button.window().is_none() {
+                return;
+            }
+            close_preview(None);
+            let size = NSSize::new(224.0, rows.len() as f64 * 25.0 + 14.0);
+            let frame = |x, y, w, h| NSRect::new(NSPoint::new(x, y), NSSize::new(w, h));
+            let view = NSView::initWithFrame(mtm.alloc(), NSRect::new(NSPoint::new(0.0, 0.0), size));
+            for (i, row) in rows.into_iter().enumerate() {
+                let y = size.height - 29.0 - i as f64 * 25.0;
+                if let Some(image) = row.png.and_then(|png| {
+                    use objc2::AnyThread;
+                    NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(&png))
+                }) {
+                    let icon = NSImageView::initWithFrame(mtm.alloc(), frame(10.0, y + 3.0, 16.0, 16.0));
+                    icon.setImage(Some(&image));
+                    view.addSubview(&icon);
+                }
+                let label = NSTextField::labelWithString(&NSString::from_str(&row.title), mtm);
+                label.setFrame(frame(34.0, y, 182.0, 21.0));
+                view.addSubview(&label);
+            }
+            let controller = NSViewController::new(mtm);
+            controller.setView(&view);
+            let panel = NSPopover::new(mtm);
+            panel.setBehavior(NSPopoverBehavior::ApplicationDefined);
+            panel.setAnimates(false);
+            panel.setContentSize(size);
+            panel.setContentViewController(Some(&controller));
+            panel.showRelativeToRect_ofView_preferredEdge(button.bounds(), &button, NSRectEdge::MinY);
+            PEEK.with(|state| *state.borrow_mut() = Some((id, panel)));
+        });
+    }
+
+    /// Menu items represent apps by bundle id. No private status-item handles cross this boundary.
+    pub fn sync_tray(app: &AppHandle, config: &Layouts, show: bool) -> tauri::Result<()> {
+        TRAYS.with(|trays| {
+            let mut trays = trays.borrow_mut();
+            close_preview(None);
+            for tray in trays.drain(..) {
+                app.remove_tray_by_id(tray.id());
+            }
+            if !show {
+                return Ok(());
+            }
+            let names = hide::running_apps(false);
+            for (i, folder) in config.folders.iter().enumerate() {
+                let menu = Menu::new(app)?;
+                menu.append(&MenuItem::new(app, &folder.name, false, None::<&str>)?)?;
+                let mut preview = Vec::new();
+                for id in &folder.apps {
+                    let title = names.iter().find(|a| a.id == *id).map_or_else(|| id.rsplit('.').next().unwrap_or(id), |a| a.name.as_str());
+                    let id_menu = format!("folder-app:{id}");
+                    let png = crate::extras::app_icon(id, 16).map(|(_, png)| png);
+                    let icon = png.as_ref().and_then(|bytes| Image::from_bytes(bytes).ok());
+                    menu.append(&IconMenuItem::with_id(app, id_menu, title, true, icon, None::<&str>)?)?;
+                    if preview.len() < 8 {
+                        preview.push(PreviewRow { title: title.to_owned(), png });
                     }
-                    match event {
-                        TrayIconEvent::Enter { .. } => {
-                            let key = generation.fetch_add(1, Relaxed) + 1;
-                            let generation = generation.clone();
-                            let tray = tray.clone();
-                            let preview = preview.clone();
-                            tauri::async_runtime::spawn(async move {
-                                tokio::time::sleep(std::time::Duration::from_millis(delay.into())).await;
-                                if generation.load(Relaxed) == key {
-                                    show_preview(&tray, preview);
-                                }
-                            });
-                        }
-                        TrayIconEvent::Leave { .. } | TrayIconEvent::Click { .. } => {
-                            generation.fetch_add(1, Relaxed);
-                            close_preview(Some(tray.id().as_ref()));
-                        }
-                        _ => {}
+                }
+                let part = match folder.style.as_str() {
+                    "symbol" => {
+                        Part::Value { text: if folder.symbol.is_empty() { "▤".into() } else { folder.symbol.clone() }, reserve: "" }
                     }
-                })
-                .build(app)?;
-            trays.push(tray);
-        }
-        Ok(())
-    })
+                    "count" => Part::Value { text: folder.apps.len().to_string(), reserve: "00" },
+                    "dot" => Part::Status { lat: if folder.apps.is_empty() { 5 } else { 0 }, loss: 0 },
+                    _ => Part::Value { text: folder.name.clone(), reserve: "" },
+                };
+                let img = widget::compose(&[part]);
+                let builder =
+                    TrayIconBuilder::with_id(format!("folder-{i}")).menu(&menu).show_menu_on_left_click(true).tooltip(&folder.name);
+                let icon = Image::new_owned(img.rgba, img.w, img.h);
+                let builder = if img.template { builder.icon_templated(icon) } else { builder.icon(icon) };
+                let delay = folder.peek_ms;
+                let generation = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+                let tray = builder
+                    .on_tray_icon_event(move |tray, event| {
+                        use std::sync::atomic::Ordering::Relaxed;
+                        if delay == 0 || preview.is_empty() {
+                            return;
+                        }
+                        match event {
+                            TrayIconEvent::Enter { .. } => {
+                                let key = generation.fetch_add(1, Relaxed) + 1;
+                                let generation = generation.clone();
+                                let tray = tray.clone();
+                                let preview = preview.clone();
+                                tauri::async_runtime::spawn(async move {
+                                    tokio::time::sleep(std::time::Duration::from_millis(delay.into())).await;
+                                    if generation.load(Relaxed) == key {
+                                        show_preview(&tray, preview);
+                                    }
+                                });
+                            }
+                            TrayIconEvent::Leave { .. } | TrayIconEvent::Click { .. } => {
+                                generation.fetch_add(1, Relaxed);
+                                close_preview(Some(tray.id().as_ref()));
+                            }
+                            _ => {}
+                        }
+                    })
+                    .build(app)?;
+                trays.push(tray);
+            }
+            Ok(())
+        })
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub use tray::sync_tray;
+
+/// Windows and Linux: folders are a macOS menu bar feature for now, so none are shown.
+#[cfg(not(target_os = "macos"))]
+pub fn sync_tray(_app: &AppHandle, _config: &Layouts, _show: bool) -> tauri::Result<()> {
+    Ok(())
 }
 
 #[cfg(test)]

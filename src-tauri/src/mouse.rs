@@ -4,6 +4,7 @@
 //! follows mouse moves for hover reveal: a move monitor wakes the process on every move.
 
 /// A screen in global coordinates (origin bottom left) plus its menu bar height.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Zone {
     pub x: f64,
@@ -14,20 +15,24 @@ pub struct Zone {
 }
 
 /// Right part of the menu bar, where the status items live: the hover trigger.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn in_trigger_zone(p: (f64, f64), z: &Zone, right_frac: f64) -> bool {
     p.1 >= z.y + z.h - z.bar_h && p.1 <= z.y + z.h && p.0 >= z.x + z.w * (1.0 - right_frac) && p.0 <= z.x + z.w
 }
 
 /// Anywhere on the screen clearly below the menu bar.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn below_bar(p: (f64, f64), z: &Zone) -> bool {
     p.0 >= z.x && p.0 <= z.x + z.w && p.1 >= z.y && p.1 < z.y + z.h - z.bar_h - 4.0
 }
 
 /// Inside the menu bar of one of the screens.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn in_bar(p: (f64, f64), z: &Zone) -> bool {
     p.0 >= z.x && p.0 <= z.x + z.w && p.1 >= z.y + z.h - z.bar_h && p.1 <= z.y + z.h
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub enum Event {
     Entered,
@@ -73,11 +78,6 @@ pub fn quartz_screen(p: (f64, f64)) -> [f64; 4] {
     // SAFETY: `id` was returned by CGGetDisplaysWithPoint.
     let r = unsafe { CGDisplayBounds(id) };
     [r.origin.x, r.origin.y, r.size.width, r.size.height]
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn quartz_screen(_: (f64, f64)) -> [f64; 4] {
-    [0.0; 4]
 }
 
 /// Whether a click at Quartz point `p` landed on an ordinary window or the desktop. Clicks in a

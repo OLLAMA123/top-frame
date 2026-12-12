@@ -255,8 +255,9 @@ fn safe_control_target(pid: u32) -> Result<(), String> {
     let process = sysinfo::Pid::from_u32(pid);
     sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&[process]), true, sysinfo::ProcessRefreshKind::nothing());
     let p = sys.process(process).ok_or("process not found")?;
-    let uid = unsafe { libc::getuid() };
-    if p.user_id().is_none_or(|owner| owner.to_string() != uid.to_string()) {
+    let uid = crate::platform::proc::current_uid();
+    let owner = crate::platform::proc::process_owner(pid).or_else(|| p.user_id().and_then(|o| o.to_string().parse().ok()));
+    if owner != Some(uid) {
         return Err("process is not owned by this user".into());
     }
     Ok(())
@@ -264,11 +265,13 @@ fn safe_control_target(pid: u32) -> Result<(), String> {
 
 /// Sends only TERM, KILL, STOP or CONT to an existing same-user non-system process.
 pub fn signal_process(pid: u32, signal: i32) -> Result<(), String> {
-    if ![libc::SIGTERM, libc::SIGKILL, libc::SIGSTOP, libc::SIGCONT].contains(&signal) {
+    if ![crate::platform::proc::SIGTERM, crate::platform::proc::SIGKILL, crate::platform::proc::SIGSTOP, crate::platform::proc::SIGCONT]
+        .contains(&signal)
+    {
         return Err("unsupported process signal".into());
     }
     safe_control_target(pid)?;
-    if unsafe { libc::kill(pid as i32, signal) } != 0 {
+    if crate::platform::proc::kill(pid as i32, signal) != 0 {
         return Err(std::io::Error::last_os_error().to_string());
     }
     Ok(())
@@ -280,7 +283,7 @@ pub fn renice(pid: u32, nice: i32) -> Result<(), String> {
         return Err("nice value must be 0 through 20".into());
     }
     safe_control_target(pid)?;
-    if unsafe { libc::setpriority(libc::PRIO_PROCESS, pid, nice) } != 0 {
+    if crate::platform::proc::set_priority(pid, nice) != 0 {
         return Err(std::io::Error::last_os_error().to_string());
     }
     Ok(())
@@ -316,27 +319,27 @@ mod tests {
         };
         assert_eq!(best_target(&view).unwrap().host, "best");
     }
+    #[cfg(unix)]
     #[test]
     fn controls_a_throwaway_same_user_child() {
         let mut child = Command::new("/bin/sleep").arg("10").spawn().unwrap();
         let found = (|| {
-            signal_process(child.id(), libc::SIGSTOP)?;
-            signal_process(child.id(), libc::SIGCONT)?;
+            signal_process(child.id(), crate::platform::proc::SIGSTOP)?;
+            signal_process(child.id(), crate::platform::proc::SIGCONT)?;
             renice(child.id(), 20)?;
-            signal_process(child.id(), libc::SIGTERM)
+            signal_process(child.id(), crate::platform::proc::SIGTERM)
         })();
         if found.is_err() {
             let _ = child.kill();
         }
         let result = child.wait().unwrap();
         found.unwrap();
-        use std::os::unix::process::ExitStatusExt;
-        assert_eq!(result.signal(), Some(libc::SIGTERM));
+        assert_eq!(crate::platform::proc::exit_signal(&result), Some(crate::platform::proc::SIGTERM));
     }
 
     #[test]
     fn signal_and_nice_are_bounded() {
-        assert!(signal_process(22, libc::SIGTERM).is_err());
+        assert!(signal_process(22, crate::platform::proc::SIGTERM).is_err());
         assert!(signal_process(600, 999).is_err());
         assert!(renice(600, -1).is_err());
     }

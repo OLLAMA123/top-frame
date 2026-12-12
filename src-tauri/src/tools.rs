@@ -310,7 +310,7 @@ pub fn speed_test() -> Result<Speed, String> {
     let mut s = parse_speed(&run.stdout).ok_or_else(|| speed_failure(&run))?;
     #[cfg(target_os = "macos")]
     if s.kind.as_deref() == Some("wifi") {
-        if let Some(w) = objc2::rc::autoreleasepool(|_| crate::wifi::read()).filter(|w| w.connected()) {
+        if let Some(w) = crate::platform::proc::autorelease(crate::wifi::read).filter(|w| w.connected()) {
             (s.wifi_link, s.wifi_rssi, s.wifi_band) = (Some(w.tx_rate), Some(w.rssi), Some(w.band));
         }
     }
@@ -689,6 +689,12 @@ pub fn relaunch_after_exit(bundle: &std::path::Path) {
 /// Prevents idle and display sleep for as long as the returned child lives. `-w` makes
 /// `caffeinate` exit on its own when this process does.
 /// `caffeinate` held for as long as this process lives, or `secs` seconds. `display` also keeps the screen on.
+#[cfg(not(target_os = "macos"))]
+pub fn keep_awake(display: bool, secs: Option<u64>) -> std::io::Result<Child> {
+    crate::platform::power::keep_awake_child(display, secs)
+}
+
+#[cfg(target_os = "macos")]
 pub fn keep_awake(display: bool, secs: Option<u64>) -> std::io::Result<Child> {
     let mut c = Command::new("/usr/bin/caffeinate");
     c.arg(if display { "-di" } else { "-i" }).args(["-w", &std::process::id().to_string()]);
@@ -767,6 +773,13 @@ pub fn low_power_state() -> Option<bool> {
     })
 }
 
+#[cfg(not(unix))]
+fn helper_send_to(_path: &str, _cmd: &str) -> bool {
+    // The power helper is a LaunchDaemon pipe: macOS only.
+    false
+}
+
+#[cfg(unix)]
 fn helper_send_to(path: &str, cmd: &str) -> bool {
     use std::{io::Write, os::unix::fs::OpenOptionsExt};
     // Non-blocking: opening a pipe nobody reads fails at once instead of hanging.
@@ -850,8 +863,7 @@ fn cancelled(e: String) -> String {
 }
 
 pub fn helper_install() -> Result<(), String> {
-    // SAFETY: getuid cannot fail.
-    let uid = unsafe { libc::getuid() };
+    let uid = crate::platform::proc::current_uid();
     let (script, plist) = (helper_script(), helper_plist());
     crate::dns::admin(&format!(
         "/bin/mkdir -p /Library/PrivilegedHelperTools && {} && {} && \
@@ -887,7 +899,6 @@ pub fn helper_uninstall() -> Result<(), String> {
 /// Checks a lid hook before every run: an absolute path to an executable regular file that
 /// belongs to you, that other users cannot change, in a folder they cannot swap it in.
 pub fn check_hook(raw: &str) -> Result<std::path::PathBuf, String> {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let raw = raw.trim();
     if raw.is_empty() {
         return Err("no script chosen".into());
@@ -897,13 +908,11 @@ pub fn check_hook(raw: &str) -> Result<std::path::PathBuf, String> {
     }
     let path = std::fs::canonicalize(raw).map_err(|_| "the script does not exist".to_string())?;
     let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
-    let mode = meta.permissions().mode();
-    // SAFETY: getuid cannot fail.
-    let me = unsafe { libc::getuid() };
+    let mode = crate::platform::proc::mode_bits(&meta);
     if !meta.is_file() {
         return Err("that is not a file".into());
     }
-    if meta.uid() != me {
+    if !crate::platform::proc::owned_by_me(&meta) {
         return Err("the script must belong to you".into());
     }
     if mode & 0o022 != 0 {
@@ -913,7 +922,7 @@ pub fn check_hook(raw: &str) -> Result<std::path::PathBuf, String> {
         return Err("the script is not executable (fix: chmod u+x)".into());
     }
     if let Some(dir) = path.parent().and_then(|d| std::fs::metadata(d).ok()) {
-        let dm = dir.permissions().mode();
+        let dm = crate::platform::proc::mode_bits(&dir);
         // A sticky folder (like /tmp) stops others from replacing files they do not own.
         if dm & 0o022 != 0 && dm & 0o1000 == 0 {
             return Err("other users can replace files in the script's folder".into());
@@ -926,20 +935,16 @@ pub fn check_hook(raw: &str) -> Result<std::path::PathBuf, String> {
 /// limit. It gets its own process group so a timeout also stops anything it started. Output is
 /// discarded. `test` sets `TOPFRAME_LID_TEST=1` (and the old `BARWATCH_LID_TEST`) so a script can tell a trial run apart.
 pub fn run_hook(raw: &str, action: &str, secs: u32, test: bool) -> Result<String, String> {
-    use std::os::unix::process::CommandExt;
     let path = check_hook(raw)?;
     let t0 = Instant::now();
-    let mut child = quiet(
-        Command::new(&path)
-            .env("TOPFRAME_LID_ACTION", action)
-            .env("BARWATCH_LID_ACTION", action) // scripts written before the rename
-            .env("LIDKILL_MODE", action)
-            .env("TOPFRAME_LID_TEST", if test { "1" } else { "0" })
-            .env("BARWATCH_LID_TEST", if test { "1" } else { "0" }),
-    )
-    .process_group(0)
-    .spawn()
-    .map_err(|e| format!("could not start it ({e})"))?;
+    let mut cmd = Command::new(&path);
+    cmd.env("TOPFRAME_LID_ACTION", action)
+        .env("BARWATCH_LID_ACTION", action) // scripts written before the rename
+        .env("LIDKILL_MODE", action)
+        .env("TOPFRAME_LID_TEST", if test { "1" } else { "0" })
+        .env("BARWATCH_LID_TEST", if test { "1" } else { "0" });
+    crate::platform::proc::own_group(&mut cmd);
+    let mut child = quiet(&mut cmd).spawn().map_err(|e| format!("could not start it ({e})"))?;
     loop {
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
             return match status.code() {
@@ -949,10 +954,7 @@ pub fn run_hook(raw: &str, action: &str, secs: u32, test: bool) -> Result<String
             };
         }
         if t0.elapsed() >= Duration::from_secs(secs.clamp(1, 30).into()) {
-            // SAFETY: signals the hook's own process group, created by `process_group(0)`.
-            unsafe {
-                libc::kill(-(child.id() as i32), libc::SIGKILL);
-            }
+            crate::platform::proc::kill_group(child.id(), crate::platform::proc::SIGKILL);
             let _ = child.wait();
             return Err(format!("timed out after {secs} s and was stopped"));
         }
@@ -1032,16 +1034,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    // Runs `/bin/sh` scripts and checks unix modes: macOS and Linux only.
+    #[cfg(unix)]
     #[test]
     fn lid_hooks_are_checked_and_time_limited() {
-        use std::{fs, os::unix::fs::PermissionsExt};
+        use std::fs;
         let dir = std::env::temp_dir().join(format!("bw-hook-test-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        crate::platform::proc::set_mode(&dir, 0o700).unwrap();
         let script = |name: &str, body: &str, mode: u32| {
             let p = dir.join(name);
             fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-            fs::set_permissions(&p, fs::Permissions::from_mode(mode)).unwrap();
+            crate::platform::proc::set_mode(&p, mode).unwrap();
             p.to_string_lossy().into_owned()
         };
         assert!(check_hook("").is_err());
@@ -1065,14 +1069,15 @@ mod tests {
 
     /// Runs the helper script unprivileged (its `pmset` calls just fail) with a private pipe and
     /// only ever sends harmless commands: it must ignore junk, then end on `quit`.
+    // The helper is the macOS LaunchDaemon's shell script (pmset and its pipe).
+    #[cfg(target_os = "macos")]
     #[test]
     fn power_helper_ignores_junk_and_quits() {
         use std::fs;
         let dir = std::env::temp_dir().join(format!("bw-helper-test-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let fifo = dir.join("p.fifo").to_string_lossy().into_owned();
-        // SAFETY: getuid cannot fail.
-        let uid = unsafe { libc::getuid() };
+        let uid = crate::platform::proc::current_uid();
         let mut h = quiet(Command::new("/bin/bash").args(["-c", HELPER, "helper", &uid.to_string(), &fifo])).spawn().unwrap();
         let mut sent = false;
         for _ in 0..60 {
@@ -1095,6 +1100,7 @@ mod tests {
 
     /// The install command carries the files itself; run its write step unprivileged into a
     /// private folder (chown to root fails, so stop before it) and compare byte for byte.
+    #[cfg(unix)]
     #[test]
     fn helper_files_travel_inside_the_install_command() {
         let dir = std::env::temp_dir().join(format!("bw-rootwrite-test-{}", std::process::id()));
@@ -1282,6 +1288,7 @@ mod tests {
         assert!(!is_newer("1.2", "1.2.0"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn timeout_kills_slow_commands() {
         let t0 = Instant::now();

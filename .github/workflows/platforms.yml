@@ -1,41 +1,41 @@
 name: Platforms
 
-# Tracks the Windows and Linux port. This job is a scoreboard, not a gate: it compiles the current
-# tree for those targets, counts the errors that are left, and keeps the list as an artifact. It is
-# allowed to fail, because until the port is finished it always will. The macOS `CI` workflow is the
-# one that blocks a merge.
-#
-# When the port lands (3.0), delete `continue-on-error` and let this block.
+# Windows and Linux gates. The shared crate must format, lint and pass its tests on both, the
+# same bar the macOS `CI` workflow sets. Linux needs the WebKitGTK and appindicator packages that
+# Tauri links against.
 
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
-  schedule:
-    - cron: "0 6 * * 1"
+
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  gap:
-    name: port gap (${{ matrix.label }})
+  check:
+    name: check (${{ matrix.label }})
     runs-on: ${{ matrix.runner }}
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
         include:
           - label: windows
             runner: windows-latest
-            target: x86_64-pc-windows-msvc
           - label: linux
             runner: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      # Tauri's Linux build needs the WebKitGTK and appindicator development packages.
       - name: Linux system libraries
-        if: matrix.label == 'linux'
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -44,33 +44,18 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          components: clippy, rustfmt
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
           key: ${{ matrix.label }}
 
-      - name: Check the tree for this target
-        shell: bash
-        run: |
-          set +e
-          cargo check --manifest-path src-tauri/Cargo.toml --target ${{ matrix.target }} \
-            --message-format short 2>&1 | tee gap.txt
-          grep -E '^src/.*error' gap.txt > errors.txt || true
-          total=$(wc -l < errors.txt | tr -d ' ')
-          echo "### ${{ matrix.label }}: $total errors left" >> "$GITHUB_STEP_SUMMARY"
-          echo >> "$GITHUB_STEP_SUMMARY"
-          echo '| file | errors |' >> "$GITHUB_STEP_SUMMARY"
-          echo '| --- | ---: |' >> "$GITHUB_STEP_SUMMARY"
-          cut -d: -f1 errors.txt | sort | uniq -c | sort -rn \
-            | awk '{printf "| %s | %s |\n", $2, $1}' >> "$GITHUB_STEP_SUMMARY"
-          exit 0
+      - name: Format
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
 
-      - uses: actions/upload-artifact@v5
-        with:
-          name: port-gap-${{ matrix.label }}
-          path: |
-            gap.txt
-            errors.txt
-          if-no-files-found: ignore
+      - name: Clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets --locked -- -D warnings
+
+      - name: Tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked

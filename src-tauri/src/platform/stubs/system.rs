@@ -1,0 +1,138 @@
+//! Windows and Linux stand-in for `system` (the macOS toolbox: camera and microphone activity,
+//! thermal state, the Mac toggles, Time Machine and media keys). Those read macOS services, so
+//! here they report nothing or refuse. The network tools (DNS lookup, port check, Wake-on-LAN) are
+//! portable and do the same work as on macOS.
+#![allow(dead_code)]
+
+use serde::Serialize;
+use std::{
+    net::{TcpStream, ToSocketAddrs, UdpSocket},
+    time::{Duration, Instant},
+};
+
+const UNAVAILABLE: &str = "not available on this platform yet";
+
+pub fn mic_in_use() -> bool {
+    false
+}
+
+pub fn audio_playing() -> bool {
+    false
+}
+
+pub fn camera_in_use() -> bool {
+    false
+}
+
+pub fn thermal() -> (u8, bool) {
+    (0, false)
+}
+
+pub fn thermal_name(t: u8) -> &'static str {
+    ["Normal", "Fair", "Serious: slowed down", "Critical: slowed down"][usize::from(t.min(3))]
+}
+
+/// Seconds since the last keyboard or mouse input: not read here yet, so breaks never auto-reset.
+pub fn idle_secs() -> f64 {
+    0.0
+}
+
+pub fn gateway() -> Option<String> {
+    None
+}
+
+pub fn vpn(_ifaces: &[crate::stats::Iface]) -> Option<(String, String)> {
+    None
+}
+
+#[derive(Serialize)]
+pub struct Lookup {
+    pub ips: Vec<String>,
+    pub ms: f64,
+}
+
+/// Resolves `host` with the system resolver (the same path apps use).
+pub fn dns_lookup(host: &str) -> Result<Lookup, String> {
+    let t = Instant::now();
+    let mut ips: Vec<String> = (host, 0).to_socket_addrs().map_err(|e| e.to_string())?.map(|a| a.ip().to_string()).collect();
+    ips.dedup();
+    Ok(Lookup { ips, ms: t.elapsed().as_secs_f64() * 1000.0 })
+}
+
+/// Opens a TCP connection to `host:port`: the time it took, or why it failed.
+pub fn port_check(host: &str, port: u16) -> Result<f64, String> {
+    let addr = (host, port).to_socket_addrs().map_err(|e| e.to_string())?.next().ok_or("no address for that host")?;
+    let t = Instant::now();
+    TcpStream::connect_timeout(&addr, Duration::from_secs(3)).map_err(|e| match e.kind() {
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => "no answer within 3 s (filtered)".to_string(),
+        std::io::ErrorKind::ConnectionRefused => "closed (connection refused)".to_string(),
+        _ => e.to_string(),
+    })?;
+    Ok(t.elapsed().as_secs_f64() * 1000.0)
+}
+
+/// Wake-on-LAN: the magic packet (six 0xFF, then the address 16 times) to the local broadcast.
+pub fn wake_on_lan(mac: &str) -> Result<(), String> {
+    let parts: Vec<u8> = mac
+        .trim()
+        .split([':', '-'])
+        .map(|p| u8::from_str_radix(p, 16).ok().filter(|_| p.len() == 2))
+        .collect::<Option<_>>()
+        .ok_or("type the address as aa:bb:cc:dd:ee:ff")?;
+    let mac: [u8; 6] = parts.try_into().map_err(|_| "type the address as aa:bb:cc:dd:ee:ff")?;
+    let mut pkt = vec![0xFFu8; 6];
+    (0..16).for_each(|_| pkt.extend_from_slice(&mac));
+    let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
+    sock.set_broadcast(true).map_err(|e| e.to_string())?;
+    for port in [9, 7] {
+        sock.send_to(&pkt, ("255.255.255.255", port)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[derive(Serialize, Default)]
+pub struct Backup {
+    pub running: bool,
+    pub phase: String,
+    pub percent: Option<f64>,
+}
+
+pub fn time_machine() -> Option<Backup> {
+    None
+}
+
+#[derive(Serialize, Default)]
+pub struct Playing {
+    pub app: String,
+    pub state: String,
+    pub track: String,
+    pub artist: String,
+}
+
+pub fn now_playing() -> Option<Playing> {
+    None
+}
+
+pub fn media(_app: &str, _action: &str) -> Result<(), String> {
+    Err(UNAVAILABLE.into())
+}
+
+#[derive(Serialize)]
+pub struct Toggles {
+    pub dark_mode: bool,
+    pub desktop_icons: bool,
+    pub hidden_files: bool,
+}
+
+pub fn toggles() -> Toggles {
+    Toggles { dark_mode: false, desktop_icons: false, hidden_files: false }
+}
+
+pub fn action(_id: &str) -> Result<String, String> {
+    Err(UNAVAILABLE.into())
+}
+
+/// Whole disks from `diskutil`'s plist. Disk health is a macOS feature, so nothing is listed here.
+pub fn parse_whole_disks(_plist: &str) -> Vec<String> {
+    Vec::new()
+}

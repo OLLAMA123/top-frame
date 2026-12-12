@@ -37,7 +37,7 @@ chrono-tz = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 # Battery (GetSystemPowerStatus) and keep-awake (SetThreadExecutionState) only.
-windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_Power"] }
+windows-sys = { version = "0.101", features = ["Win32_System_Console", "Win32_System_Power"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"

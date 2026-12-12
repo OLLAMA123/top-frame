@@ -3539,11 +3539,14 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             to_json(blocking(move || tools::traceroute(&host)).await??)
         }
         "speed_test" => {
-            if st.metered.load(Relaxed) || powerbank_on(&st) {
-                return Err("speed test paused on this connection or in power bank mode".into());
+            let ssid = st.snapshot().wifi.as_ref().and_then(|w| w.ssid.clone());
+            let force = args["force"].as_bool().unwrap_or(false);
+            if let Some(why) = tools::speed_refusal(st.metered.load(Relaxed), powerbank_on(&st), force, ssid.as_deref()) {
+                return Err(why);
             }
             to_json(blocking(tools::speed_test).await??)
         }
+        "speed_test_cancel" => to_json(tools::speed_test_cancel()),
         "wifi_power" => {
             let on = bool_arg(&args, "on")?;
             blocking(move || tools::wifi_power(on)).await??;

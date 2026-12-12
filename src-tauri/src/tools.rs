@@ -8,6 +8,10 @@ use serde_json::Value;
 use std::{
     io::Read,
     process::{Child, Command, Stdio},
+    sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
+        Mutex, MutexGuard,
+    },
     time::{Duration, Instant},
 };
 
@@ -20,7 +24,36 @@ pub const LEGACY_REPO: &str = "OLLAMA123/barwatch";
 /// Runs a command with a hard timeout and returns its stdout. A command that overruns is
 /// killed and whatever it printed so far is returned.
 pub fn run_timeout(cmd: &str, args: &[&str], secs: u64) -> Option<String> {
-    let mut child = Command::new(cmd).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    run_child(cmd, args, secs, false).map(|r| r.stdout)
+}
+
+/// What a command printed and how it ended.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Ran {
+    pub stdout: String,
+    /// Only kept for the speed test (other callers discard it).
+    pub stderr: String,
+    /// Exit code; `None` when killed by a signal, at the deadline or cancelled.
+    pub code: Option<i32>,
+    pub timed_out: bool,
+}
+
+/// PID of the running speed test's `networkQuality`, so `speed_test_cancel` can stop it.
+static SPEED_CHILD: Mutex<Option<u32>> = Mutex::new(None);
+/// Set by `speed_test_cancel`; the speed test reads it after its child ends.
+static SPEED_CANCEL: AtomicBool = AtomicBool::new(false);
+
+fn speed_slot() -> MutexGuard<'static, Option<u32>> {
+    SPEED_CHILD.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// `run_timeout` plus the exit status and stderr. `speed` also records the child for cancelling.
+fn run_child(cmd: &str, args: &[&str], secs: u64, speed: bool) -> Option<Ran> {
+    let stderr = if speed { Stdio::piped() } else { Stdio::null() };
+    let mut child = Command::new(cmd).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(stderr).spawn().ok()?;
+    if speed {
+        *speed_slot() = Some(child.id());
+    }
     let mut out = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         // Bytes, then lossy: one byte of bad UTF-8 (a process or SSID name) must not blank it all.
@@ -28,13 +61,25 @@ pub fn run_timeout(cmd: &str, args: &[&str], secs: u64) -> Option<String> {
         let _ = out.read_to_end(&mut b);
         String::from_utf8_lossy(&b).into_owned()
     });
+    let err_reader = child.stderr.take().map(|mut e| {
+        std::thread::spawn(move || {
+            let mut b = Vec::new();
+            let _ = e.read_to_end(&mut b);
+            String::from_utf8_lossy(&b).into_owned()
+        })
+    });
     let (t0, mut nap) = (Instant::now(), 2);
+    let (mut code, mut timed_out, mut failed) = (None, false, false);
     loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(status)) => {
+                code = status.code();
+                break;
+            }
             Ok(None) if t0.elapsed() > Duration::from_secs(secs) => {
                 let _ = child.kill();
                 let _ = child.wait();
+                timed_out = true;
                 break;
             }
             // Quick tools (a 10 ms `nettop` snapshot) return at once; slow ones are polled less.
@@ -42,10 +87,19 @@ pub fn run_timeout(cmd: &str, args: &[&str], secs: u64) -> Option<String> {
                 std::thread::sleep(Duration::from_millis(nap));
                 nap = (nap * 2).min(50);
             }
-            Err(_) => return None,
+            Err(_) => {
+                failed = true;
+                break;
+            }
         }
     }
-    reader.join().ok()
+    if speed {
+        *speed_slot() = None;
+    }
+    if failed {
+        return None;
+    }
+    Some(Ran { stdout: reader.join().ok()?, stderr: err_reader.and_then(|h| h.join().ok()).unwrap_or_default(), code, timed_out })
 }
 
 /// Detaches all three standard streams (nothing to read, nothing printed).
@@ -91,7 +145,8 @@ pub fn traceroute(host: &str) -> Result<Vec<Hop>, String> {
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct Speed {
     pub down_mbps: f64,
-    pub up_mbps: f64,
+    /// `None` when networkQuality did not report an upload result.
+    pub up_mbps: Option<f64>,
     /// Round trip on an idle line.
     pub rtt_ms: Option<f64>,
     /// Round trip while downloading / uploading at full speed (60000 / Apple's RPM).
@@ -104,8 +159,8 @@ pub struct Speed {
     pub iface: Option<String>,
     /// `wifi`, `wired` or `cellular`.
     pub kind: Option<String>,
-    /// Data the test used, in MB.
-    pub data_mb: f64,
+    /// Data the test used, in MB; `None` unless both transfer counters were reported.
+    pub data_mb: Option<f64>,
     pub server: Option<String>,
     /// Wi-Fi link speed (Mbit/s), signal (dBm) and band (GHz) during the test.
     pub wifi_link: Option<f64>,
@@ -139,15 +194,16 @@ pub fn parse_speed(json: &str) -> Option<Speed> {
     let kind = v.pointer("/other/interface-type").and_then(Value::as_object).and_then(|o| o.keys().next().cloned());
     Some(Speed {
         down_mbps: num("dl_throughput")? / 1e6,
-        up_mbps: num("ul_throughput").unwrap_or(0.0) / 1e6,
+        up_mbps: num("ul_throughput").map(|x| x / 1e6),
         rtt_ms,
         down_lat_ms,
         up_lat_ms,
         rpm: worst.map(|w| (60_000.0 / w).round() as u32),
-        grade: worst.map(|w| bloat_grade(w - rtt_ms.unwrap_or(0.0)).to_string()),
+        // An increase needs both an idle baseline and a loaded latency.
+        grade: worst.zip(rtt_ms).map(|(w, idle)| bloat_grade(w - idle).to_string()),
         iface: v.get("interface_name").and_then(Value::as_str).map(str::to_string),
         kind,
-        data_mb: (num("dl_bytes_transferred").unwrap_or(0.0) + num("ul_bytes_transferred").unwrap_or(0.0)) / 1e6,
+        data_mb: num("dl_bytes_transferred").zip(num("ul_bytes_transferred")).map(|(down, up)| (down + up) / 1e6),
         server: v.get("test_endpoint").and_then(Value::as_str).map(str::to_string),
         ..Speed::default()
     })
@@ -163,12 +219,12 @@ pub fn verdict(s: &Speed) -> String {
                 out.push(format!("Weak Wi-Fi signal ({} dBm) holds this back: move closer to the router.", s.wifi_rssi.unwrap_or(0)));
             } else if s.down_mbps >= link * 0.55 {
                 let hint = if s.wifi_band == Some(2) { "switch to 5 or 6 GHz" } else { "move closer or use a cable" };
-                out.push(format!("Wi-Fi is the limit (link {link:.0} Mbit/s): {hint} for more."));
+                out.push(format!("Wi-Fi may be limiting throughput (link {link:.0} Mbit/s): {hint} and test again."));
             } else {
-                out.push(format!("Wi-Fi is not the limit (link {link:.0} Mbit/s): this is what your internet line delivers."));
+                out.push(format!("Measured throughput is below the Wi-Fi link rate ({link:.0} Mbit/s); the connection, server, VPN, or other traffic may limit it."));
             }
         }
-        (Some("wired"), _) => out.push("Wired connection: this is what your internet line delivers.".into()),
+        (Some("wired"), _) => out.push("Wired result: the connection, server, VPN, or other traffic may limit throughput.".into()),
         _ => {}
     }
     if let (Some(g), Some(rtt)) = (s.grade.as_deref(), s.rtt_ms) {
@@ -189,9 +245,69 @@ pub fn verdict(s: &Speed) -> String {
     out.join(" ")
 }
 
+/// Wall-clock budget for `networkQuality -s -c`: download and upload saturation on a slow or
+/// bufferbloated line can take well over a minute.
+pub const SPEED_LIMIT_S: u64 = 150;
+
+/// Why the speed test may not run now, in words the user can act on. `force` skips only the
+/// metered-network check; power bank mode always blocks.
+pub fn speed_refusal(metered: bool, powerbank: bool, force: bool, ssid: Option<&str>) -> Option<String> {
+    if powerbank {
+        return Some("Speed test is off in power bank mode.".into());
+    }
+    (metered && !force)
+        .then(|| format!("Speed test is off on metered Wi-Fi '{}' — Settings › Ping & DNS › Metered Wi-Fi", ssid.unwrap_or("this network")))
+}
+
+/// Reads networkQuality's JSON error payload (`{"error_domain": ..., "error_code": ...}`) as one
+/// readable sentence. `None` when the output is not such a payload.
+pub fn explain_error_payload(json: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let text = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    let code = v.get("error_code").and_then(Value::as_i64);
+    let known = match code {
+        Some(-1009) => Some("no internet connection"),
+        Some(-1001) => Some("the test server did not answer in time"),
+        Some(-1003 | -1004) => Some("the test server could not be reached"),
+        Some(-1005) => Some("the connection dropped during the test"),
+        _ => None,
+    };
+    let suffix = code.map(|c| format!(" (error {c})")).unwrap_or_default();
+    text("error_message")
+        .or_else(|| text("error_description"))
+        .or_else(|| text("error"))
+        .or_else(|| known.map(str::to_string))
+        .or_else(|| code.map(|_| "the network test failed".to_string()))
+        .map(|m| format!("{m}{suffix}"))
+}
+
+/// Why `networkQuality` produced no result: its timeout, its own error payload, or its exit
+/// status and last stderr line.
+pub fn speed_failure(run: &Ran) -> String {
+    let said =
+        run.stderr.lines().rev().find(|l| !l.trim().is_empty()).map(|l| format!(" networkQuality said: {}", l.trim())).unwrap_or_default();
+    if run.timed_out {
+        return format!(
+            "The speed test timed out after {SPEED_LIMIT_S} s: the line is very slow or the connection dropped. Check the connection and run it again.{said}"
+        );
+    }
+    if let Some(why) = explain_error_payload(&run.stdout) {
+        return format!("networkQuality reported: {why}.{said}");
+    }
+    let how = run.code.map_or_else(|| "was stopped".to_string(), |c| format!("exited with status {c}"));
+    format!("networkQuality {how} without a result.{said}")
+}
+
+/// Runs the speed test. The Wi-Fi link is read after the run (macOS only drops it to a power-save
+/// rate while idle), and a run stopped by `speed_test_cancel` reports "cancelled".
 pub fn speed_test() -> Result<Speed, String> {
-    let out = run_timeout("/usr/bin/networkQuality", &["-s", "-c"], 120).ok_or("networkQuality is not available (needs macOS 12+)")?;
-    let mut s = parse_speed(&out).ok_or_else(|| "the speed test did not finish".to_string())?;
+    SPEED_CANCEL.store(false, Relaxed);
+    let run = run_child("/usr/bin/networkQuality", &["-s", "-c"], SPEED_LIMIT_S, true)
+        .ok_or("networkQuality is not available (needs macOS 12+)")?;
+    if SPEED_CANCEL.swap(false, Relaxed) {
+        return Err("Speed test cancelled".into());
+    }
+    let mut s = parse_speed(&run.stdout).ok_or_else(|| speed_failure(&run))?;
     #[cfg(target_os = "macos")]
     if s.kind.as_deref() == Some("wifi") {
         if let Some(w) = objc2::rc::autoreleasepool(|_| crate::wifi::read()).filter(|w| w.connected()) {
@@ -200,6 +316,16 @@ pub fn speed_test() -> Result<Speed, String> {
     }
     s.verdict = verdict(&s);
     Ok(s)
+}
+
+/// Stops a running speed test by killing its `networkQuality`. `false` when none is running.
+pub fn speed_test_cancel() -> bool {
+    // The pid is cleared right after the child is reaped; the window between the two is a few
+    // microseconds, so a recycled pid is not a practical risk here.
+    let Some(pid) = *speed_slot() else { return false };
+    SPEED_CANCEL.store(true, Relaxed);
+    // SAFETY: plain signal to the child this module started.
+    unsafe { libc::kill(pid as i32, libc::SIGKILL) == 0 }
 }
 
 // ---------------------------------------------------------------- per-process network and energy
@@ -848,6 +974,8 @@ pub fn power_now(action: &str) -> Result<&'static str, String> {
 
 #[cfg(test)]
 mod tests {
+    /// The speed-test child slot is process-wide: tests that use it run one at a time.
+    static SPEED_TESTS: Mutex<()> = Mutex::new(());
     #[test]
     fn beta_channel_skips_drafts() {
         let list: serde_json::Value = serde_json::from_str(
@@ -1011,17 +1139,123 @@ mod tests {
             "ul_throughput":45076880,"dl_bytes_transferred":1166526790,"ul_bytes_transferred":78577665,
             "interface_name":"en0","test_endpoint":"x.aaplimg.com","other":{"interface-type":{"wifi":692}}}"#;
         let mut s = parse_speed(j).unwrap();
-        assert_eq!((s.down_mbps.round(), s.up_mbps.round(), s.kind.as_deref()), (582.0, 45.0, Some("wifi")));
+        assert_eq!((s.down_mbps.round(), s.up_mbps.map(f64::round), s.kind.as_deref()), (582.0, Some(45.0), Some("wifi")));
         assert_eq!((s.up_lat_ms.unwrap().round(), s.grade.as_deref(), s.rpm), (656.0, Some("F"), Some(91)));
-        assert_eq!(s.data_mb.round(), 1245.0);
+        assert_eq!(s.data_mb.map(f64::round), Some(1245.0));
         (s.wifi_link, s.wifi_rssi, s.wifi_band) = (Some(1441.0), Some(-50), Some(5));
         let v = verdict(&s);
-        assert!(v.contains("Wi-Fi is not the limit") && v.contains("while uploading") && v.contains("grade F"), "{v}");
+        assert!(v.contains("below the Wi-Fi link rate") && v.contains("while uploading") && v.contains("grade F"), "{v}");
         (s.wifi_link, s.wifi_band) = (Some(866.0), Some(2));
         assert!(verdict(&s).contains("5 or 6 GHz"));
         s.wifi_rssi = Some(-78);
         assert!(verdict(&s).starts_with("Weak Wi-Fi"));
         assert_eq!((bloat_grade(3.0), bloat_grade(45.0), bloat_grade(500.0)), ("A+", "B", "F"));
+    }
+
+    #[test]
+    fn partial_speed_output_is_not_reported_as_zero() {
+        // Download only: upload and transferred data are unknown, not 0 Mbit/s or 0 MB.
+        let s = parse_speed(r#"{"dl_throughput":1000000}"#).unwrap();
+        assert_eq!((s.down_mbps, s.up_mbps, s.data_mb), (1.0, None, None));
+        // Only the upload: there is no download result, so there is no test to show.
+        assert!(parse_speed(r#"{"ul_throughput":1000000}"#).is_none());
+        // Loaded latency without an idle baseline is not a bufferbloat grade.
+        let s = parse_speed(r#"{"dl_throughput":1000000,"ul_throughput":1000000,"dl_responsiveness":600}"#).unwrap();
+        assert_eq!((s.grade, s.rtt_ms), (None, None));
+        // 1500 RPM is a 40 ms loaded latency: 20 ms over the 20 ms idle baseline, grade A.
+        let s = parse_speed(r#"{"dl_throughput":1000000,"base_rtt":20,"dl_responsiveness":1500}"#).unwrap();
+        assert_eq!(s.grade.as_deref(), Some("A"));
+        // Counters only count when both are present.
+        assert_eq!(parse_speed(r#"{"dl_throughput":1,"dl_bytes_transferred":5}"#).unwrap().data_mb, None);
+    }
+
+    #[test]
+    fn verdict_qualifies_ambiguous_results() {
+        let mut s = Speed {
+            down_mbps: 300.0,
+            kind: Some("wifi".into()),
+            wifi_link: Some(400.0),
+            wifi_rssi: Some(-50),
+            wifi_band: Some(5),
+            ..Speed::default()
+        };
+        // Above the Wi-Fi threshold: a possible Wi-Fi limit, never a verdict on the line.
+        let v = verdict(&s);
+        assert!(v.contains("may be limiting") && !v.contains("internet line"), "{v}");
+        // Well below the link rate: the cause is not decided here.
+        s.down_mbps = 100.0;
+        let v = verdict(&s);
+        assert!(v.contains("may limit it") && !v.contains("internet line delivers"), "{v}");
+        // Wired and unknown link rate: no Wi-Fi claim at all.
+        let wired = Speed { down_mbps: 100.0, kind: Some("wired".into()), ..Speed::default() };
+        assert!(verdict(&wired).starts_with("Wired result") && !verdict(&wired).contains("Wi-Fi"));
+        let no_link = Speed { down_mbps: 100.0, kind: Some("wifi".into()), ..Speed::default() };
+        assert!(!verdict(&no_link).contains("Wi-Fi"));
+    }
+
+    #[test]
+    fn networkquality_error_payloads_become_sentences() {
+        assert_eq!(
+            explain_error_payload(r#"{"error_domain":"NSURLErrorDomain","error_code":-1009}"#).as_deref(),
+            Some("no internet connection (error -1009)")
+        );
+        assert_eq!(explain_error_payload(r#"{"error_message":"captive portal"}"#).as_deref(), Some("captive portal"));
+        assert_eq!(
+            explain_error_payload(r#"{"error_domain":"X","error_code":-9999}"#).as_deref(),
+            Some("the network test failed (error -9999)")
+        );
+        assert_eq!(explain_error_payload(r#"{"dl_throughput":1}"#), None);
+        assert_eq!(explain_error_payload("not json"), None);
+    }
+
+    #[test]
+    fn speed_failures_name_their_cause() {
+        let timed = Ran { timed_out: true, stdout: "{\"dl_thr".into(), stderr: "waiting for server\n".into(), ..Ran::default() };
+        let msg = speed_failure(&timed);
+        assert!(msg.contains("timed out after 150 s") && msg.contains("waiting for server"), "{msg}");
+        let payload = Ran { stdout: r#"{"error_code":-1001}"#.into(), code: Some(0), ..Ran::default() };
+        assert!(speed_failure(&payload).contains("did not answer in time"));
+        let exited = Ran { code: Some(1), stderr: "warning\nboom: no route\n\n".into(), ..Ran::default() };
+        let msg = speed_failure(&exited);
+        assert!(msg.contains("status 1") && msg.contains("boom: no route"), "{msg}");
+        let killed = Ran { code: None, ..Ran::default() };
+        assert!(speed_failure(&killed).contains("was stopped"));
+    }
+
+    #[test]
+    fn speed_refusal_names_the_setting_and_force_skips_only_metered() {
+        let metered = speed_refusal(true, false, false, Some("Office")).unwrap();
+        assert!(metered.contains("'Office'") && metered.contains("Metered Wi-Fi"), "{metered}");
+        assert_eq!(speed_refusal(true, false, true, Some("Office")), None);
+        assert!(speed_refusal(false, true, false, None).unwrap().contains("power bank mode"));
+        assert!(speed_refusal(true, true, true, None).unwrap().contains("power bank mode"));
+        assert_eq!(speed_refusal(false, false, false, None), None);
+    }
+
+    #[test]
+    fn child_reports_stderr_and_exit_status() {
+        let _one_at_a_time = SPEED_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let r = run_child("/bin/sh", &["-c", "echo out; echo err >&2; exit 3"], 5, true).unwrap();
+        assert_eq!((r.stdout.as_str(), r.stderr.as_str(), r.code, r.timed_out), ("out\n", "err\n", Some(3), false));
+        assert!(speed_slot().is_none(), "the child is forgotten once it ends");
+        let slow = run_child("/bin/sleep", &["5"], 1, true).unwrap();
+        assert!(slow.timed_out && slow.code.is_none());
+    }
+
+    #[test]
+    fn cancel_stops_the_running_speed_child() {
+        let _one_at_a_time = SPEED_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let runner = std::thread::spawn(|| run_child("/bin/sleep", &["30"], 60, true));
+        let t0 = Instant::now();
+        while speed_slot().is_none() && t0.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(speed_test_cancel());
+        let r = runner.join().unwrap().unwrap();
+        assert!(!r.timed_out && r.code.is_none(), "{r:?}");
+        assert!(t0.elapsed() < Duration::from_secs(20));
+        SPEED_CANCEL.store(false, Relaxed);
+        assert!(!speed_test_cancel(), "nothing is running any more");
     }
 
     #[test]

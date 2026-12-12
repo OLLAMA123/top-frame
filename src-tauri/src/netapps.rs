@@ -52,7 +52,7 @@ impl QuotaMonitor {
 }
 
 /// One connection line: (pid, key, bytes in, bytes out).
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Conn {
     pub pid: u32,
     pub name: String,
@@ -206,18 +206,28 @@ impl Tracker {
         let Some(a) = snapshot() else { return vec![] };
         std::thread::sleep(std::time::Duration::from_secs_f64(secs));
         let Some(b) = snapshot() else { return vec![] };
-        let prev = counters(&a);
-        let mut by_pid: HashMap<u32, (String, u64)> = HashMap::new();
-        // Connections that were not there in the first reading count from their start.
-        for (pid, name, rx, tx) in deltas(&prev, &b) {
-            by_pid.entry(pid).or_insert_with(|| (name, 0)).1 += rx + tx;
-        }
-        let mut out: Vec<crate::tools::NetProc> =
-            by_pid.into_iter().map(|(pid, (name, n))| crate::tools::NetProc { name, pid, bps: n as f64 / secs }).collect();
-        out.sort_by(|a, b| b.bps.total_cmp(&a.bps));
-        out.truncate(6);
-        out
+        rates_between(&a, &b, secs, app_name)
     }
+}
+
+/// Per-app bytes per second between two readings. Only connections present in both count: a
+/// socket first seen in `b` carries its lifetime total, which is not traffic of this window.
+/// Processes are named with `name_of` (their bundle, not nettop's 15-character name) and rows
+/// are per app, so several helper processes of one app make one row.
+pub fn rates_between(a: &[Conn], b: &[Conn], secs: f64, name_of: impl Fn(u32, &str) -> String) -> Vec<crate::tools::NetProc> {
+    let prev = counters(a);
+    let known: Vec<Conn> = b.iter().filter(|c| prev.contains_key(&c.key)).cloned().collect();
+    let mut names: HashMap<u32, String> = HashMap::new();
+    let mut by_app: HashMap<String, (u32, u64)> = HashMap::new();
+    for (pid, name, rx, tx) in deltas(&prev, &known) {
+        let app = names.entry(pid).or_insert_with(|| name_of(pid, &name)).clone();
+        by_app.entry(app).or_insert((pid, 0)).1 += rx + tx;
+    }
+    let mut out: Vec<crate::tools::NetProc> =
+        by_app.into_iter().map(|(name, (pid, n))| crate::tools::NetProc { name, pid, bps: n as f64 / secs }).collect();
+    out.sort_by(|a, b| b.bps.total_cmp(&a.bps));
+    out.truncate(6);
+    out
 }
 
 #[cfg(test)]
@@ -270,6 +280,20 @@ tcp4 127.0.0.1:5000<->127.0.0.1:3000,10,10,
         let next = SAMPLE.replace(",500,60,", ",800,60,").replace(",400,40,", ",5,1,");
         let d = deltas(&prev, &parse(&next));
         assert_eq!(d, vec![(812, "Google Chrome H".to_string(), 300, 0), (812, "Google Chrome H".to_string(), 5, 1)]);
+    }
+
+    #[test]
+    fn top_network_names_apps_and_ignores_sockets_missing_from_the_first_reading() {
+        let before = ",bytes_in,bytes_out,\nGoogle Chrome H.812,900,100,\ntcp4 192.168.1.14:58955<->17.57.144.102:443,500,60,\n";
+        let after = ",bytes_in,bytes_out,\nGoogle Chrome H.812,1500,1100,\ntcp4 192.168.1.14:58955<->17.57.144.102:443,800,60,\n\
+tcp4 192.168.1.14:60000<->9.9.9.9:443,5000,1000,\n";
+        // Stands in for `app_name`: the 15-character nettop name becomes the bundle name.
+        let name_of = |_: u32, n: &str| if n == "Google Chrome H" { "Google Chrome".to_string() } else { n.to_string() };
+        let rows = rates_between(&parse(before), &parse(after), 1.5, name_of);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!((rows[0].name.as_str(), rows[0].pid), ("Google Chrome", 812));
+        // 300 bytes in the window on the known socket; the new socket's 6000 lifetime bytes are not counted.
+        assert_eq!(rows[0].bps, 200.0);
     }
 
     #[test]

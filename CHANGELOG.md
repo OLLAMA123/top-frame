@@ -4,7 +4,10 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
-## 2.4.0
+## 2.4.0 — Full Frame
+
+**One release for the whole day: the VPN in the dashboard, a page for the battery.** This rolls up
+the interim 2.3.1 to 2.3.4 builds (each was a fix for the one before it) into the version to install.
 
 **The VPN card tells you more, and the battery has a page of its own.**
 

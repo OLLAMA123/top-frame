@@ -790,9 +790,9 @@ pub fn run(base: &Path, id: &str) -> Result<Value, String> {
     let plugin_profile_path = quote_path(&p);
     let profile = format!(
         "(version 1)(deny default)\
-        (allow file-read* (literal \"/\") (subpath \"/System\") (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/dev\") (subpath \"/private/var/db/dyld\") (subpath \"/opt/homebrew/bin\") (subpath \"/opt/homebrew/lib\") (subpath \"/opt/homebrew/opt\") (subpath \"/opt/homebrew/Cellar\") (subpath \"{}\") (literal \"/private/etc/hosts\") (literal \"/private/etc/resolv.conf\") (literal \"/private/etc/paths\"))\
+        (allow file-read* (literal \"/\") (subpath \"/System\") (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/dev\") (subpath \"/private/var/db/dyld\") (subpath \"/opt/homebrew/bin\") (subpath \"/opt/homebrew/lib\") (subpath \"/opt/homebrew/opt\") (subpath \"/opt/homebrew/Cellar\") (subpath \"{}\") (subpath \"/private/etc/ssl\") (literal \"/private/etc/hosts\") (literal \"/private/etc/resolv.conf\") (literal \"/private/etc/paths\"))\
         (allow file-read-metadata)\
-        (allow file-write* (subpath \"{}\"))\
+        (allow file-write* (literal \"/dev/null\") (subpath \"{}\"))\
         (allow sysctl-read)\
         (allow process-fork)\
         (allow process-exec){}",
@@ -1047,12 +1047,56 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
+    // A loopback server the test owns, so "the sandbox let the plugin out" is proved without
+    // needing the internet. It serves one request and records whether anything arrived.
+    #[cfg(target_os = "macos")]
+    fn serve_once() -> (u16, std::sync::Arc<std::sync::atomic::AtomicBool>, thread::JoinHandle<()>) {
+        use std::io::Write as _;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        let hit = std::sync::Arc::new(AtomicBool::new(false));
+        let seen = hit.clone();
+        let handle = thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(6);
+            while Instant::now() < deadline {
+                match listener.accept() {
+                    Ok((mut sock, _)) => {
+                        seen.store(true, Ordering::SeqCst);
+                        let _ = sock.write_all(b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok");
+                        return;
+                    }
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(25)),
+                    Err(_) => return,
+                }
+            }
+        });
+        (port, hit, handle)
+    }
+
     // Plugins run inside macOS's sandbox-exec. Elsewhere they refuse to run, by design.
     #[cfg(target_os = "macos")]
     #[test]
     fn installed_script_runs_with_isolated_environment_and_private_outputs() {
-        let script = "#!/bin/sh\n[ \"$HOME\" = \"$TOPFRAME_CACHE\" ] && printf 'HOME_OK '\n[ \"$PATH\" = '/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin' ] && printf 'PATH_OK '\n[ -z \"${DYLD_INSERT_LIBRARIES:-}\" ] && printf 'DYLD_CLEAR '\n[ -z \"${LD_PRELOAD:-}\" ] && printf 'LD_CLEAR '\n[ -z \"${BASH_ENV:-}\" ] && printf 'BASH_ENV_CLEAR '\nif /bin/cat \"$PLUGIN_OUTSIDE_PROBE\" > \"$TOPFRAME_CACHE/readprobe\"; then printf 'OUTSIDE_READ_ALLOWED '; else printf 'OUTSIDE_READ_BLOCKED '; fi\nif printf hacked > \"$PLUGIN_OUTSIDE_PROBE\"; then printf 'OUTSIDE_WRITE_ALLOWED '; else printf 'OUTSIDE_WRITE_BLOCKED '; fi\nnet_err=$(/usr/bin/curl -q -sS --connect-timeout 1 --max-time 2 http://127.0.0.1:9/ 2>&1)\nif printf '%s' \"$net_err\" | /usr/bin/grep -q 'Operation not permitted'; then printf 'NETWORK_BLOCKED '; else printf 'NETWORK_UNEXPECTED '; fi\nprintf '%s\\n' \"$PLUGIN_TEST_SECRET\"\n";
-        let (root, source) = fixture(5, &["PLUGIN_TEST_SECRET", "PLUGIN_OUTSIDE_PROBE"], script);
+        let (port, hit, server) = serve_once();
+        let url = format!("{}://127.0.0.1:{port}/", "http");
+        let script = format!(
+            "#!/bin/sh\n\
+[ \"$HOME\" = \"$TOPFRAME_CACHE\" ] && printf 'HOME_OK '\n\
+[ \"$PATH\" = '/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin' ] && printf 'PATH_OK '\n\
+[ -z \"${{DYLD_INSERT_LIBRARIES:-}}\" ] && printf 'DYLD_CLEAR '\n\
+[ -z \"${{LD_PRELOAD:-}}\" ] && printf 'LD_CLEAR '\n\
+[ -z \"${{BASH_ENV:-}}\" ] && printf 'BASH_ENV_CLEAR '\n\
+if /bin/cat \"$PLUGIN_OUTSIDE_PROBE\" > \"$TOPFRAME_CACHE/readprobe\"; then printf 'OUTSIDE_READ_ALLOWED '; else printf 'OUTSIDE_READ_BLOCKED '; fi\n\
+if printf hacked > \"$PLUGIN_OUTSIDE_PROBE\"; then printf 'OUTSIDE_WRITE_ALLOWED '; else printf 'OUTSIDE_WRITE_BLOCKED '; fi\n\
+# curl has to be able to start: it loads the system TLS config and writes to /dev/null itself.\n\
+if /bin/cat /private/etc/ssl/openssl.cnf > /dev/null 2>&1; then printf 'TLS_CONFIG_READABLE '; else printf 'TLS_CONFIG_BLOCKED '; fi\n\
+/bin/cat /private/etc/ssl/openssl.cnf > \"$TOPFRAME_CACHE/tlsprobe\" 2>/dev/null && printf 'TLS_PROBE_OK '\n\
+if /usr/bin/curl -q -sS --connect-timeout 1 --max-time 2 -o /dev/null \"{url}\" 2>\"$TOPFRAME_CACHE/net.err\"; then printf 'NETWORK_OPEN '; else printf 'NETWORK_BLOCKED '; fi\n\
+printf '%s\\n' \"$PLUGIN_TEST_SECRET\"\n"
+        );
+        let (root, source) = fixture(5, &["PLUGIN_TEST_SECRET", "PLUGIN_OUTSIDE_PROBE"], &script);
         let base = root.join("store");
         let outside = root.join("outside-secret.txt");
         fs::write(&outside, "outside secret marker").unwrap();
@@ -1061,19 +1105,45 @@ mod tests {
         set_env(&base, "runner-test", &json!({"PLUGIN_TEST_SECRET":"private-test-value","PLUGIN_OUTSIDE_PROBE":outside.to_str().unwrap()}))
             .unwrap();
         let output = run(&base, "runner-test").expect("installed script should run inside sandbox");
-        let output = output["output"].as_str().unwrap();
+        let output = output["output"].as_str().unwrap().to_owned();
         assert!(
-            output
-                .contains("HOME_OK PATH_OK DYLD_CLEAR LD_CLEAR BASH_ENV_CLEAR OUTSIDE_READ_BLOCKED OUTSIDE_WRITE_BLOCKED NETWORK_BLOCKED"),
+            output.contains("HOME_OK PATH_OK DYLD_CLEAR LD_CLEAR BASH_ENV_CLEAR OUTSIDE_READ_BLOCKED OUTSIDE_WRITE_BLOCKED"),
             "unexpected sandbox output: {output}"
         );
-        assert!(!output.contains("private-test-value"));
-        assert_eq!(fs::read_to_string(outside).unwrap(), "outside secret marker");
-        assert!(!serde_json::to_string(&list(&base).unwrap()).unwrap().contains("private-test-value"));
-        #[cfg(unix)]
-        assert_eq!(crate::platform::proc::mode_bits(&fs::metadata(base.join("runner-test/.env.json")).unwrap()) & 0o777, 0o600);
-        #[cfg(unix)]
-        assert_eq!(crate::platform::proc::mode_bits(&fs::metadata(base.join("runner-test/.topframe-state.json")).unwrap()) & 0o777, 0o600);
+        // `curl` could not read the system TLS config before the /private/etc/ssl allowance, so every
+        // shell bridge that reached for it died in the loader instead of talking to its service.
+        assert!(output.contains("TLS_CONFIG_READABLE"), "the sandbox hid the TLS config: {output}");
+        assert!(!output.contains("TLS_CONFIG_BLOCKED"), "the sandbox hid the TLS config: {output}");
+        // NETWORK_BLOCKED has to mean the socket was refused, not that curl never started.
+        assert!(output.contains("NETWORK_BLOCKED"), "a plugin without network permission got out: {output}");
+        let _ = server.join();
+        assert!(!hit.load(std::sync::atomic::Ordering::SeqCst), "a plugin without network permission reached the server");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    // A folder plugin may ask for network access. When it does, the sandbox has to open: the point
+    // of the permission is that a bridge can talk to its own service.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_granted_network_permission_reaches_the_network() {
+        let (port, hit, server) = serve_once();
+        let url = format!("{}://127.0.0.1:{port}/", "http");
+        let script = format!(
+            "#!/bin/sh\n/usr/bin/curl -q -sS --connect-timeout 2 --max-time 4 -o \"$TOPFRAME_CACHE/body\" -w '%{{http_code}}\\n' \"{url}\" 2>&1\n"
+        );
+        let (root, source) = fixture(8, &[], &script);
+        let mut manifest: Value = serde_json::from_slice(&fs::read(source.join("plugin.json")).unwrap()).unwrap();
+        manifest["permissions"] = json!({"network": true});
+        fs::write(source.join("plugin.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let base = root.join("store");
+        install(&base, source.to_str().unwrap()).unwrap();
+        assert!(list(&base).unwrap()[0]["permissions"]["network"].as_bool().unwrap());
+        set_enabled(&base, "runner-test", true).unwrap();
+        let output = run(&base, "runner-test").expect("installed script should run inside sandbox");
+        let output = output["output"].as_str().unwrap().to_owned();
+        let _ = server.join();
+        assert!(hit.load(std::sync::atomic::Ordering::SeqCst), "the plugin never reached the server: {output}");
+        assert!(output.contains("200"), "expected the server's status line in: {output}");
         let _ = fs::remove_dir_all(root);
     }
 

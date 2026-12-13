@@ -102,6 +102,18 @@ directory and no network permission by default. Environment values can be set on
 declared in the manifest. The health inspector shows elapsed time, exit status and recent stderr.
 Time-limited plugins pause until you enable them again.
 
+What the sandbox allows, so a script can be written against it:
+
+- reads of the system paths a shell tool needs (`/usr`, `/bin`, `/sbin`, `/System`, `/dev`, the
+  Homebrew prefixes, the plugin's own folder, `/private/etc/ssl` and the resolver and hosts files)
+- writes only to the plugin's cache directory and to `/dev/null`, so `2>/dev/null` is fine but
+  nothing outside the cache is — that includes your home folder and `/tmp`
+- sockets only when the manifest asks for `permissions.network`, and that covers loopback too; a
+  bridge that talks to its own local service still has to declare it
+
+On Linux and Windows there is no `sandbox-exec`, so plugins refuse to run there rather than running
+unsandboxed; `topframe plugin run` says so.
+
 Print the menu bar text first — it is drawn as-is, clipped at 24 characters. A line that is exactly
 `---` begins the dropdown; every other line is a row, and at most 250 rows are drawn. Top Frame supports
 dashboard output, native menu bar text and HTTP(S) links from xbar-style rows. You can retain

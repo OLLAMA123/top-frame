@@ -15,6 +15,15 @@ one block of 0.x releases.
   out when the pack is neither charging nor discharging.
 - The pack temperature comes from the battery temperature sensor when macOS does not publish one on
   the battery itself, instead of the row going missing.
+- Plugins that shell out to `curl` could not run at all: the sandbox's read list left out
+  `/private/etc/ssl`, so curl died loading `openssl.cnf` before it ever reached the network. The
+  system TLS config is readable now, which is what the network permission has been promising.
+- `2>/dev/null` failed with "Operation not permitted" in every plugin, because only the cache
+  directory was writable. `/dev/null` is writable now, so the usual shell idiom works.
+- The sandbox test that was supposed to prove the network permission blocks a plugin only proved
+  that curl had failed to start: it grepped for "Operation not permitted" and got it from the TLS
+  loader, not from the socket. It now runs a loopback server the test owns, asserts a plugin
+  without the permission never reaches it, and a plugin with it gets the server's reply.
 
 ## 2.5.0 — the battery
 

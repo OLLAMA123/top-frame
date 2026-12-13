@@ -4,6 +4,19 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.3.0
+
+**VPN status.** A menu bar stat for the VPN, with the exit location.
+
+### Added
+
+- `VPN` menu bar module: `ON` with the exit country code while a tunnel carries the default route,
+  `OFF` when none does. The tooltip names the interface, its address and the approximate city.
+- Settings › Network › VPN exit location (on by default): while a tunnel is up and the VPN stat or the
+  dashboard is visible, asks ipinfo.io for the approximate city and country every 15 minutes.
+  The value is dropped when the tunnel ends.
+- The dashboard's VPN number shows the same location next to the interface and address.
+
 ## 2.2.0
 
 **Scheduled power.** Power off or restart at a clock time, like the lid action but on a schedule.

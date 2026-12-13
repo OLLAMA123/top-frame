@@ -501,6 +501,19 @@ fn latest_tag_via_redirect() -> Option<String> {
     None
 }
 
+/// The public IP's approximate location as "City, CC", for the VPN stat. One HTTPS request,
+/// made only while a tunnel is up and the stat or the dashboard can be seen.
+pub fn vpn_location() -> Option<String> {
+    let body = run_timeout("/usr/bin/curl", &["-q", "-fsS", "-m", "8", "-H", "User-Agent: TopFrame", "https://ipinfo.io/json"], 10)?;
+    let j: serde_json::Value = serde_json::from_str(body.trim()).ok()?;
+    let country = j.get("country")?.as_str()?.trim();
+    if country.len() != 2 {
+        return None;
+    }
+    let city = j.get("city").and_then(|c| c.as_str()).unwrap_or("").trim();
+    Some(if city.is_empty() { country.to_string() } else { format!("{city}, {country}") })
+}
+
 /// Latest release's tag and JSON from GitHub. `args` are the curl options before the URL. On the
 /// beta channel that is the newest release of any kind (pre-releases included, drafts never).
 fn latest_release(args: &[&str], secs: u64, unreachable: &str) -> Result<(String, Value), String> {

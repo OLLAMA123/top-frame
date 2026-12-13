@@ -33,7 +33,7 @@ const MAIN: &str = "main";
 /// The hide/reveal chevron.
 pub const CHEVRON: &str = "chevron";
 
-const LABELS: [(&str, &str); 18] = [
+const LABELS: [(&str, &str); 19] = [
     ("cpu", "CPU"),
     ("mem", "RAM"),
     ("gpu", "GPU"),
@@ -52,6 +52,7 @@ const LABELS: [(&str, &str); 18] = [
     ("today", "TODAY"),
     ("load", "LOAD"),
     ("privacy", ""),
+    ("vpn", "VPN"),
 ];
 
 /// Everything besides the samples that a face can depend on.
@@ -67,6 +68,8 @@ pub struct Ctx {
     pub awake: Option<Option<u64>>,
     /// (camera, microphone) in use by some app, for the privacy indicator.
     pub privacy: (bool, bool),
+    /// The VPN's exit location, when it is known: "City, CC".
+    pub vpn_geo: Option<String>,
 }
 
 /// Dimble-style extras: launchers, buttons and separators with their own item even in the
@@ -431,6 +434,18 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
                 }
             }
         },
+        "vpn" => match &s.vpn {
+            Some((iface, ip)) => {
+                let place = ctx.vpn_geo.clone();
+                let code = place.as_deref().and_then(country_code).unwrap_or_else(|| "ON".into());
+                let mut tip = format!("VPN on {iface} ({ip})");
+                if let Some(p) = &place {
+                    tip += &format!(" · exit {p}");
+                }
+                Face { parts: vec![block(cfg, "VPN", code, "")], tip }
+            }
+            None => Face { parts: vec![block(cfg, "VPN", "OFF".into(), "")], tip: "No VPN tunnel on the default route".into() },
+        },
         "airdrop" => Face { parts: vec![Part::Value { text: "AirDrop".into(), reserve: "" }], tip: "Open AirDrop".into() },
         "lock" => Face { parts: vec![Part::Value { text: "Lock".into(), reserve: "" }], tip: "Lock the screen".into() },
         m if m.starts_with("sep:") => Face { parts: vec![Part::Rule(cfg.sep_opacity.clamp(10, 100) as u8)], tip: String::new() },
@@ -621,6 +636,12 @@ fn double_click_time() -> Duration {
 
 fn double_click(last: Option<Instant>, now: Instant, within: Duration) -> bool {
     last.is_some_and(|t| now.saturating_duration_since(t) <= within)
+}
+
+/// The two-letter country at the end of "City, CC", for a compact menu bar label.
+fn country_code(place: &str) -> Option<String> {
+    let code = place.rsplit(", ").next()?.trim();
+    (code.len() == 2 && code.chars().all(|c| c.is_ascii_alphabetic())).then(|| code.to_ascii_uppercase())
 }
 
 fn face_for(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ctx) -> Face {
@@ -1036,6 +1057,17 @@ mod tests {
         let busy = Ctx { privacy: (true, true), ..Ctx::default() };
         assert!(matches!(&face("privacy", &cfg, &snap(), &view(None), &busy).parts[0], Part::Value { text, .. } if text == "● CAM · MIC"));
         assert!(matches!(face("sep:1", &cfg, &snap(), &view(None), &ctx).parts[0], Part::Rule(30)));
+        // vpn: a tunnel on the route shows the exit country once known, OFF otherwise
+        assert!(matches!(&face("vpn", &cfg, &snap(), &view(None), &ctx).parts[0], Part::Mini { value, .. } if value == "OFF"));
+        let mut up = snap();
+        up.vpn = Some(("utun4".into(), "100.64.0.2".into()));
+        let geo = Ctx { vpn_geo: Some("Zurich, CH".into()), ..Ctx::default() };
+        assert!(matches!(&face("vpn", &cfg, &up, &view(None), &geo).parts[0], Part::Mini { value, .. } if value == "CH"));
+        assert!(face("vpn", &cfg, &up, &view(None), &ctx).tip.contains("utun4"));
+        assert!(face("vpn", &cfg, &up, &view(None), &geo).tip.contains("Zurich, CH"));
+        assert_eq!(country_code("Zurich, CH").as_deref(), Some("CH"));
+        assert_eq!(country_code("ch").as_deref(), Some("CH"));
+        assert_eq!(country_code("Tokyo, JP1"), None);
         for m in ["date", "today", "load"] {
             assert!(!face(m, &cfg, &snap(), &view(None), &ctx).parts.is_empty(), "{m}");
         }

@@ -9,9 +9,9 @@ use std::{
 };
 
 /// Modules that can appear in the menu bar, in the order the settings list them.
-pub const MODULES: [&str; 18] = [
+pub const MODULES: [&str; 19] = [
     "cpu", "mem", "gpu", "disk", "net", "batt", "ping", "temp", "wifi", "clock", "timer", "awake", "power", "fan", "date", "today", "load",
-    "privacy",
+    "privacy", "vpn",
 ];
 /// Widget styles a module can be drawn with. `auto` picks the module's default. `pie` is a filled
 /// wedge (Stats' pie chart); `status` is PingBar's coloured dot and loss ring (ping only).
@@ -466,6 +466,8 @@ pub struct Settings {
     /// password, like any DNS change).
     pub dns_auto_revert: bool,
     pub public_ip: bool,
+    /// Look up the public IP's approximate city and country for the VPN stat (ipinfo.io).
+    pub vpn_geo: bool,
     pub paused: bool,
     /// Show a Dock icon (off by default, like Stats).
     pub dock_icon: bool,
@@ -539,6 +541,7 @@ impl Default for Settings {
             captive_check: true,
             dns_auto_revert: false,
             public_ip: false,
+            vpn_geo: true,
             paused: false,
             dock_icon: false,
             material: "solid".into(),

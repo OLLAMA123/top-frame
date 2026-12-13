@@ -130,6 +130,8 @@ pub struct AppState {
     mcp_detail_until: AtomicU64,
     lid: Mutex<LidRt>,
     schedule: Mutex<ScheduleRt>,
+    /// The VPN stat's last exit location, when it was looked up, and whether one is in flight.
+    vpn_geo: Mutex<VpnGeo>,
     /// Last sleep state sent to the power helper, and when (`None`: unknown, send again).
     nosleep: Mutex<Option<(bool, Instant)>>,
     helper_starting: AtomicBool,
@@ -1903,6 +1905,42 @@ fn in_schedule(a: &AwakeSettings, weekday: u8, minute: u32) -> bool {
     }
 }
 
+/// The VPN stat's exit location: looked up only while a tunnel is up and the module is shown.
+#[derive(Default)]
+struct VpnGeo {
+    value: Option<String>,
+    at: Option<Instant>,
+    busy: bool,
+}
+
+/// One lookup every 15 minutes while it can be seen; the value is dropped when the tunnel ends.
+fn vpn_geo_tick(app: &AppHandle, st: &AppState, cfg: &Settings, s: &stats::Snapshot) {
+    let wanted = st.ui_open.load(Relaxed) > 0 || cfg.bar.iter().any(|m| m == "vpn");
+    if !cfg.vpn_geo || s.vpn.is_none() || !wanted {
+        lock(&st.vpn_geo).value = None;
+        return;
+    }
+    {
+        let mut g = lock(&st.vpn_geo);
+        if g.busy || g.at.is_some_and(|t| t.elapsed() < Duration::from_secs(900)) {
+            return;
+        }
+        g.busy = true;
+    }
+    let a = app.clone();
+    thread::spawn(move || {
+        let found = tools::vpn_location();
+        let st = a.state::<AppState>();
+        {
+            let mut g = lock(&st.vpn_geo);
+            g.value = found;
+            g.at = Some(Instant::now());
+            g.busy = false;
+        }
+        st.wake();
+    });
+}
+
 /// Once per sampler tick: sessions that ran out, the battery and heat limits and the triggers.
 fn awake_tick(app: &AppHandle, st: &AppState, cfg: &Settings, snap: &stats::Snapshot, timer_on: bool, privacy: (bool, bool)) {
     // The mode's session ended on its own (the battery floor was reached, or the app was told to
@@ -2447,7 +2485,9 @@ fn spawn_sampler(app: AppHandle) {
                         prev_captive.clone_from(&view.captive.state);
                     }
                     let awake = awake_on(&st).then(|| awake_left(&st));
-                    let ctx = bar::Ctx { timer, hide_open: hide::mode() != hide::Mode::Hidden, clock: bar::clock(&cfg), awake, privacy };
+                    vpn_geo_tick(&a, &st, &cfg, &snap);
+                    let vpn_geo = lock(&st.vpn_geo).value.clone();
+                    let ctx = bar::Ctx { timer, hide_open: hide::mode() != hide::Mode::Hidden, clock: bar::clock(&cfg), awake, privacy, vpn_geo };
                     refresh(&a, &st, &cfg, snap, view, ctx);
                 }
                 if !powerbank_on(&st) && cost != modes::Cost::Minimal && watched.elapsed() >= Duration::from_secs(20) {
@@ -3392,6 +3432,8 @@ struct Dash {
     lid: LidView,
     /// Pomodoro rounds while they run.
     pomodoro: Option<Pomo>,
+    /// The VPN's exit location, when it is known: "City, CC".
+    vpn_geo: Option<String>,
 }
 
 /// `TOPFRAME_DEBUG=1` logs UI calls, which is how a headless run proves the web view loaded.
@@ -4206,6 +4248,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 hide: hide::mode(),
                 lid: lid_view(&st),
                 pomodoro: *lock(&st.pomo),
+                vpn_geo: lock(&st.vpn_geo).value.clone(),
             })
         }
         // ---- 0.16: the Mac toolbox, network tools, media, exports
@@ -4793,6 +4836,7 @@ pub fn run() {
                 mcp_detail_until: AtomicU64::new(0),
                 lid: Mutex::new(LidRt::default()),
                 schedule: Mutex::new(ScheduleRt::load(&data_dir.join("schedule-state.json"))),
+                vpn_geo: Mutex::new(VpnGeo::default()),
                 nosleep: Mutex::new(None),
                 helper_starting: AtomicBool::new(false),
                 alerts: Mutex::new(alerts::Engine::default()),

@@ -130,8 +130,11 @@ pub struct AppState {
     mcp_detail_until: AtomicU64,
     lid: Mutex<LidRt>,
     schedule: Mutex<ScheduleRt>,
-    /// The VPN stat's last exit location, when it was looked up, and whether one is in flight.
+    /// The VPN stat's last exit location and public IP, when they were looked up, and whether a
+    /// lookup is in flight.
     vpn_geo: Mutex<VpnGeo>,
+    /// The tunnel (interface, address) and when it took the default route: how long it has been up.
+    vpn_since: Mutex<Option<(String, String, Instant)>>,
     /// Last sleep state sent to the power helper, and when (`None`: unknown, send again).
     nosleep: Mutex<Option<(bool, Instant)>>,
     helper_starting: AtomicBool,
@@ -1908,7 +1911,10 @@ fn in_schedule(a: &AwakeSettings, weekday: u8, minute: u32) -> bool {
 /// The VPN stat's exit location: looked up only while a tunnel is up and the module is shown.
 #[derive(Default)]
 struct VpnGeo {
+    /// "City, CC".
     value: Option<String>,
+    /// The public IP the lookup saw, which is the exit address while a tunnel carries the route.
+    ip: Option<String>,
     at: Option<Instant>,
     busy: bool,
 }
@@ -1916,7 +1922,9 @@ struct VpnGeo {
 /// One lookup every 15 minutes while it can be seen; the value is dropped when the tunnel ends.
 fn vpn_geo_tick(app: &AppHandle, st: &AppState, cfg: &Settings, s: &stats::Snapshot) {
     if !cfg.vpn_geo || s.vpn.is_none() {
-        lock(&st.vpn_geo).value = None;
+        let mut g = lock(&st.vpn_geo);
+        g.value = None;
+        g.ip = None;
         return;
     }
     {
@@ -1932,7 +1940,8 @@ fn vpn_geo_tick(app: &AppHandle, st: &AppState, cfg: &Settings, s: &stats::Snaps
         let st = a.state::<AppState>();
         {
             let mut g = lock(&st.vpn_geo);
-            g.value = found;
+            g.value = found.as_ref().map(|(place, _)| place.clone());
+            g.ip = found.and_then(|(_, ip)| ip);
             g.at = Some(Instant::now());
             g.busy = false;
         }
@@ -2342,6 +2351,14 @@ fn spawn_sampler(app: AppHandle) {
                     // Drains whatever the system frameworks autorelease on this run-loop-less thread.
                     let snap = crate::platform::proc::autorelease(|| sampler.tick(&want));
                     *st.snap.write().unwrap_or_else(|e| e.into_inner()) = snap.clone();
+                    // How long the tunnel has carried the default route: reset when it changes.
+                    {
+                        let mut since = lock(&st.vpn_since);
+                        let same = matches!((&snap.vpn, since.as_ref()), (Some((i, a)), Some((si, sa, _))) if i == si && a == sa);
+                        if !same {
+                            *since = snap.vpn.as_ref().map(|(i, a)| (i.clone(), a.clone(), Instant::now()));
+                        }
+                    }
                     on_battery = snap.battery.as_ref().is_some_and(|b| !b.on_ac && !b.charging);
                     if !quiet {
                         let metered = snap.wifi.as_ref().and_then(|w| w.ssid.as_ref()).is_some_and(|name| cfg.metered_wifi.contains(name));
@@ -3437,6 +3454,11 @@ struct Dash {
     pomodoro: Option<Pomo>,
     /// The VPN's exit location, when it is known: "City, CC".
     vpn_geo: Option<String>,
+    /// The public IP behind it, and how long the tunnel has carried the default route.
+    vpn_ip: Option<String>,
+    vpn_up_s: Option<u64>,
+    /// The tunnel's MTU, from the interface list.
+    vpn_mtu: Option<u32>,
 }
 
 /// `TOPFRAME_DEBUG=1` logs UI calls, which is how a headless run proves the web view loaded.
@@ -4226,6 +4248,11 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let ping = lock(&st.ping).view();
             let cfg = lock(&st.cfg).clone();
             let best_ping_target = network_tools::best_target(&ping).map(|p| p.host.clone());
+            // The tunnel's own numbers, read off the snapshot before it is moved into the reply.
+            let vpn_up_s = snap.vpn.as_ref().and_then(|(i, a)| {
+                lock(&st.vpn_since).as_ref().filter(|(si, sa, _)| (si, sa) == (i, a)).map(|(_, _, at)| at.elapsed().as_secs())
+            });
+            let vpn_mtu = snap.vpn.as_ref().and_then(|(i, _)| snap.ifaces.iter().find(|f| &f.name == i).and_then(|f| f.mtu));
             to_json(Dash {
                 platform: crate::platform::capabilities(),
                 snap,
@@ -4252,6 +4279,9 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 lid: lid_view(&st),
                 pomodoro: *lock(&st.pomo),
                 vpn_geo: lock(&st.vpn_geo).value.clone(),
+                vpn_ip: lock(&st.vpn_geo).ip.clone(),
+                vpn_up_s,
+                vpn_mtu,
             })
         }
         // ---- 0.16: the Mac toolbox, network tools, media, exports
@@ -4840,6 +4870,7 @@ pub fn run() {
                 lid: Mutex::new(LidRt::default()),
                 schedule: Mutex::new(ScheduleRt::load(&data_dir.join("schedule-state.json"))),
                 vpn_geo: Mutex::new(VpnGeo::default()),
+                vpn_since: Mutex::new(None),
                 nosleep: Mutex::new(None),
                 helper_starting: AtomicBool::new(false),
                 alerts: Mutex::new(alerts::Engine::default()),

@@ -436,14 +436,14 @@ mod tests {
         assert_eq!(parse_whole_disks(plist), vec!["disk4", "disk6"]);
         assert!(parse_whole_disks("").is_empty());
         let ifs = vec![
-            crate::stats::Iface { name: "en0".into(), ips: vec!["192.168.1.2".into()] },
-            crate::stats::Iface { name: "utun4".into(), ips: vec!["fd7a::1".into(), "100.101.1.2".into()] },
+            crate::stats::Iface { name: "en0".into(), ips: vec!["192.168.1.2".into()], ..Default::default() },
+            crate::stats::Iface { name: "utun4".into(), ips: vec!["fd7a::1".into(), "100.101.1.2".into()], ..Default::default() },
         ];
         assert_eq!(vpn_on_route(&ifs, Some("utun4")), Some(("utun4".into(), "100.101.1.2".into())));
         assert_eq!(vpn_on_route(&ifs, Some("en0")), None);
         assert_eq!(vpn_on_route(&ifs[..1], Some("en0")), None);
         let mut two = ifs.clone();
-        two.push(crate::stats::Iface { name: "utun5".into(), ips: vec!["10.8.0.2".into()] });
+        two.push(crate::stats::Iface { name: "utun5".into(), ips: vec!["10.8.0.2".into()], ..Default::default() });
         assert_eq!(vpn_on_route(&two, Some("utun5")), Some(("utun5".into(), "10.8.0.2".into())), "the tunnel on the route, not the first");
     }
 

@@ -693,3 +693,13 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 
 /* A portable build hides the controls that need macOS (see platformNote in app.js). */
 .portable [data-mac] { display: none !important; }
+
+/* Settings › Battery: the charge as one big number with a fill bar. */
+.battb { display: grid; gap: 10px; padding: 6px 2px 2px; }
+.battpct { font-size: 46px; font-weight: 700; letter-spacing: -1.5px; line-height: 1; font-variant-numeric: tabular-nums; }
+.battbar { height: 10px; border-radius: 99px; background: rgba(127, 127, 127, 0.2); overflow: hidden; }
+.battbar > i { display: block; height: 100%; width: 0; border-radius: 99px; background: var(--batt-a, #34c759); transition: width 0.4s ease; }
+.battbar.low > i { background: var(--batt-b, #ff9f0a); }
+.battstate { font-size: 13px; color: var(--fg2); }
+.battb .kv { margin-top: 2px; }
+.group .kv + .sub { margin-top: 8px; }

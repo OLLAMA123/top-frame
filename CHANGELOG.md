@@ -4,6 +4,24 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.4.0
+
+**The VPN card tells you more, and the battery has a page of its own.**
+
+### Added
+
+- The VPN card now shows the tunnel address, the exit location, the public IP, the tunnel's MTU and
+  how long it has been connected. All of it comes from data already read: the address and MTU from
+  the interface list, the city and public IP from the lookup that already ran.
+- A Battery section in Settings: the charge as one big number with a fill bar, the time to full or
+  left, the adapter and system power, the pack temperature, and the health, condition, cycle count,
+  design capacity and rated voltage. The charge limit lives there too, next to the numbers it
+  affects. It reads live while the page is open.
+
+### Fixed
+
+- The battery page's charge limit no longer repeats the active limit twice.
+
 ## 2.3.4
 
 **The VPN card is never blind.** The tunnels are read while the dashboard is open even in the

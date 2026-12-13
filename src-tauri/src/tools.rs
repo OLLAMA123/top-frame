@@ -503,7 +503,8 @@ fn latest_tag_via_redirect() -> Option<String> {
 
 /// The public IP's approximate location as "City, CC", for the VPN stat. One HTTPS request,
 /// made only while a tunnel is up and the stat or the dashboard can be seen.
-pub fn vpn_location() -> Option<String> {
+/// The exit location ("City, CC") and the public IP, from the same `ipinfo.io` answer.
+pub fn vpn_location() -> Option<(String, Option<String>)> {
     let body = run_timeout("/usr/bin/curl", &["-q", "-fsS", "-m", "8", "-H", "User-Agent: TopFrame", "https://ipinfo.io/json"], 10)?;
     let j: serde_json::Value = serde_json::from_str(body.trim()).ok()?;
     let country = j.get("country")?.as_str()?.trim();
@@ -511,7 +512,9 @@ pub fn vpn_location() -> Option<String> {
         return None;
     }
     let city = j.get("city").and_then(|c| c.as_str()).unwrap_or("").trim();
-    Some(if city.is_empty() { country.to_string() } else { format!("{city}, {country}") })
+    let place = if city.is_empty() { country.to_string() } else { format!("{city}, {country}") };
+    let ip = j.get("ip").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    Some((place, ip))
 }
 
 /// Latest release's tag and JSON from GitHub. `args` are the curl options before the URL. On the

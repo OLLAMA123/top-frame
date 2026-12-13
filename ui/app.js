@@ -552,7 +552,7 @@
         ["gift", "--temp-a", pref("lights", "") === "on" ? "Christmas lights: on" : "Christmas lights: off", "", () => { const on = pref("lights", "") !== "on"; setPref("lights", on ? "on" : ""); applyTheme(); toast(on ? "Christmas lights on" : "Christmas lights off"); }, "twinkle festive holiday xmas string lights"],
       sec("appearance", "Appearance", "palette", "--gpu-b"), sec("keys", "Shortcuts", "keyboard", "--misc-a"),
       sec("general", "General", "sliders", "--misc-a"), sec("dashboard", "Dashboard", "gauge", "--net-a"), sec("menubar", "Menu bar", "menubar", "--cpu-a"),
-      sec("awake", "Keep awake", "power", "--temp-b"), sec("hide", "Hide icons", "eyeoff", "--gpu-b"), sec("alerts", "Alerts", "bell", "--temp-a"),
+      sec("awake", "Keep awake", "power", "--temp-b"), sec("battery", "Battery", "batt", "--batt-a"), sec("hide", "Hide icons", "eyeoff", "--gpu-b"), sec("alerts", "Alerts", "bell", "--temp-a"),
       sec("ping", "Network", "activity", "--ping-a"), sec("lid", "Lid action", "laptop", "--gpu-a"), sec("about", "About", "info", "--misc-a"),
       ["power", "--temp-a", "Quit Top Frame", "", () => call("quit")],
     ];
@@ -942,14 +942,21 @@
 
   /** One card per module; a card unticked in Customize (class "off") is not updated at all. */
   /** The VPN card: on or off, the tunnel behind the default route, and the exit location. */
+  /** Days for a long connection, hours and minutes under it. */
+  const durLong = (s) => (s >= 86_400 ? `${Math.floor(s / 86_400)}d ${Math.floor((s % 86_400) / 3600)}h` : dur(s));
   function updateVpnCard(d) {
-    const s = d.snap, v = s.vpn, place = d.vpn_geo;
+    const s = d.snap, v = s.vpn, place = d.vpn_geo, ip = d.vpn_ip, mtu = d.vpn_mtu, up = d.vpn_up_s;
     ov.vpn.hidden = false;
     set($(".cv", ov.vpn), v ? "On" : "Off");
-    swap(ov.vpn.body, JSON.stringify([v, place]), () => {
+    swap(ov.vpn.body, JSON.stringify([v, place, ip, mtu, up == null ? null : Math.floor(up / 60)]), () => {
       const rows = [["Status", v ? "Connected" : "Not connected"]];
-      if (v) { rows.push(["Interface", v[0]], ["Address", v[1]]); }
-      if (v && place) rows.push(["Exit location", place]);
+      if (v) {
+        rows.push(["Interface", v[0]], ["Tunnel address", v[1]]);
+        if (place) rows.push(["Exit location", place]);
+        if (ip) rows.push(["Public IP", ip]);
+        if (mtu) rows.push(["MTU", `${mtu} bytes`]);
+        if (up != null) rows.push(["Connected for", durLong(up)]);
+      }
       const l = listEl(rows);
       if (v && !place) l.append(el("div", "sub", "The exit location follows the public IP; the lookup runs every 15 minutes while a tunnel is up."));
       if (!v) l.append(el("div", "sub", "A VPN shows here while its tunnel carries the default route."));
@@ -1705,6 +1712,7 @@
   // [id, title, icon, tile colour, lead]
   const SECTIONS = [
     ["general", "General", "sliders", "#8e8e93", "Start-up, updates and units."],
+    ["battery", "Battery", "batt", "#34c759", "Charge, health, cycles, temperature and the charge limit in one place."],
     ["appearance", "Appearance", "palette", "#ff2d55", "Themes, accent colour, text size and density."],
     ["dashboard", "Dashboard", "gauge", "#30b0c7", "Simple numbers or detailed cards, and what each one shows."],
     ["menubar", "Menu bar", "menubar", "#0a84ff", "What shows in the menu bar and how it looks."],
@@ -2381,7 +2389,7 @@
     ];
   }
 
-  const BUILDERS = { general: generalGroups, appearance: appearanceGroups, keys: keyGroups, dashboard: dashboardGroups, menubar: menuBarGroups, ping: pingGroups, alerts: alertsGroups, awake: awakeGroups, powerbank: powerbankGroups, lid: lidGroups, schedule: scheduleGroups, hide: hideGroups, dvr: dvrGroups, plugins: pluginGroups, about: aboutGroups };
+  const BUILDERS = { general: generalGroups, appearance: appearanceGroups, keys: keyGroups, dashboard: dashboardGroups, menubar: menuBarGroups, ping: pingGroups, alerts: alertsGroups, awake: awakeGroups, powerbank: powerbankGroups, lid: lidGroups, schedule: scheduleGroups, hide: hideGroups, dvr: dvrGroups, plugins: pluginGroups, battery: batteryGroups, about: aboutGroups };
 
   const SECTION_FIELDS = {
     general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks"], dashboard: ["dvr_enabled", "agent_history", "leak_hours", "ui_keep_s"],
@@ -2397,6 +2405,71 @@
     (sectionPrefKeys[id] || []).forEach((key) => setPref(key, defaults[key]));
     if (sectionPrefKeys[id]) { applyTheme(); applyMotion(); } // a reset is visible at once, not on the next tick (#79)
     if (refresh) saveNow().then(() => refresh());
+  }
+
+  /** Battery, one page: the charge read live, the pack's health, and the charge limit. */
+  function batteryGroups() {
+    const pctEl = el("div", "battpct"), bar = el("div", "battbar"), fill = el("i"), state = el("div", "battstate"), flow = el("div", "kv");
+    bar.append(fill);
+    const panel = el("div", "battb"); panel.append(pctEl, bar, state, flow);
+    const charge = group("Charge", panel);
+    const healthRows = el("div", "kv"), healthNote = el("div", "sub"); healthNote.style.marginTop = "10px";
+    const health = group("Health", healthRows, healthNote);
+
+    // The same charge-limit RPC as the Tools card: macOS holds the limit after Top Frame quits.
+    const limRow = el("div", "pill"), limMsg = el("div", "msg");
+    const limNote = el("div", "sub", "Stops charging at the level you pick, and macOS keeps it after Top Frame quits. 80% suits a Mac that stays plugged in.");
+    const limit = group("Charge limit", limRow, limMsg, limNote);
+    const drawLimit = (r) => {
+      limMsg.className = "msg";
+      if (!ok(r)) { say(limMsg, r); return; }
+      if (!r.supported) { limMsg.textContent = "This Mac has no charge limit (a Mac laptop with macOS 26.4 or later has one)."; limRow.replaceChildren(); return; }
+      limRow.replaceChildren(...r.limits.map((l) => btn(l >= 100 ? "Off" : l + "%", async (b) => {
+        b.disabled = true; const q = await call("charge_set", { limit: l }); b.disabled = false;
+        if (ok(q)) { drawLimit(q); toast(l >= 100 ? "Charge limit off" : "Charge limit " + l + "%"); } else say(limMsg, q);
+      }, l === r.limit ? "primary" : "")), ...(r.limit < 100 ? [btn("Charge to 100% once", async (b) => {
+        b.disabled = true; const q = await call("charge_full"); b.disabled = false;
+        if (ok(q)) toast("Charging to 100% this time"); else say(limMsg, q);
+      })] : []));
+      limMsg.textContent = "";
+    };
+    limMsg.textContent = "Reading the charge limit…"; call("charge_get").then(drawLimit);
+
+    const draw = (d) => {
+      const b = d && d.snap && d.snap.battery;
+      if (!b) {
+        pctEl.textContent = "—"; state.textContent = "No battery on this Mac."; fill.style.width = "0%";
+        flow.replaceChildren(); healthRows.replaceChildren(); healthNote.textContent = "";
+        return;
+      }
+      pctEl.textContent = pct(b.percent);
+      fill.style.width = Math.max(0, Math.min(100, b.percent)) + "%";
+      bar.classList.toggle("low", !b.plugged && b.percent <= 20);
+      state.textContent = b.full ? "Charged" : b.charging ? (b.minutes != null ? "Charging · " + hm(b.minutes) + " to full" : "Charging")
+        : b.plugged && !b.on_ac ? "Plugged in · holding the limit" : b.plugged ? "Plugged in" : b.minutes != null ? "On battery · " + hm(b.minutes) + " left" : "On battery";
+      flow.replaceChildren(...kvEl([
+        b.adapter_watts ? ["Adapter", b.adapter_watts + " W"] : null,
+        b.watts != null ? ["System power", b.watts.toFixed(1) + " W"] : null,
+        b.temp_c != null ? ["Pack temperature", tmp(b.temp_c)] : null,
+      ]).childNodes);
+      healthRows.replaceChildren(...kvEl([
+        b.health != null ? ["Health", pct(b.health)] : null,
+        b.health != null ? ["Condition", b.health >= 80 ? "Normal" : "Service recommended"] : null,
+        b.cycles != null ? ["Cycles", b.cycles + (b.design_cycles ? " of " + b.design_cycles : "")] : null,
+        b.design_mah ? ["Design capacity", b.design_mah.toLocaleString() + " mAh"] : null,
+        b.design_mv ? ["Rated voltage", (b.design_mv / 1000).toFixed(1) + " V"] : null,
+      ]).childNodes);
+      healthNote.textContent = b.health != null
+        ? "Health is the pack's maximum capacity against its design capacity, as macOS reports it; Apple calls a battery normal at 80% or above."
+        : "This pack does not report a capacity, so health cannot be read here.";
+    };
+    // Live while the page is open, and quiet again once it is gone.
+    const timer = setInterval(async () => {
+      if (!charge.isConnected) return clearInterval(timer);
+      const d = await call("dash"); if (ok(d)) draw(d);
+    }, 2000);
+    call("dash").then((d) => ok(d) && draw(d));
+    return [charge, health, limit];
   }
 
   // System history and Plugins used to be dashboard tabs; they live here now.
@@ -2452,7 +2525,7 @@
     shell.querySelector(".side").insertBefore(find, r.nav);
     // Sections are built once per search, not per keystroke; the live ones (history, plugins, lid
     // countdown) poll or fetch, so search lists them by name only and opens them on click (#88).
-    const LIVE_SECTIONS = new Set(["dvr", "plugins", "lid", "schedule"]);
+    const LIVE_SECTIONS = new Set(["dvr", "plugins", "lid", "schedule", "battery"]);
     let index = null;
     const search = () => {
       const q = find.value.trim().toLowerCase();

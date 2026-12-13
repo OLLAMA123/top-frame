@@ -98,6 +98,9 @@ impl Ring {
 pub struct Iface {
     pub name: String,
     pub ips: Vec<String>,
+    /// The interface's MTU (`ifa_data.ifi_mtu`), when the platform reports one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mtu: Option<u32>,
 }
 
 #[derive(Serialize, Clone, Debug, Default)]
@@ -353,10 +356,21 @@ pub fn ifaces() -> Vec<Iface> {
                 continue;
             }
             let (name, ip) = (std::ffi::CStr::from_ptr(a.ifa_name).to_string_lossy(), ip.to_string());
+            // The MTU sits at offset 8 of `struct if_data` (eight u8 flags, then u32 mtu). It is
+            // read unaligned, so the layout beyond that offset does not matter here.
+            let mtu = if a.ifa_data.is_null() {
+                None
+            } else {
+                Some(std::ptr::read_unaligned((a.ifa_data as *const u8).add(8).cast::<u32>()))
+            };
             match out.iter_mut().find(|i| i.name == name) {
-                Some(i) if i.ips.contains(&ip) => {}
-                Some(i) => i.ips.push(ip),
-                None => out.push(Iface { name: name.into_owned(), ips: vec![ip] }),
+                Some(i) => {
+                    if !i.ips.contains(&ip) {
+                        i.ips.push(ip);
+                    }
+                    i.mtu = i.mtu.or(mtu);
+                }
+                None => out.push(Iface { name: name.into_owned(), ips: vec![ip], mtu }),
             }
         }
         libc::freeifaddrs(head);

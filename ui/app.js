@@ -906,24 +906,23 @@
     swap(disk.extra, io.join(), () => [kvEl(io)]);
   }
 
-  function updateBatt(b, temps, cycles) {
+  /** The Overview card is a glance, not the battery page: the charge, what the Mac is doing with it,
+   *  and the temperature. Health, cycles and what charging gently saved live in Settings → Battery,
+   *  where the numbers and the model behind them are. */
+  function updateBatt(b, temps) {
     const bt = temps.find((t) => t.label.toLowerCase().includes("battery"));
     set(ov.batt.cv, pct(b.percent));
     const rows = [
       ["Status", b.full ? "Fully charged" : b.charging ? "Charging" : b.plugged && !b.on_ac ? "On battery (plugged)" : b.plugged ? "Plugged in" : "On battery"],
       b.minutes != null ? [b.charging ? "Time to full" : "Time left", hm(b.minutes)] : null,
       b.watts != null ? [b.charging ? "Charging power" : "Power draw", b.watts.toFixed(1) + " W"] : null,
-      b.adapter_watts ? ["Charger", b.adapter_watts + " W"] : null,
-      b.health != null ? ["Maximum capacity", b.health.toFixed(0) + "%"] : null,
-      cycles ? ["Cycles", `${cycles.actual_cycles} used · ${cycles.used_pct.toFixed(1)}% of ${cycles.design_cycles.toLocaleString()}`] : b.cycles != null ? ["Cycles", String(b.cycles)] : null,
-      // 2.5: an honest band, net of the calendar wear of sitting at a high charge (#135); it can be negative.
-      cycles ? ["Saved on AC (est.)", cycles.saved_low != null ? `${cyc(cycles.saved_low)} to ${cyc(cycles.saved_high)} cycles since ${cycles.since}` : `${cyc(cycles.saved_cycles)} cycles since ${cycles.since}`] : null,
-      cycles && cycles.avoided_cycles != null ? ["Of which", `${cyc(cycles.avoided_cycles)} avoided · ${cyc(cycles.calendar_cycles)} calendar wear at high charge`] : null,
-      cycles ? ["Measured on AC", `${cycles.ac_hours.toFixed(1)} h${cycles.ac_hours_per_day != null ? ` (${cycles.ac_hours_per_day.toFixed(1)} h/day)` : ""} · ${cycles.energy_wh.toFixed(1)} Wh`] : null,
-      cycles ? ["Projected", `≈${cyc(cycles.per_30d, 0)} net cycles / 30 d`] : null,
       bt ? ["Temperature", tmp(bt.c)] : b.temp_c != null ? ["Temperature", tmp(b.temp_c, 1)] : null,
     ];
-    swap(ov.batt.body, Math.round(b.percent) + rows.join(), () => [bar(b.percent / 100, "--batt-a", "--mem-b"), kvEl(rows)]);
+    swap(ov.batt.body, Math.round(b.percent) + rows.join(), () => [
+      bar(b.percent / 100, "--batt-a", "--mem-b"),
+      kvEl(rows),
+      el("div", "sub", "Health, cycles and what charging gently saved are in Settings → Battery."),
+    ]);
   }
 
   function updatePower(x) {
@@ -974,7 +973,7 @@
     if (on(ov.vpn)) updateVpnCard(d);
     if (on(ov.wifi)) { hide(ov.wifi, !s.wifi); if (s.wifi) updateWifi(s.wifi); }
     if (on(ov.disk)) updateDisk(s);
-    if (on(ov.batt)) { hide(ov.batt, !s.battery); if (s.battery) updateBatt(s.battery, s.temps, s.cycles); }
+    if (on(ov.batt)) { hide(ov.batt, !s.battery); if (s.battery) updateBatt(s.battery, s.temps); }
     if (on(ov.gpu)) {
       hide(ov.gpu, s.gpu == null);
       if (s.gpu != null) { set($(".ct", ov.gpu), s.gpu_name || "GPU"); set(ov.gpu.cv, pct(s.gpu)); ov.gpu.spark.set(s.gpu_hist, 100, false, s.gpu_hist_times, "pct"); swap(ov.gpu.extra, s.gpu_temp != null ? tmp(s.gpu_temp) : "", () => (s.gpu_temp != null ? [kvEl([["Temperature", tmp(s.gpu_temp)]])] : [])); }
@@ -1712,7 +1711,7 @@
   // [id, title, icon, tile colour, lead]
   const SECTIONS = [
     ["general", "General", "sliders", "#8e8e93", "Start-up, updates and units."],
-    ["battery", "Battery", "batt", "#34c759", "Charge, health, cycles, temperature and the charge limit in one place."],
+    ["battery", "Battery", "batt", "#34c759", "Charge, health, what charging gently saved, the time spent on AC, and the charge limit."],
     ["appearance", "Appearance", "palette", "#ff2d55", "Themes, accent colour, text size and density."],
     ["dashboard", "Dashboard", "gauge", "#30b0c7", "Simple numbers or detailed cards, and what each one shows."],
     ["menubar", "Menu bar", "menubar", "#0a84ff", "What shows in the menu bar and how it looks."],
@@ -2423,14 +2422,23 @@
     if (refresh) saveNow().then(() => refresh());
   }
 
-  /** Battery, one page: the charge read live, the pack's health, and the charge limit. */
+  /** Battery, one page: the charge read live, the pack's health, what charging gently has saved,
+   *  how much of its life went on AC, and the charge limit. More than the Overview's card, and the
+   *  numbers behind it rather than a summary. */
   function batteryGroups() {
     const pctEl = el("div", "battpct"), bar = el("div", "battbar"), fill = el("i"), state = el("div", "battstate"), flow = el("div", "kv");
     bar.append(fill);
     const panel = el("div", "battb"); panel.append(pctEl, bar, state, flow);
     const charge = group("Charge", panel);
     const healthRows = el("div", "kv"), healthNote = el("div", "sub"); healthNote.style.marginTop = "10px";
+    const lifeFill = el("i"), lifeBar = el("div", "battbar small"); lifeBar.append(lifeFill); lifeBar.hidden = true;
     const health = group("Health", healthRows, healthNote);
+    // The estimates the Overview sums up, opened out: the band, the two halves of it, and the
+    // measured AC time they are derived from.
+    const saveRows = el("div", "kv"), saveNote = el("div", "sub"); saveNote.style.marginTop = "10px";
+    const savings = group("Saved by charging gently", saveRows, saveNote);
+    const acRows = el("div", "kv"), acNote = el("div", "sub"); acNote.style.marginTop = "10px";
+    const ac = group("Time on AC", acRows, acNote);
 
     // The same charge-limit RPC as the Tools card: macOS holds the limit after Top Frame quits.
     const limRow = el("div", "pill"), limMsg = el("div", "msg");
@@ -2453,31 +2461,77 @@
 
     const draw = (d) => {
       const b = d && d.snap && d.snap.battery;
+      const c = d && d.snap && d.snap.cycles;
       if (!b) {
         pctEl.textContent = "—"; state.textContent = "No battery on this Mac."; fill.style.width = "0%";
         flow.replaceChildren(); healthRows.replaceChildren(); healthNote.textContent = "";
+        saveRows.replaceChildren(); acRows.replaceChildren(); saveNote.textContent = ""; acNote.textContent = "";
         return;
       }
+      const band = (lo, hi) => (lo != null && hi != null ? `${cyc(lo)} to ${cyc(hi)}` : null);
       pctEl.textContent = pct(b.percent);
       fill.style.width = Math.max(0, Math.min(100, b.percent)) + "%";
       bar.classList.toggle("low", !b.plugged && b.percent <= 20);
       state.textContent = b.full ? "Charged" : b.charging ? (b.minutes != null ? "Charging · " + hm(b.minutes) + " to full" : "Charging")
         : b.plugged && !b.on_ac ? "Plugged in · holding the limit" : b.plugged ? "Plugged in" : b.minutes != null ? "On battery · " + hm(b.minutes) + " left" : "On battery";
+      const designWh = b.design_mah && b.design_mv ? (b.design_mah / 1000) * (b.design_mv / 1000) : null;
+      // macOS reports minutes to full or empty; the rate that implies answers what those minutes
+      // do not: how long a top-up or a stretch to 80% actually takes.
+      const rateH = b.minutes ? (b.charging ? 100 - b.percent : b.percent) / (b.minutes / 60) : null;
       flow.replaceChildren(...kvEl([
         b.adapter_watts ? ["Adapter", b.adapter_watts + " W"] : null,
         b.watts != null ? ["System power", b.watts.toFixed(1) + " W"] : null,
+        b.adapter_watts && b.watts != null ? ["Charger headroom", (b.adapter_watts - b.watts).toFixed(1) + " W"] : null,
+        rateH != null ? [b.charging ? "Charge rate" : "Drain rate", rateH.toFixed(1) + " %/h"] : null,
+        rateH != null && b.charging ? ["20% → 80% at this rate", hm(Math.round((60 / rateH) * 60))] : null,
+        rateH != null && !b.charging ? ["Empty in (est.)", hm(Math.round((b.percent / rateH) * 60))] : null,
+        b.charging && designWh ? ["To full (est.)", (((100 - b.percent) / 100) * designWh).toFixed(1) + " Wh"] : null,
         b.temp_c != null ? ["Pack temperature", tmp(b.temp_c)] : null,
       ]).childNodes);
       healthRows.replaceChildren(...kvEl([
         b.health != null ? ["Health", pct(b.health)] : null,
         b.health != null ? ["Condition", b.health >= 80 ? "Normal" : "Service recommended"] : null,
-        b.cycles != null ? ["Cycles", b.cycles + (b.design_cycles ? " of " + b.design_cycles : "")] : null,
+        c && c.actual_cycles ? ["Cycles", `${c.actual_cycles} used of ${Number(c.design_cycles).toLocaleString()}`]
+          : b.cycles != null ? ["Cycles", b.cycles + (b.design_cycles ? " of " + b.design_cycles : "")] : null,
+        c && c.used_pct != null ? ["Rated life used", `${c.used_pct.toFixed(1)}%`] : null,
+        c && c.design_cycles && c.actual_cycles ? ["Cycles left", `${c.design_cycles - c.actual_cycles} of ${Number(c.design_cycles).toLocaleString()}`] : null,
         b.design_mah ? ["Design capacity", b.design_mah.toLocaleString() + " mAh"] : null,
         b.design_mv ? ["Rated voltage", (b.design_mv / 1000).toFixed(1) + " V"] : null,
+        c && c.design_voltage_v ? ["Voltage used", `${c.design_voltage_v.toFixed(1)} V (${c.voltage_source === "pack" ? "from the pack" : "nominal"})`] : null,
       ]).childNodes);
+      if (c && c.used_pct != null) {
+        lifeFill.style.width = Math.max(0, Math.min(100, c.used_pct)) + "%";
+        healthRows.append(lifeBar);
+        lifeBar.hidden = false;
+      } else {
+        lifeBar.hidden = true;
+      }
       healthNote.textContent = b.health != null
-        ? "Health is the pack's maximum capacity against its design capacity, as macOS reports it; Apple calls a battery normal at 80% or above."
+        ? "Health is the pack's maximum capacity against its design capacity, as macOS reports it; Apple calls a battery normal at 80% or above. The bar is the rated charge cycles used so far."
         : "This pack does not report a capacity, so health cannot be read here.";
+
+      saveRows.replaceChildren(...kvEl([
+        c ? ["Saved on AC (est.)", band(c.saved_low, c.saved_high) + " cycles"] : null,
+        c ? ["Wear avoided", band(c.avoided_low, c.avoided_high) + " cycles"] : null,
+        c ? ["Calendar wear", band(c.calendar_low, c.calendar_high) + " cycles at high charge"] : null,
+        c ? ["Today (est.)", `${cyc(c.today_saved)} cycles`] : null,
+        c ? ["At this rate", `≈${cyc(c.per_30d, 0)} net cycles saved per 30 days`] : null,
+      ]).childNodes);
+      saveNote.textContent = c
+        ? "Estimated from this Mac's own counters since " + c.since + ". The band is the spread the model supports, and the figure is net: sitting at a high charge costs calendar wear, so a negative saving is a real result, not a bug."
+        : "No history yet: these need a few hours of samples on this Mac.";
+
+      acRows.replaceChildren(...kvEl([
+        c ? ["On AC", `${c.ac_hours.toFixed(1)} h`] : null,
+        c ? ["Daily average on AC", `${c.ac_hours_per_day.toFixed(1)} h`] : null,
+        c ? ["Average AC power", `${c.avg_ac_w.toFixed(1)} W`] : null,
+        c ? ["Energy on AC", `${c.energy_wh.toFixed(1)} Wh`] : null,
+        c ? ["Tracked", `${Math.round(c.tracked_days)} days, since ${c.since}`] : null,
+        c ? ["Samples", `${Number(c.samples).toLocaleString()} (${c.reset_gaps} counter reset${c.reset_gaps === 1 ? "" : "s"})`] : null,
+      ]).childNodes);
+      acNote.textContent = c
+        ? "Measured while Top Frame was running, so time with the app closed is not counted; the daily average divides by the days that logged samples. Counters that reset are skipped rather than guessed."
+        : "";
     };
     // Live while the page is open, and quiet again once it is gone.
     const timer = setInterval(async () => {
@@ -2485,7 +2539,7 @@
       const d = await call("dash"); if (ok(d)) draw(d);
     }, 2000);
     call("dash").then((d) => ok(d) && draw(d));
-    return [charge, health, limit];
+    return [charge, health, savings, ac, limit];
   }
 
   // System history and Plugins used to be dashboard tabs; they live here now.

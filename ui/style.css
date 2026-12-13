@@ -703,3 +703,5 @@ body.lights-on .app, body.lights-on .shell { padding-top: 58px; }
 .battstate { font-size: 13px; color: var(--fg2); }
 .battb .kv { margin-top: 2px; }
 .group .kv + .sub { margin-top: 8px; }
+.battbar.small { height: 6px; margin-top: 10px; }
+.battbar.small > i { background: var(--batt-b, #ff9f0a); }

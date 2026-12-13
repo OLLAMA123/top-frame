@@ -4,7 +4,26 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
-## 2.4.2
+## 2.5.0
+
+**The Battery page grows up. Charge, health, the cycles charging gently saved, and the hours it
+spent on AC, with the working behind each number.**
+
+### Added
+
+- Settings → Battery now has five groups instead of three. **Charge** adds the charger's headroom
+  over what the Mac is drawing, the charge or drain rate implied by macOS's minutes, the time a
+  top-up to 80% or a stretch to empty takes at that rate, and the watt-hours still needed to fill
+  the pack. **Health** adds the rated charge cycles used so far with a bar for it, how many cycles
+  are left of the rated life, and which voltage the wear figures were computed with.
+- **Saved by charging gently** opens out the estimate the Overview only summarised: the band's low
+  and high ends, the wear avoided, the calendar wear a high charge costs, today's saving, the
+  projected rate per 30 days, and how many days of rated life are left at that rate.
+- **Time on AC** lists the measured hours on AC, the share of tracked time that is, the daily
+  average, the average watts while on AC, the energy logged, and how many samples and counter
+  resets the figures rest on.
+- The battery now reports the rated voltage the pack itself holds when macOS exposes it, so the
+  wear model uses the real figure instead of a nominal 11.4 V, and says which one it used.
 
 ### Fixed
 

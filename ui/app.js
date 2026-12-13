@@ -951,7 +951,7 @@
       if (v) { rows.push(["Interface", v[0]], ["Address", v[1]]); }
       if (v && place) rows.push(["Exit location", place]);
       const l = listEl(rows);
-      if (v && !place) l.append(el("div", "sub", "The exit location follows the public IP; the lookup runs every 15 minutes while the dashboard is open."));
+      if (v && !place) l.append(el("div", "sub", "The exit location follows the public IP; the lookup runs every 15 minutes while a tunnel is up."));
       if (!v) l.append(el("div", "sub", "A VPN shows here while its tunnel carries the default route."));
       return [l];
     });

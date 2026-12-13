@@ -2327,9 +2327,11 @@ fn spawn_sampler(app: AppHandle) {
                                 || !aw.wifi.is_empty()
                                 || !cfg.metered_wifi.is_empty()
                                 || cfg.alerts.enabled && cfg.alerts.wifi_change),
-                        // Always read: the VPN card and the status JSON need the tunnels whether or
-                        // not the dashboard is open or the alert is on. `getifaddrs` is one call.
-                        ifaces: !quiet,
+                        // The VPN card and `topframe status` need the tunnels on every ordinary
+                        // sample, not only while the heavy dashboard sampling runs. In the
+                        // read-as-little-as-possible modes they are still read while the dashboard
+                        // is open or the VPN module is in the bar.
+                        ifaces: !quiet || ui || cfg.bar.iter().any(|b| b == "vpn"),
                         detail: !quiet && (ui || st.now_ms() < st.mcp_detail_until.load(Relaxed)),
                         net_apps: (cfg.net_apps && cost == modes::Cost::Normal || !cfg.app_quotas_mb.is_empty()) && !quiet,
                         sensors: dvr_due || !quiet && (has("power") || has("fan")),

@@ -4,6 +4,18 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.3.4
+
+**The VPN card is never blind.** The tunnels are read while the dashboard is open even in the
+read-as-little-as-possible modes, so Battery Saver and power bank mode show the real state.
+
+### Fixed
+
+- Battery Saver, Cooldown and power bank mode sampled the interfaces only for the heavy dashboard
+  path, so the VPN card could show `Off` with a tunnel carrying the default route.
+- The card's hint said the exit lookup runs "while the dashboard is open"; it runs while a tunnel
+  is up.
+
 ## 2.3.3
 
 **VPN data, always.** The tunnel is read on every sample instead of only when the alert or the

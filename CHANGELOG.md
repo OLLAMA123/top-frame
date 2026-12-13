@@ -17,6 +17,10 @@ one block of 0.x releases.
   needs is now read and released as its own statement before the reply is built, and the sampler
   uses `try_lock` for the VPN lookup so it can never be parked by a reply.
 - The uptime row tolerates a missing number instead of waiting for one.
+- The VPN card's MTU row now actually appears. macOS publishes an interface's MTU only on its
+  `AF_LINK` entry, while the tunnel's address is on a separate IPv4 entry with no `if_data`, so the
+  row had nothing to show. It is read once per interface now, in the host's byte order, and a value
+  outside 1–65535 is dropped rather than displayed. `utun4` reads 1420, `en0` 1500.
 
 ### Note
 

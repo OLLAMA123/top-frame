@@ -329,6 +329,8 @@ fn is_link_local(a: &std::net::IpAddr) -> bool {
 pub fn ifaces() -> Vec<Iface> {
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
     let mut out: Vec<Iface> = vec![];
+    // Every interface's MTU, taken from whichever entry carries `if_data`.
+    let mut mtus: Vec<(String, u32)> = vec![];
     let mut head = std::ptr::null_mut();
     // SAFETY: the list is only read until `freeifaddrs`; `sa_family` says which sockaddr each
     // address is, and both are at least as large as the struct read.
@@ -343,6 +345,19 @@ pub fn ifaces() -> Vec<Iface> {
             if a.ifa_addr.is_null() {
                 continue;
             }
+            // `if_data` carries the MTU, and on macOS only the `AF_LINK` entry has it — a utun
+            // tunnel reports its MTU there while its IPv4 entry has no `if_data` at all, which is
+            // why reading it per address left the tunnel without one. ifi_mtu sits at offset 8
+            // (eight u8 flags, then the u32) in the host's own byte order: checked against
+            // `ifconfig`, en0 reads 1500 and utun4 1420. Out-of-range means the offset is wrong, so
+            // the value is dropped rather than shown.
+            let iname = std::ffi::CStr::from_ptr(a.ifa_name).to_string_lossy().into_owned();
+            if !a.ifa_data.is_null() {
+                let mtu = std::ptr::read_unaligned((a.ifa_data as *const u8).add(8).cast::<u32>());
+                if mtu > 0 && mtu <= 65_535 && !mtus.iter().any(|(n, _)| n == &iname) {
+                    mtus.push((iname, mtu));
+                }
+            }
             let ip = match (*a.ifa_addr).sa_family as libc::c_int {
                 libc::AF_INET => IpAddr::V4(Ipv4Addr::from(
                     std::ptr::read_unaligned(a.ifa_addr.cast::<libc::sockaddr_in>()).sin_addr.s_addr.to_ne_bytes(),
@@ -356,13 +371,7 @@ pub fn ifaces() -> Vec<Iface> {
                 continue;
             }
             let (name, ip) = (std::ffi::CStr::from_ptr(a.ifa_name).to_string_lossy(), ip.to_string());
-            // The MTU sits at offset 8 of `struct if_data` (eight u8 flags, then u32 mtu). It is
-            // read unaligned, so the layout beyond that offset does not matter here.
-            let mtu = if a.ifa_data.is_null() {
-                None
-            } else {
-                Some(std::ptr::read_unaligned((a.ifa_data as *const u8).add(8).cast::<u32>()))
-            };
+            let mtu = mtus.iter().find(|(n, _)| n.as_str() == name.as_ref()).map(|(_, m)| *m);
             match out.iter_mut().find(|i| i.name == name) {
                 Some(i) => {
                     if !i.ips.contains(&ip) {
@@ -371,6 +380,13 @@ pub fn ifaces() -> Vec<Iface> {
                     i.mtu = i.mtu.or(mtu);
                 }
                 None => out.push(Iface { name: name.into_owned(), ips: vec![ip], mtu }),
+            }
+        }
+        // The AF_LINK entry can come after the address entry, so fill in what was not known yet.
+        for i in out.iter_mut() {
+            if i.mtu.is_none() {
+                let found = mtus.iter().find(|(n, _)| n == &i.name).map(|(_, m)| *m);
+                i.mtu = found;
             }
         }
         libc::freeifaddrs(head);
@@ -942,6 +958,21 @@ mod tests {
 
     /// Same interfaces and addresses sysinfo lists (order aside).
     #[cfg(target_os = "macos")]
+    #[test]
+    fn ifaces_report_mtu() {
+        // A utun tunnel reports its MTU only on the AF_LINK entry, so a per-address read leaves it
+        // empty; this fails loudly if that comes back.
+        let list = ifaces();
+        assert!(!list.is_empty(), "no interfaces");
+        for i in &list {
+            let m = i.mtu.unwrap_or_else(|| panic!("{} has no MTU", i.name));
+            assert!((576..=65_535).contains(&m), "{} MTU {m} is out of range", i.name);
+        }
+        if let Some(e) = list.iter().find(|i| i.name.starts_with("en")) {
+            assert_eq!(e.mtu, Some(1500), "{} should be a 1500-byte MTU", e.name);
+        }
+    }
+
     #[test]
     fn ifaces_match_sysinfo() {
         let nets = sysinfo::Networks::new_with_refreshed_list().unwrap();

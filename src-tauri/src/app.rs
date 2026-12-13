@@ -1921,14 +1921,17 @@ struct VpnGeo {
 
 /// One lookup every 15 minutes while it can be seen; the value is dropped when the tunnel ends.
 fn vpn_geo_tick(app: &AppHandle, st: &AppState, cfg: &Settings, s: &stats::Snapshot) {
+    // `try_lock` throughout: the sampler must never wait for a lock a reply thread holds, or the
+    // two wait on each other (the dashboard froze on exactly that in 2.4.0).
     if !cfg.vpn_geo || s.vpn.is_none() {
-        let mut g = lock(&st.vpn_geo);
-        g.value = None;
-        g.ip = None;
+        if let Ok(mut g) = st.vpn_geo.try_lock() {
+            g.value = None;
+            g.ip = None;
+        }
         return;
     }
     {
-        let mut g = lock(&st.vpn_geo);
+        let Ok(mut g) = st.vpn_geo.try_lock() else { return };
         if g.busy || g.at.is_some_and(|t| t.elapsed() < Duration::from_secs(900)) {
             return;
         }
@@ -4248,9 +4251,15 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let ping = lock(&st.ping).view();
             let cfg = lock(&st.cfg).clone();
             let best_ping_target = network_tools::best_target(&ping).map(|p| p.host.clone());
-            // The tunnel's own numbers, read off the snapshot before it is moved into the reply.
+            // The tunnel's own numbers, read before the reply is built. A guard made inside the
+            // `Dash` literal would live until the end of it, and this reply also takes `cfg` and
+            // `lid`: the sampler takes those too and then wants `vpn_geo`, so that ordering is a
+            // deadlock. Every lock here is one statement, cloned out, released.
+            let (vpn_geoplace, vpn_ip) = { let g = lock(&st.vpn_geo); (g.value.clone(), g.ip.clone()) };
+            // Never wait for the uptime: a missing number is fine, a frozen sampler is not.
             let vpn_up_s = snap.vpn.as_ref().and_then(|(i, a)| {
-                lock(&st.vpn_since).as_ref().filter(|(si, sa, _)| (si, sa) == (i, a)).map(|(_, _, at)| at.elapsed().as_secs())
+                let g = st.vpn_since.try_lock().ok()?;
+                g.as_ref().filter(|(si, sa, _)| (si, sa) == (i, a)).map(|(_, _, at)| at.elapsed().as_secs())
             });
             let vpn_mtu = snap.vpn.as_ref().and_then(|(i, _)| snap.ifaces.iter().find(|f| &f.name == i).and_then(|f| f.mtu));
             to_json(Dash {
@@ -4278,8 +4287,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 hide: hide::mode(),
                 lid: lid_view(&st),
                 pomodoro: *lock(&st.pomo),
-                vpn_geo: lock(&st.vpn_geo).value.clone(),
-                vpn_ip: lock(&st.vpn_geo).ip.clone(),
+                vpn_geo: vpn_geoplace,
+                vpn_ip,
                 vpn_up_s,
                 vpn_mtu,
             })

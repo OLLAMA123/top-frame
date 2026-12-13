@@ -4,6 +4,25 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.4.1
+
+**2.4.0 could freeze the dashboard. This fixes it.**
+
+### Fixed
+
+- A deadlock between the dashboard's reply and the sampler: the reply held the VPN lookup's lock
+  for the whole time it was being built, while the sampler held the configuration lock and then
+  waited for that same VPN lock. Each waited on the other, so the dashboard sat on "Starting…" and
+  the menu bar stopped updating, with no way back except quitting the app. Every lock the reply
+  needs is now read and released as its own statement before the reply is built, and the sampler
+  uses `try_lock` for the VPN lookup so it can never be parked by a reply.
+- The uptime row tolerates a missing number instead of waiting for one.
+
+### Note
+
+2.4.0 was withdrawn (marked prerelease, then superseded by this build). If it was installed, this
+release replaces it; nothing else changed.
+
 ## 2.4.0 — Full Frame
 
 **One release for the whole day: the VPN in the dashboard, a page for the battery.** This rolls up

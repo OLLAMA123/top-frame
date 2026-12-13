@@ -8,11 +8,12 @@
 use crate::{
     agents, alerts, bar, charge, dns, dvr, fmt, hide, history, iokit, layouts, lid, mcp, modes, mouse, network_tools, ping,
     ping::lock,
-    plugins, rpc,
-    settings::{AwakeSettings, HideSettings, LidSettings, Settings},
+    plugins, rpc, schedule,
+    settings::{AwakeSettings, HideSettings, LidSettings, ScheduleSettings, Settings},
     stats, system, tools, ui, wifi,
 };
-use serde::Serialize;
+use chrono::{DateTime, Local};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     cell::RefCell,
@@ -66,6 +67,13 @@ struct MenuParts {
     lid_cancel: MenuItem<Wry>,
     /// Last (title, armed, skip, pending) shown, so ticks only touch the menu on a change.
     lid_shown: Mutex<(String, bool, bool, bool)>,
+    schedule_menu: Submenu<Wry>,
+    schedule_enabled: CheckMenuItem<Wry>,
+    schedule_when: MenuItem<Wry>,
+    schedule_skip: CheckMenuItem<Wry>,
+    schedule_cancel: MenuItem<Wry>,
+    /// Last (title, next, enabled, skip, countdown) shown for the scheduled power submenu.
+    schedule_shown: Mutex<(String, String, bool, bool, bool)>,
     /// Every entry in menu order with its `MENU_ITEMS` group ("" = always shown), so leaving
     /// groups out (Settings › Menu bar) rebuilds the menu from the same items.
     all: Vec<(&'static str, MenuItemKind<Wry>)>,
@@ -121,6 +129,7 @@ pub struct AppState {
     mcp_audit: Mutex<VecDeque<mcp::Audit>>,
     mcp_detail_until: AtomicU64,
     lid: Mutex<LidRt>,
+    schedule: Mutex<ScheduleRt>,
     /// Last sleep state sent to the power helper, and when (`None`: unknown, send again).
     nosleep: Mutex<Option<(bool, Instant)>>,
     helper_starting: AtomicBool,
@@ -1066,6 +1075,594 @@ fn lid_view(st: &AppState) -> LidView {
     }
 }
 
+// ------------------------------------------------------------------ scheduled power
+
+/// What the schedule keeps across launches besides the settings themselves.
+#[derive(Serialize, Deserialize, Default)]
+struct ScheduleSaved {
+    last: Option<String>,
+    skipped: Option<String>,
+    /// The occurrence a `once` schedule is waiting for.
+    once_at: Option<String>,
+}
+
+/// Runtime state of the scheduled power action. The schedule is in the settings; the countdown,
+/// what has already run and the log live here.
+#[derive(Default)]
+struct ScheduleRt {
+    /// The occurrence being counted down to, with the instant it fires at.
+    pending: Option<(DateTime<Local>, Instant)>,
+    /// Bumped whenever a countdown starts or is cancelled, so a stale one cannot fire.
+    gen: u64,
+    /// The occurrence last run, missed or skipped, so it never runs twice.
+    last: Option<String>,
+    /// One occurrence to step over.
+    skipped: Option<String>,
+    /// The occurrence a `once` schedule waits for (kept in step with the settings).
+    once_at: Option<String>,
+    log: VecDeque<String>,
+}
+
+impl ScheduleRt {
+    fn load(path: &std::path::Path) -> Self {
+        let saved = std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<ScheduleSaved>(&b).ok()).unwrap_or_default();
+        Self { last: saved.last, skipped: saved.skipped, once_at: saved.once_at, ..Self::default() }
+    }
+}
+
+fn schedule_save(st: &AppState) {
+    let saved = {
+        let rt = lock(&st.schedule);
+        ScheduleSaved { last: rt.last.clone(), skipped: rt.skipped.clone(), once_at: rt.once_at.clone() }
+    };
+    if let Ok(text) = serde_json::to_vec_pretty(&saved) {
+        let _ = std::fs::write(st.data_dir.join("schedule-state.json"), text);
+    }
+}
+
+fn schedule_log(st: &AppState, msg: impl Into<String>) {
+    let line = format!("{}  {}", chrono::Local::now().format("%H:%M:%S"), msg.into());
+    let mut rt = lock(&st.schedule);
+    if rt.log.len() == 30 {
+        rt.log.pop_front();
+    }
+    rt.log.push_back(line);
+}
+
+fn schedule_describe(cfg: &ScheduleSettings) -> String {
+    format!("{} at {} ({})", lid_action_name(&cfg.action), schedule::clock(cfg.at), cfg.repeat)
+}
+
+/// The moment the schedule is waiting for: a running (or cancelled) countdown's occurrence, the
+/// saved `once` target, else the next matching occurrence after `now`.
+fn schedule_next_time(st: &AppState, cfg: &ScheduleSettings, now: DateTime<Local>) -> Option<DateTime<Local>> {
+    let (pending, skipped, once_at) = {
+        let rt = lock(&st.schedule);
+        (rt.pending.map(|(t, _)| t), rt.skipped.clone(), rt.once_at.clone())
+    };
+    if let Some(t) = pending {
+        return Some(t);
+    }
+    if !cfg.enabled {
+        return None;
+    }
+    if cfg.repeat == "once" {
+        return once_at.as_deref().and_then(schedule::parse_key).or_else(|| schedule::next(now, cfg.at, "once"));
+    }
+    schedule::next_unskipped(now, cfg.at, &cfg.repeat, skipped.as_deref())
+}
+
+/// Updates the "Scheduled power" submenu; `force` after a click, because a check item toggles itself.
+fn sync_schedule_menu(st: &AppState, force: bool) {
+    let Some(m) = st.menu.get() else { return };
+    let cfg = lock(&st.cfg).schedule.clone();
+    let now = Local::now();
+    let (pending, skipped) = {
+        let rt = lock(&st.schedule);
+        (rt.pending, rt.skipped.is_some())
+    };
+    let title = match pending {
+        Some((_, at)) => format!("Scheduled power · {} in {} s", lid_action_name(&cfg.action), secs_until(at)),
+        None => "Scheduled power".to_string(),
+    };
+    let when = match schedule_next_time(st, &cfg, now) {
+        Some(t) => format!("Next: {} at {} {}", lid_action_name(&cfg.action), schedule::clock(cfg.at), schedule::day_label(now, t)),
+        None if !cfg.enabled => "Off".to_string(),
+        None => "Next: no occurrence in the next week".to_string(),
+    };
+    let now = (title, when, cfg.enabled, skipped, pending.is_some());
+    // Decide under the lock, call the menu after: each setter waits for the main thread, which
+    // may itself be waiting for this lock (a menu click), a deadlock that froze the app.
+    let changed = {
+        let mut shown = lock(&m.schedule_shown);
+        let changed = force || *shown != now;
+        if changed {
+            shown.clone_from(&now);
+        }
+        changed
+    };
+    if changed {
+        let _ = m.schedule_menu.set_text(&now.0);
+        let _ = m.schedule_when.set_text(&now.1);
+        let _ = m.schedule_enabled.set_checked(now.2);
+        let _ = m.schedule_skip.set_checked(now.3);
+        let _ = m.schedule_cancel.set_enabled(now.4);
+    }
+}
+
+/// Ends a running countdown; true if one was running.
+fn schedule_cancel(st: &AppState, why: &str) -> bool {
+    let cancelled = {
+        let mut rt = lock(&st.schedule);
+        rt.gen += 1;
+        rt.pending.take().is_some()
+    };
+    if cancelled {
+        schedule_log(st, format!("countdown cancelled ({why})"));
+    }
+    sync_schedule_menu(st, true);
+    cancelled
+}
+
+/// Keeps the runtime in step after the schedule settings changed: a new time or repeat makes an
+/// old countdown, skip and one-off target meaningless; enabling `once` arms its target now.
+fn schedule_settings_changed(st: &AppState, old: &ScheduleSettings, new: &ScheduleSettings) {
+    if old == new {
+        return;
+    }
+    let retimed = old.at != new.at || old.repeat != new.repeat;
+    let turned_off = old.enabled && !new.enabled;
+    let once_armed = new.enabled && new.repeat == "once" && (!old.enabled || old.repeat != "once" || old.at != new.at);
+    if retimed || turned_off {
+        schedule_cancel(st, if turned_off { "turned off" } else { "the schedule changed" });
+    }
+    if retimed || once_armed {
+        {
+            let mut rt = lock(&st.schedule);
+            rt.skipped = None;
+            // A different time is a different occurrence: nothing about the old one applies.
+            rt.once_at = None;
+            rt.last = None;
+        }
+        schedule_save(st);
+    }
+    if once_armed {
+        if let Some(t) = schedule::next(Local::now(), new.at, "once") {
+            lock(&st.schedule).once_at = Some(schedule::key(t));
+            schedule_save(st);
+        }
+    }
+    if old.enabled != new.enabled {
+        schedule_log(st, if new.enabled { format!("enabled: {}", schedule_describe(new)) } else { "turned off".into() });
+    } else {
+        schedule_log(st, format!("schedule updated: {}", schedule_describe(new)));
+    }
+    sync_schedule_menu(st, true);
+}
+
+/// Changes the schedule from the menu or the CLI, saving it and keeping the countdown in step.
+fn schedule_apply<F>(app: &AppHandle, f: F) -> Result<ScheduleSettings, String>
+where
+    F: FnOnce(&mut ScheduleSettings) -> Result<(), String>,
+{
+    let st = app.state::<AppState>();
+    let old = lock(&st.cfg).schedule.clone();
+    let mut new = old.clone();
+    f(&mut new)?;
+    new.sanitize();
+    if new == old {
+        return Ok(new);
+    }
+    update_cfg(&st, |c| c.schedule = new.clone());
+    schedule_settings_changed(&st, &old, &new);
+    st.wake();
+    Ok(new)
+}
+
+fn schedule_set_enabled(app: &AppHandle, on: bool) -> Result<(), String> {
+    schedule_apply(app, |c| {
+        c.enabled = on;
+        Ok(())
+    })?;
+    Ok(())
+}
+
+/// Ends an occurrence without running it: a skip, or a moment that went by while asleep.
+fn schedule_handled(st: &AppState, k: &str, why: &str) {
+    {
+        let mut rt = lock(&st.schedule);
+        rt.skipped = None;
+        rt.last = Some(k.to_string());
+        rt.pending = None;
+    }
+    schedule_save(st);
+    schedule_log(st, format!("{k}: {why}"));
+    sync_schedule_menu(st, true);
+}
+
+fn schedule_once_off(st: &AppState, why: &str) {
+    update_cfg(st, |c| c.schedule.enabled = false);
+    schedule_log(st, format!("once: {why}; schedule turned off"));
+    sync_schedule_menu(st, true);
+}
+
+fn schedule_missed(st: &AppState, cfg: &ScheduleSettings, target: DateTime<Local>) {
+    let k = schedule::key(target);
+    let recent = Local::now().signed_duration_since(target).num_seconds() <= 3600;
+    schedule_handled(st, &k, "missed (the Mac was asleep or Top Frame was closed); not running it late");
+    if cfg.notify && recent {
+        alerts::notify(
+            "Scheduled power skipped",
+            &format!(
+                "The {} action at {} was missed. Top Frame does not run it late.",
+                lid_action_name(&cfg.action),
+                schedule::clock(cfg.at)
+            ),
+        );
+    }
+    if cfg.repeat == "once" {
+        schedule_once_off(st, "missed");
+    }
+}
+
+/// Starts the countdown towards `target` (the action happens at the wall-clock time itself).
+fn schedule_countdown(app: &AppHandle, target: DateTime<Local>) {
+    let st = app.state::<AppState>();
+    let cfg = lock(&st.cfg).schedule.clone();
+    let secs = target.signed_duration_since(Local::now()).num_seconds().max(1) as u64;
+    let gen = {
+        let mut rt = lock(&st.schedule);
+        rt.gen += 1;
+        rt.pending = Some((target, Instant::now() + Duration::from_secs(secs)));
+        rt.gen
+    };
+    schedule_log(&st, format!("{} at {} in {} s", lid_action_name(&cfg.action), schedule::clock(cfg.at), secs));
+    if cfg.notify {
+        alerts::notify_sound(
+            "Scheduled power",
+            &format!(
+                "Top Frame will {} at {} (in {} s). Cancel it from the menu.",
+                lid_action_name(&cfg.action),
+                schedule::clock(cfg.at),
+                secs
+            ),
+            true,
+        );
+    }
+    sync_schedule_menu(&st, true);
+    st.wake();
+    let a = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(secs)).await;
+        let st = a.state::<AppState>();
+        {
+            let mut rt = lock(&st.schedule);
+            if rt.gen != gen || rt.pending.is_none() {
+                return;
+            }
+            rt.pending = None;
+        }
+        schedule_fire(&a, target);
+    });
+}
+
+fn schedule_fire(app: &AppHandle, target: DateTime<Local>) {
+    let st = app.state::<AppState>();
+    let cfg = lock(&st.cfg).schedule.clone();
+    let k = schedule::key(target);
+    let late = Local::now().signed_duration_since(target).num_seconds();
+    {
+        let mut rt = lock(&st.schedule);
+        rt.last = Some(k.clone());
+        rt.pending = None;
+        rt.gen += 1;
+    }
+    schedule_save(&st);
+    if !cfg.enabled {
+        schedule_log(&st, format!("{k}: the schedule is off; nothing ran"));
+    } else if late > schedule::GRACE_S {
+        schedule_missed(&st, &cfg, target);
+        return;
+    } else if cfg.dry_run {
+        schedule_log(&st, format!("dry run: would {} at {k}", lid_action_name(&cfg.action)));
+        alerts::notify(
+            "Scheduled power (dry run)",
+            &format!("Would {} at {}. Turn off dry run to do it for real.", lid_action_name(&cfg.action), schedule::clock(cfg.at)),
+        );
+    } else if tools::helper_send(&cfg.action) {
+        schedule_log(&st, format!("{} at {k}", lid_action_name(&cfg.action)));
+    } else {
+        schedule_log(&st, format!("could not {}: the power helper did not answer", lid_action_name(&cfg.action)));
+        alerts::notify("Scheduled power failed", "The power helper did not answer. Reinstall it in Settings › Scheduled power.");
+    }
+    if cfg.repeat == "once" && cfg.enabled {
+        schedule_once_off(&st, if late > schedule::GRACE_S { "missed" } else { "done" });
+    }
+    sync_schedule_menu(&st, true);
+    st.wake();
+}
+
+fn schedule_step_once(app: &AppHandle, st: &AppState, cfg: &ScheduleSettings, now: DateTime<Local>) {
+    let target = {
+        let rt = lock(&st.schedule);
+        rt.once_at.as_deref().and_then(schedule::parse_key)
+    };
+    let target = match target {
+        Some(t) => t,
+        None => {
+            let Some(t) = schedule::next(now, cfg.at, "once") else { return };
+            lock(&st.schedule).once_at = Some(schedule::key(t));
+            schedule_save(st);
+            t
+        }
+    };
+    let k = schedule::key(target);
+    if lock(&st.schedule).skipped.as_deref() == Some(k.as_str()) {
+        schedule_handled(st, &k, "skipped as asked");
+        schedule_once_off(st, "skipped");
+        return;
+    }
+    let lead = chrono::Duration::seconds(i64::from(cfg.warn_s));
+    if now < target - lead {
+        return;
+    }
+    if now < target {
+        schedule_countdown(app, target);
+    } else if cfg.warn_s == 0 && now <= target + chrono::Duration::seconds(schedule::GRACE_S) {
+        schedule_fire(app, target);
+    } else {
+        schedule_missed(st, cfg, target);
+    }
+}
+
+fn schedule_step_repeat(app: &AppHandle, st: &AppState, cfg: &ScheduleSettings, now: DateTime<Local>) {
+    let today = now.date_naive();
+    for back in [-1, 0, 1] {
+        let date = today + chrono::Duration::days(back);
+        if !schedule::day_matches(&cfg.repeat, date) {
+            continue;
+        }
+        let Some(occ) = schedule::at(date, cfg.at) else { continue };
+        let k = schedule::key(occ);
+        let (last, skipped) = {
+            let rt = lock(&st.schedule);
+            (rt.last.clone(), rt.skipped.clone())
+        };
+        if last.as_deref() == Some(k.as_str()) {
+            continue;
+        }
+        let lead = chrono::Duration::seconds(i64::from(cfg.warn_s));
+        if skipped.as_deref() == Some(k.as_str()) {
+            if now >= occ - lead {
+                schedule_handled(st, &k, "skipped as asked");
+            }
+            continue;
+        }
+        if now < occ - lead {
+            continue;
+        }
+        if now < occ {
+            schedule_countdown(app, occ);
+            return;
+        }
+        if cfg.warn_s == 0 && now <= occ + chrono::Duration::seconds(schedule::GRACE_S) {
+            schedule_fire(app, occ);
+            return;
+        }
+        schedule_missed(st, cfg, occ);
+        return;
+    }
+}
+
+/// Once per sampler tick: start the warning countdown, or log an occurrence that went by while
+/// the Mac slept. Never runs an action late.
+fn schedule_tick(app: &AppHandle, st: &AppState) {
+    let cfg = lock(&st.cfg).schedule.clone();
+    sync_schedule_menu(st, false);
+    if !cfg.enabled || lock(&st.schedule).pending.is_some() {
+        return;
+    }
+    let now = Local::now();
+    if cfg.repeat == "once" {
+        schedule_step_once(app, st, &cfg, now);
+    } else {
+        schedule_step_repeat(app, st, &cfg, now);
+    }
+}
+
+fn schedule_set_skip(app: &AppHandle, on: bool) -> Result<(), String> {
+    let st = app.state::<AppState>();
+    if !on {
+        let had = lock(&st.schedule).skipped.take();
+        schedule_save(&st);
+        if had.is_some() {
+            schedule_log(&st, "skip cleared");
+            sync_schedule_menu(&st, true);
+        }
+        return Ok(());
+    }
+    let cfg = lock(&st.cfg).schedule.clone();
+    if !cfg.enabled {
+        return Err("the schedule is off".into());
+    }
+    if cfg.repeat == "once" {
+        schedule_cancel(&st, "skipped");
+        update_cfg(&st, |c| c.schedule.enabled = false);
+        {
+            let mut rt = lock(&st.schedule);
+            rt.once_at = None;
+            rt.last = None;
+        }
+        schedule_save(&st);
+        schedule_log(&st, "skipped; once: schedule turned off");
+        sync_schedule_menu(&st, true);
+        st.wake();
+        return Ok(());
+    }
+    let pending = lock(&st.schedule).pending.map(|(t, _)| t);
+    let target = pending.or_else(|| schedule::next(Local::now(), cfg.at, &cfg.repeat)).ok_or("no upcoming occurrence")?;
+    let k = schedule::key(target);
+    lock(&st.schedule).skipped = Some(k.clone());
+    schedule_save(&st);
+    if pending.is_some() {
+        schedule_cancel(&st, "skipped");
+    }
+    schedule_log(&st, format!("skipping {k}"));
+    sync_schedule_menu(&st, true);
+    st.wake();
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct ScheduleView {
+    enabled: bool,
+    at: String,
+    at_min: u32,
+    action: &'static str,
+    repeat: String,
+    warn_s: u32,
+    notify: bool,
+    dry_run: bool,
+    helper: bool,
+    /// The next occurrence, local `YYYY-MM-DD HH:MM`.
+    next: Option<String>,
+    /// "today", "tomorrow" or "on Mon 15 Dec".
+    next_label: Option<String>,
+    pending_left: Option<u64>,
+    skipped: Option<String>,
+    log: Vec<String>,
+}
+
+fn schedule_view(st: &AppState) -> ScheduleView {
+    let cfg = lock(&st.cfg).schedule.clone();
+    let now = Local::now();
+    let next = schedule_next_time(st, &cfg, now);
+    let (pending_left, skipped, log) = {
+        let rt = lock(&st.schedule);
+        (rt.pending.map(|(_, at)| secs_until(at)), rt.skipped.clone(), rt.log.iter().rev().cloned().collect())
+    };
+    ScheduleView {
+        enabled: cfg.enabled,
+        at: schedule::clock(cfg.at),
+        at_min: cfg.at,
+        action: lid_action_name(&cfg.action),
+        repeat: cfg.repeat.clone(),
+        warn_s: cfg.warn_s,
+        notify: cfg.notify,
+        dry_run: cfg.dry_run,
+        helper: tools::helper_installed(),
+        next: next.map(schedule::key),
+        next_label: next.map(|t| schedule::day_label(now, t)),
+        pending_left,
+        skipped,
+        log,
+    }
+}
+
+/// Plain-text state for a bug report (`schedule report`).
+fn schedule_report(st: &AppState) -> String {
+    let cfg = lock(&st.cfg).schedule.clone();
+    let v = schedule_view(st);
+    let mut t = format!(
+        "Top Frame {} scheduled power report\nmacOS {}\npower helper installed: {}  current: {}\nenabled: {}  at: {}  action: {}  repeat: {}  warn: {} s  notify: {}  dry run: {}\nnext: {:?}  countdown: {:?} s  skipped: {:?}\n\nlog (newest first):\n",
+        env!("CARGO_PKG_VERSION"),
+        sysinfo::System::long_os_version().unwrap_or_default(),
+        v.helper,
+        tools::helper_current(),
+        cfg.enabled,
+        v.at,
+        v.action,
+        v.repeat,
+        cfg.warn_s,
+        cfg.notify,
+        cfg.dry_run,
+        v.next,
+        v.pending_left,
+        v.skipped
+    );
+    for l in v.log {
+        t += &l;
+        t.push('\n');
+    }
+    t
+}
+
+/// `topframe schedule …`: status, on/off, a time (and action/repeat), skip/cancel, warning, dry run.
+fn schedule_cli(app: &AppHandle, st: &AppState, arg: &str) -> Result<Value, String> {
+    let words: Vec<&str> = arg.split_whitespace().collect();
+    match words.as_slice() {
+        [] | ["status"] => to_json(schedule_view(st)),
+        ["on"] => {
+            schedule_set_enabled(app, true)?;
+            to_json(schedule_view(st))
+        }
+        ["off"] => {
+            schedule_set_enabled(app, false)?;
+            to_json(schedule_view(st))
+        }
+        ["cancel"] => {
+            schedule_cancel(st, "from the command line");
+            to_json(schedule_view(st))
+        }
+        ["skip"] => {
+            schedule_set_skip(app, true)?;
+            to_json(schedule_view(st))
+        }
+        ["unskip"] => {
+            schedule_set_skip(app, false)?;
+            to_json(schedule_view(st))
+        }
+        ["report"] => to_json(schedule_report(st)),
+        ["settings"] => {
+            ui::open_section(app, "schedule");
+            to_json(schedule_view(st))
+        }
+        ["warn", n] => {
+            let secs = n.parse::<u32>().map_err(|_| "warn takes seconds, 0-300")?;
+            if secs > 300 {
+                return Err("warn takes seconds, 0-300".into());
+            }
+            schedule_apply(app, |c| {
+                c.warn_s = secs;
+                Ok(())
+            })?;
+            to_json(schedule_view(st))
+        }
+        ["dry", v] => {
+            let on = matches!(*v, "on" | "true" | "yes" | "1");
+            schedule_apply(app, |c| {
+                c.dry_run = on;
+                Ok(())
+            })?;
+            to_json(schedule_view(st))
+        }
+        [time, rest @ ..] => {
+            let at = schedule::parse_clock(time).ok_or("use a 24-hour time like 23:30")?;
+            let (mut action, mut repeat) = (None, None);
+            for w in rest {
+                match *w {
+                    "poweroff" | "shutdown" | "shut" | "off" => action = Some("poweroff"),
+                    "reboot" | "restart" => action = Some("reboot"),
+                    "daily" | "weekdays" | "weekends" | "once" => repeat = Some(*w),
+                    _ => return Err("use: topframe schedule HH:MM [poweroff|reboot] [daily|weekdays|weekends|once]".into()),
+                }
+            }
+            schedule_apply(app, |c| {
+                c.at = at;
+                if let Some(a) = action {
+                    c.action = a.into();
+                }
+                if let Some(r) = repeat {
+                    c.repeat = r.into();
+                }
+                c.enabled = true;
+                Ok(())
+            })?;
+            to_json(schedule_view(st))
+        }
+    }
+}
+
 /// Starts (or restarts) a session: `secs` of `None` runs until stopped.
 fn awake_start(app: &AppHandle, secs: Option<u64>, by_trigger: bool) {
     let display = lock(&app.state::<AppState>().cfg).awake.display;
@@ -1645,6 +2242,7 @@ fn spawn_sampler(app: AppHandle) {
                 let timer = timer_left(&st);
                 let mut on_battery = false;
                 lid_tick(&a, &st);
+                schedule_tick(&a, &st);
                 if cfg.paused {
                     // Keep-awake keeps its own books while monitoring pauses: a timed session must
                     // still end (and run its end action) on time.
@@ -1890,7 +2488,7 @@ fn spawn_sampler(app: AppHandle) {
                         _ => e,
                     }
                 };
-                let countdown = lock(&st.lid).pending.is_some();
+                let countdown = lock(&st.lid).pending.is_some() || lock(&st.schedule).pending.is_some();
                 // A quiet charge tick never runs at 1 s just because a window happens to be open.
                 let tick = if countdown || timer.is_some() || pending_mode || (ui && !powerbank_on(&st) && cost != modes::Cost::Minimal) {
                     1
@@ -1906,7 +2504,12 @@ fn spawn_sampler(app: AppHandle) {
 
 /// Something an update restart would cut short.
 fn update_busy(st: &AppState) -> bool {
-    powerbank_on(st) || awake_on(st) || timer_left(st).is_some() || st.ui_open.load(Relaxed) > 0 || lock(&st.lid).pending.is_some()
+    powerbank_on(st)
+        || awake_on(st)
+        || timer_left(st).is_some()
+        || st.ui_open.load(Relaxed) > 0
+        || lock(&st.lid).pending.is_some()
+        || lock(&st.schedule).pending.is_some()
 }
 
 /// Downloads and installs the latest release over this app, then restarts into it.
@@ -2030,6 +2633,24 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
             &MenuItem::with_id(app, "lid_settings", "Lid Action Settings…", true, None::<&str>)?,
         ],
     )?;
+    let schedule_enabled = CheckMenuItem::with_id(app, "schedule_enabled", "Enabled", true, cfg.schedule.enabled, None::<&str>)?;
+    let schedule_when = MenuItem::with_id(app, "schedule_when", "Next: none", false, None::<&str>)?;
+    let schedule_skip = CheckMenuItem::with_id(app, "schedule_skip", "Skip next scheduled action", true, false, None::<&str>)?;
+    let schedule_cancel = MenuItem::with_id(app, "schedule_cancel", "Cancel pending action", false, None::<&str>)?;
+    let schedule_menu = Submenu::with_items(
+        app,
+        "Scheduled power",
+        true,
+        &[
+            &schedule_enabled,
+            &schedule_when,
+            &PredefinedMenuItem::separator(app)?,
+            &schedule_skip,
+            &schedule_cancel,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "schedule_settings", "Scheduled Power Settings…", true, None::<&str>)?,
+        ],
+    )?;
     let timer = Submenu::with_items(
         app,
         "Timer",
@@ -2087,6 +2708,7 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         ("powerbank", ck(powerbank.clone())),
         ("", sub(mode_menu)),
         ("lid", sub(lid_menu.clone())),
+        ("schedule", sub(schedule_menu.clone())),
         ("timer", sub(timer.clone())),
         ("pause", ck(pause.clone())),
         ("", sep(&s3)),
@@ -2109,6 +2731,12 @@ fn build_menu(app: &AppHandle, cfg: &Settings) -> tauri::Result<MenuParts> {
         lid_skip,
         lid_cancel,
         lid_shown: Mutex::default(),
+        schedule_menu,
+        schedule_enabled,
+        schedule_when,
+        schedule_skip,
+        schedule_cancel,
+        schedule_shown: Mutex::default(),
         all,
     })
 }
@@ -2222,6 +2850,22 @@ fn on_menu(app: &AppHandle, id: &str) {
             }
         }
         "lid_settings" => ui::open_section(app, "lid"),
+        "schedule_enabled" => {
+            let on = !lock(&st.cfg).schedule.enabled;
+            if let Err(e) = schedule_set_enabled(app, on) {
+                alerts::notify("Scheduled power", &e);
+            }
+        }
+        "schedule_skip" => {
+            let on = lock(&st.schedule).skipped.is_none();
+            if let Err(e) = schedule_set_skip(app, on) {
+                alerts::notify("Scheduled power", &e);
+            }
+        }
+        "schedule_cancel" => {
+            schedule_cancel(&st, "from the menu");
+        }
+        "schedule_settings" => ui::open_section(app, "schedule"),
         id if id.starts_with("awake_") => {
             if let Ok(m) = id[6..].parse::<u64>() {
                 awake_start(app, (m > 0).then_some(m * 60), false);
@@ -2867,6 +3511,9 @@ fn apply_settings(app: &AppHandle, st: &AppState, settings: Settings) -> Result<
         let _ = m.numbers.set_checked(new.bar_text_only);
         let _ = m.awake_lid.set_checked(new.awake.lid);
     }
+    if old.schedule != new.schedule {
+        schedule_settings_changed(st, &old.schedule, &new.schedule);
+    }
     sync_lid_menu(st, false);
     sync_nosleep(app);
     st.wake();
@@ -3226,6 +3873,7 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
             apply_settings(app, &st, new)?;
         }
         "quit" => app.exit(0),
+        "schedule" => return schedule_cli(app, &st, arg),
         "lid" => match arg {
             "off" => lid_disarm(app, "from the command line"),
             "skip" => lid_skip(app, true),
@@ -3365,7 +4013,7 @@ fn quit_target(pid: i64) -> Option<i32> {
 fn url_allowed(action: &str, arg: &str) -> bool {
     match action {
         // Not from a web page: an install-and-restart, or a layout read from a file path.
-        "charge" | "update" | "quit" | "dvr" | "mcp" | "plugin" | "theme" | "snapshot" => false,
+        "charge" | "update" | "quit" | "dvr" | "mcp" | "plugin" | "theme" | "snapshot" | "schedule" => false,
         "mode" => matches!(arg, "work" | "off" | "status" | "list"),
         "layout" => arg.trim_start_matches("set ").trim_start().starts_with('{') || matches!(arg, "" | "get"),
         "lid" => matches!(arg, "off" | "skip" | "cancel"),
@@ -3935,6 +4583,20 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             to_json(lid_view(&st))
         }
         "lid_report" => to_json(lid_report(&st)),
+        "schedule_status" => to_json(schedule_view(&st)),
+        "schedule_enable" => {
+            schedule_set_enabled(app, bool_arg(&args, "enabled")?)?;
+            to_json(schedule_view(&st))
+        }
+        "schedule_cancel" => {
+            schedule_cancel(&st, "from Top Frame");
+            to_json(schedule_view(&st))
+        }
+        "schedule_skip" => {
+            schedule_set_skip(app, bool_arg(&args, "on")?)?;
+            to_json(schedule_view(&st))
+        }
+        "schedule_report" => to_json(schedule_report(&st)),
         "lid_helper_install" => {
             blocking(tools::helper_install).await??;
             lid_log(&st, "power helper installed: no more password prompts");
@@ -4130,6 +4792,7 @@ pub fn run() {
                 mcp_audit: Mutex::default(),
                 mcp_detail_until: AtomicU64::new(0),
                 lid: Mutex::new(LidRt::default()),
+                schedule: Mutex::new(ScheduleRt::load(&data_dir.join("schedule-state.json"))),
                 nosleep: Mutex::new(None),
                 helper_starting: AtomicBool::new(false),
                 alerts: Mutex::new(alerts::Engine::default()),
@@ -4147,6 +4810,7 @@ pub fn run() {
             bar::rebuild(&handle, &mut lock(&st.bar), &mode_cfg(&st, Arc::new(cfg.clone())), &parts.menu)?;
             layouts::sync_tray(&handle, &cfg.layouts, true)?;
             let _ = st.menu.set(parts);
+            sync_schedule_menu(&st, true);
             handle.on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()));
             rpc::serve(handle.clone());
             // The login item stores the app's path: re-point it at this copy, which may have moved.

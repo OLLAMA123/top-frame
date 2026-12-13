@@ -40,6 +40,10 @@ pub const LID_ACTIONS: [&str; 5] = ["poweroff", "reboot", "hard", "hard-restart"
 pub const LID_WHEN: [&str; 3] = ["any", "battery", "ac"];
 /// What happens when a timed keep-awake session runs out.
 pub const END_ACTIONS: [&str; 3] = ["none", "display", "sleep"];
+/// What the scheduled power action does.
+pub const SCHEDULE_ACTIONS: [&str; 2] = ["poweroff", "reboot"];
+/// Which days the scheduled power action runs.
+pub const SCHEDULE_REPEAT: [&str; 4] = ["daily", "weekdays", "weekends", "once"];
 
 /// Keep-awake sessions: options, limits and triggers (a session runs while any trigger is true).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -271,6 +275,41 @@ impl LidSettings {
     }
 }
 
+/// Shut down or restart at a local clock time, with a countdown that can be cancelled.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct ScheduleSettings {
+    /// Off by default: a scheduled shutdown is opt-in.
+    pub enabled: bool,
+    /// Local time of day, minutes after midnight (0-1439).
+    pub at: u32,
+    /// One of `SCHEDULE_ACTIONS`.
+    pub action: String,
+    /// One of `SCHEDULE_REPEAT`.
+    pub repeat: String,
+    /// Countdown before the action, in seconds (0-300). 0 = no countdown.
+    pub warn_s: u32,
+    /// Notification when the countdown starts.
+    pub notify: bool,
+    /// Log what would happen instead of doing it.
+    pub dry_run: bool,
+}
+
+impl Default for ScheduleSettings {
+    fn default() -> Self {
+        Self { enabled: false, at: 23 * 60, action: "poweroff".into(), repeat: "daily".into(), warn_s: 60, notify: true, dry_run: false }
+    }
+}
+
+impl ScheduleSettings {
+    pub fn sanitize(&mut self) {
+        self.at = self.at.min(1439);
+        one_of(&mut self.action, &SCHEDULE_ACTIONS, "poweroff");
+        one_of(&mut self.repeat, &SCHEDULE_REPEAT, "daily");
+        self.warn_s = self.warn_s.min(300);
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct HideSettings {
@@ -443,6 +482,8 @@ pub struct Settings {
     pub awake: AwakeSettings,
     pub powerbank: PowerbankSettings,
     pub lid: LidSettings,
+    /// Scheduled power off or restart at a clock time.
+    pub schedule: ScheduleSettings,
     /// Extra IANA time zones shown in the dashboard, e.g. `Europe/Berlin`.
     pub clocks: Vec<String>,
     pub alerts: AlertSettings,
@@ -507,6 +548,7 @@ impl Default for Settings {
             awake: AwakeSettings::default(),
             powerbank: PowerbankSettings::default(),
             lid: LidSettings::default(),
+            schedule: ScheduleSettings::default(),
             clocks: vec![],
             alerts: AlertSettings::default(),
             hide: HideSettings::default(),
@@ -669,6 +711,7 @@ impl Settings {
         // UI's 0-110 spinner that is below 50 made power bank mode stop on the very first tick.
         self.powerbank.max_temp_c = if self.powerbank.max_temp_c == 0 { 0 } else { self.powerbank.max_temp_c.clamp(50, 110) };
         self.lid.sanitize();
+        self.schedule.sanitize();
         one_of(&mut self.material, &MATERIALS, "solid");
         self.widgets.retain(|m, s| MODULES.contains(&m.as_str()) && STYLES.contains(&s.as_str()) && s != "auto");
         self.bar_interval_s = self.bar_interval_s.clamp(1, 60);
@@ -960,6 +1003,11 @@ mod tests {
         assert!(!s.lid.hook_enabled, "hooks are off by default");
         s.sanitize();
         assert_eq!((s.lid.hook_timeout_s, s.lid.page_secs), (1, 5));
+        s.schedule =
+            ScheduleSettings { at: 99_999, action: "explode".into(), repeat: "mondays".into(), warn_s: 5_000, ..Default::default() };
+        s.sanitize();
+        assert_eq!((s.schedule.at, s.schedule.warn_s), (1439, 300));
+        assert_eq!((s.schedule.action.as_str(), s.schedule.repeat.as_str()), ("poweroff", "daily"));
         assert_eq!(s.material, "solid");
         assert_eq!((s.lid.action.as_str(), s.lid.delay_s, s.lid.when.as_str()), ("poweroff", 60, "any"));
     }

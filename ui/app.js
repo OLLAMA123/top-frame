@@ -1676,7 +1676,7 @@
   // What each module can draw; modules missing here have one fixed look.
   const ONE = ["auto", "text", "gauge", "ring", "pie"], ALL = [...ONE, "bars", "line"];
   const STYLE_OPTS = { cpu: ALL, mem: ALL, gpu: ALL, ping: [...ALL, "status"], net: ["auto", "text", "bars", "line"], batt: ["auto", "text", "ring", "pie"], disk: ONE, temp: ONE, power: ONE, fan: ONE, timer: ONE, load: ONE };
-  const MENU_NAMES = [["stats", "Stats rows"], ["sparkline", "Ping graph and loss"], ["copy", "Copy stats"], ["numbers", "Numbers only"], ["hide", "Hide icons"], ["awake", "Keep awake"], ["powerbank", "Power bank mode"], ["lid", "Lid action"], ["timer", "Timer"], ["pause", "Pause monitoring"]];
+  const MENU_NAMES = [["stats", "Stats rows"], ["sparkline", "Ping graph and loss"], ["copy", "Copy stats"], ["numbers", "Numbers only"], ["hide", "Hide icons"], ["awake", "Keep awake"], ["powerbank", "Power bank mode"], ["lid", "Lid action"], ["schedule", "Scheduled power"], ["timer", "Timer"], ["pause", "Pause monitoring"]];
   const SYS = [[2, "Clock"], [8, "Control Center"], [6, "Wi-Fi"], [1, "Bluetooth"], [0, "Battery"], [5, "Sound"], [3, "Displays"], [4, "Keyboard"], [7, "Screen Mirroring"]];
   const SPEEDS = [[1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"]];
   // [id, title, icon, tile colour, lead]
@@ -1692,6 +1692,7 @@
     ["alerts", "Alerts", "bell", "#ff3b30", "Notifications when something needs your attention. Off by default."],
     ["ping", "Network", "activity", "#34c759", "Ping hosts, packet loss, DNS and data usage."],
     ["lid", "Lid action", "laptop", "#5856d6", "Power off or restart when you close the lid. Off by default, and off again after a restart unless you ask it to stay armed."],
+    ["schedule", "Scheduled power", "clock", "#ff9500", "Power off or restart at a clock time, every day or just once. Off by default; a missed time is skipped, never run late."],
     ["dvr", "System history", "activity", "#34c759", "The last 24 hours of CPU, memory, battery and disk, with an incident report you can export."],
     ["plugins", "Plugins", "plug", "#af52de", "Local plugin panels. They read the dashboard and never leave the Mac."],
     ["about", "About", "info", "#636366", "Version, updates, backup and scripting."],
@@ -1702,7 +1703,7 @@
 
   // Switches the menu bar, the CLI and the dashboard also flip. Unless this page changed one,
   // the live value wins: an older copy here must not switch Pause or Hide back on a save.
-  const LIVE = [[(o) => o, "paused"], [(o) => o, "bar_text_only"], [(o) => o.hide, "enabled"], [(o) => o.awake, "lid"], [(o) => o.awake, "agent_lid"]];
+  const LIVE = [[(o) => o, "paused"], [(o) => o, "bar_text_only"], [(o) => o.hide, "enabled"], [(o) => o.awake, "lid"], [(o) => o.awake, "agent_lid"], [(o) => o.schedule, "enabled"]];
   let base = null;
   const snapLive = (o) => LIVE.map(([f, k]) => f(o)[k]);
   let saving = null;
@@ -2118,6 +2119,68 @@
     ];
   }
 
+  // ------------------------------------------------------------ scheduled power
+  const SCHEDULE_ACTIONS = [["poweroff", "Power off"], ["reboot", "Restart"]];
+  const SCHEDULE_REPEAT = [["daily", "Every day"], ["weekdays", "Weekdays (Mon-Fri)"], ["weekends", "Weekends (Sat-Sun)"], ["once", "Once, at the next time"]];
+  function scheduleText(v) {
+    if (!v.enabled) return v.next ? "Off. Turn it on to arm the schedule." : "Off. No clock action will run.";
+    if (v.pending_left != null) return `${v.action} in ${v.pending_left} s, at ${v.at}. Cancel it from the menu or below.`;
+    if (!v.next) return "On, but no occurrence in the next week.";
+    return `${v.action} ${v.next_label} at ${v.at}${v.repeat === "once" ? ", once" : ""}.` + (v.skipped ? " The next one is skipped." : "");
+  }
+  function scheduleGroups() {
+    const C = S.schedule, info = el("div", "msg"), ctl = el("div", "pill"), log = el("div", "list"), box = el("div"), helper = el("div", "pill"), hMsg = el("div", "sub");
+    let key = "", hKey = null;
+    const draw = (v) => {
+      say(info, v, ok(v) ? scheduleText(v) : "");
+      if (!ok(v)) return;
+      if (hKey !== v.helper) {
+        hKey = v.helper;
+        hMsg.textContent = v.helper ? "Power helper installed: the action needs no password." : "The first time the schedule runs, macOS asks for your password once (a small helper). Never again after that.";
+        helper.replaceChildren(v.helper ? btn("Remove helper", () => act("lid_helper_remove"), "danger") : btn("Install helper now", () => act("lid_helper_install")));
+      }
+      if (key !== skKey(v)) { key = skKey(v); ctl.replaceChildren(...scheduleButtons(v, act)); }
+      swap(log, v.log.join("\n"), () => v.log.map((l) => { const i = l.indexOf("  "); return liRow(l.slice(i + 2), l.slice(0, i)); }));
+    };
+    const act = async (cmd, args) => draw(await call(cmd, args || {}));
+    const poll = async () => { if (!info.isConnected) return clearInterval(timer); draw(await call("schedule_status")); };
+    const timer = setInterval(poll, 1000); call("schedule_status").then(draw);
+    const at = el("input"); at.type = "time"; at.value = hhmm(C.at ?? 0); at._settingPath = settingPath(C, "at");
+    at.addEventListener("change", () => { const [h, m] = at.value.split(":").map(Number); if (Number.isFinite(h)) { C.at = h * 60 + (m || 0); save(); } });
+    const controls = () => [
+      group("Schedule",
+        row("Run on a clock", "Off by default. The action happens at the time itself, not at some point after it", onoff(C, "enabled")),
+        row("Time", "Local, 24-hour", at),
+        row("Action", "Through the same power helper as the lid action", choose(SCHEDULE_ACTIONS, C, "action")),
+        row("Repeat", "\u201cOnce\u201d waits for the next time, then switches itself off", choose(SCHEDULE_REPEAT, C, "repeat"))),
+      group("Warning",
+        row("Countdown before the action", "0-300 s. The screen counts down and the menu offers Cancel; the action still happens at the clock time", amount(C, "warn_s", 0, 300, "s")),
+        row("Notify when the countdown starts", null, onoff(C, "notify")),
+        row("Dry run", "Log what would happen and notify, instead of doing it. Use it to test", onoff(C, "dry_run")),
+        note("A time missed while the Mac is asleep or Top Frame is closed is logged and skipped, never run late. Power off and restart only: a schedule should not cut power to a disk without warning.")),
+      group("Power helper", hMsg, helper),
+      group("Try it", (() => {
+        const m = el("div", "msg");
+        return wrapEl("", wrapEl("pill",
+          btn("Copy diagnostic report", async () => { const r = await call("schedule_report"); const c = ok(r) && (await copyText(r)); say(m, r, c ? "Report copied." : "Could not copy the report."); })), m);
+      })()),
+    ];
+    box.append(...controls());
+    return [
+      group("Status", info, ctl, note("Shortcuts: menu bar \u203a Scheduled power \u00b7 Terminal: topframe schedule 23:30 reboot weekdays | schedule off | schedule skip | schedule cancel | schedule status | schedule dry on")),
+      box,
+      group("Activity", log, note("The last 30 entries, newest first. The countdown, what ran, and what was skipped is kept here.")),
+    ];
+  }
+  const skKey = (v) => [v.enabled, v.pending_left != null, !!v.skipped, v.next].join();
+  function scheduleButtons(v, act) {
+    const out = [];
+    if (v.pending_left != null) out.push(btn("Cancel countdown", () => act("schedule_cancel"), "danger"));
+    if (v.enabled) out.push(btn(v.skipped ? "Don't skip" : "Skip next", () => act("schedule_skip", { on: !v.skipped })));
+    out.push(btn(v.enabled ? "Turn off" : "Turn on", () => act("schedule_enable", { enabled: !v.enabled }), v.enabled ? "danger" : ""));
+    return out;
+  }
+
   function backupGroups() {
     const ta = el("textarea"), msg = el("div", "msg"), bar2 = el("div", "pill"), wrap = el("div", "set col");
     ta.rows = 7; ta.placeholder = "Paste exported settings here to import them";
@@ -2137,7 +2200,7 @@
       diagBtn(msg),
       btn("GitHub", () => call("open_url", { url: "https://github.com/OLLAMA123/top-frame" })),
     );
-    const cli = el("pre", "cli", "topframe toggle · reveal-all · hide · open · awake · timer 25 · pomodoro 25 5 4 · search slack · separator add · status\nopen topframe://toggle    open topframe://timer?minutes=25");
+    const cli = el("pre", "cli", "topframe toggle · reveal-all · hide · open · awake · timer 25 · schedule 23:30 reboot · search slack · status\nopen topframe://toggle    open topframe://timer?minutes=25");
     const about = group("Top Frame " + (ctxData.version || ""), row("One tiny menu bar app", "Hide icons, watch your network, monitor your Mac. GPL-3.0-or-later.", null), (() => { const w = el("div", "set col"); w.append(bar2, msg); return w; })());
     const ex = el("div", "pill"), exMsg = el("div", "msg"), exW = el("div", "set col");
     ex.append(btn("Data usage (CSV)", async () => say(exMsg, await exportUsage(), "Saved to Downloads")), btn("Snapshot (JSON)", async () => say(exMsg, await exportSnapshot(), "Saved to Downloads")));
@@ -2294,13 +2357,13 @@
     ];
   }
 
-  const BUILDERS = { general: generalGroups, appearance: appearanceGroups, keys: keyGroups, dashboard: dashboardGroups, menubar: menuBarGroups, ping: pingGroups, alerts: alertsGroups, awake: awakeGroups, powerbank: powerbankGroups, lid: lidGroups, hide: hideGroups, dvr: dvrGroups, plugins: pluginGroups, about: aboutGroups };
+  const BUILDERS = { general: generalGroups, appearance: appearanceGroups, keys: keyGroups, dashboard: dashboardGroups, menubar: menuBarGroups, ping: pingGroups, alerts: alertsGroups, awake: awakeGroups, powerbank: powerbankGroups, lid: lidGroups, schedule: scheduleGroups, hide: hideGroups, dvr: dvrGroups, plugins: pluginGroups, about: aboutGroups };
 
   const SECTION_FIELDS = {
     general: ["paused", "dock_icon", "update_check", "update_beta", "timer_sound", "clocks"], dashboard: ["dvr_enabled", "agent_history", "leak_hours", "ui_keep_s"],
     menubar: ["bar", "bar_mode", "bar_labels", "bar_interval_s", "battery_interval_s", "widgets", "bar_text_only", "menu_hide", "sep_opacity", "clock_12h", "bar_templates", "bar_thresholds"],
     alerts: ["alerts", "mode_auto"], ping: ["ping_hosts", "ping_interval_s", "ping_warn_ms", "loss_warn_pct", "loss_bad_pct", "loss_window", "loss_mode", "active_interval_s", "active_burst", "dns_probe", "captive_check", "public_ip", "dns_auto_revert", "net_apps"],
-    awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts"], lid: ["lid"], keys: ["hotkeys"], appearance: [] , about: []
+    awake: ["awake"], powerbank: ["powerbank"], hide: ["hide", "layouts"], lid: ["lid"], schedule: ["schedule"], keys: ["hotkeys"], appearance: [] , about: []
   };
   const sectionPrefKeys = { dashboard: ["view", "tilesize", "tiles", "cards", "card-order", "tile-order", "units", "temp"], appearance: ["theme", "appearance", "accent", "textsize", "density", "customtheme", "animation", "lights", "theme-install"] };
   function resetSection(id, refresh) {
@@ -2365,7 +2428,7 @@
     shell.querySelector(".side").insertBefore(find, r.nav);
     // Sections are built once per search, not per keystroke; the live ones (history, plugins, lid
     // countdown) poll or fetch, so search lists them by name only and opens them on click (#88).
-    const LIVE_SECTIONS = new Set(["dvr", "plugins", "lid"]);
+    const LIVE_SECTIONS = new Set(["dvr", "plugins", "lid", "schedule"]);
     let index = null;
     const search = () => {
       const q = find.value.trim().toLowerCase();

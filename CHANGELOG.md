@@ -4,6 +4,27 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.2.0
+
+**Scheduled power.** Power off or restart at a clock time, like the lid action but on a schedule.
+
+### Added
+
+- Settings › Scheduled power, the menu bar submenu, and `topframe schedule …`: a local time, an action
+  (power off or restart), and a repeat (every day, weekdays, weekends, once).
+- The action goes through the same power helper as the lid action: one password the first time, none after.
+- A warning countdown before the action, with Cancel in the menu, so a restart that was not meant can be stopped.
+- `Skip next` steps over one occurrence without turning the schedule off.
+- A missed time (the Mac was asleep or Top Frame was closed) is logged and skipped, never run late. `Once`
+  switches itself off after it runs, is skipped or is missed.
+- Dry run logs and notifies instead of powering off.
+- Schedule state is kept in `schedule-state.json`: an occurrence cannot fire twice, and a `once` schedule
+  cannot be re-armed by a restart.
+
+### Changed
+
+- While a schedule countdown is running, automatic updates wait for it to finish or be cancelled.
+
 ## 2.1.6
 
 **Small fixes.** The last findings from the 2.1.3 audit.

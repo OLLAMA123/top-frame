@@ -4,6 +4,18 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.5.1
+
+### Fixed
+
+- The Charge group called the pack's own power flow "System power", so a Mac on the charger holding
+  the charge limit read "System power 0.0 W" next to a 60 W charger and a 60 W "headroom". System
+  power is now the Mac's whole draw from the SMC, the headroom is measured against that, and the
+  pack's flow is labelled for what it is: "Battery charging at" or "Battery draw", and it is left
+  out when the pack is neither charging nor discharging.
+- The pack temperature comes from the battery temperature sensor when macOS does not publish one on
+  the battery itself, instead of the row going missing.
+
 ## 2.5.0
 
 **The Battery page grows up. Charge, health, the cycles charging gently saved, and the hours it

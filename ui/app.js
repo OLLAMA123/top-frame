@@ -915,7 +915,7 @@
     const rows = [
       ["Status", b.full ? "Fully charged" : b.charging ? "Charging" : b.plugged && !b.on_ac ? "On battery (plugged)" : b.plugged ? "Plugged in" : "On battery"],
       b.minutes != null ? [b.charging ? "Time to full" : "Time left", hm(b.minutes)] : null,
-      b.watts != null ? [b.charging ? "Charging power" : "Power draw", b.watts.toFixed(1) + " W"] : null,
+      b.watts != null && (b.charging || b.watts > 0.05) ? [b.charging ? "Charging power" : "Power draw", b.watts.toFixed(1) + " W"] : null,
       bt ? ["Temperature", tmp(bt.c)] : b.temp_c != null ? ["Temperature", tmp(b.temp_c, 1)] : null,
     ];
     swap(ov.batt.body, Math.round(b.percent) + rows.join(), () => [
@@ -2475,18 +2475,21 @@
       state.textContent = b.full ? "Charged" : b.charging ? (b.minutes != null ? "Charging · " + hm(b.minutes) + " to full" : "Charging")
         : b.plugged && !b.on_ac ? "Plugged in · holding the limit" : b.plugged ? "Plugged in" : b.minutes != null ? "On battery · " + hm(b.minutes) + " left" : "On battery";
       const designWh = b.design_mah && b.design_mv ? (b.design_mah / 1000) * (b.design_mv / 1000) : null;
+      const sysW = d.snap.sensors && d.snap.sensors.system_w;
+      const packT = d.snap.temps.find((t) => t.label.toLowerCase().includes("battery"));
       // macOS reports minutes to full or empty; the rate that implies answers what those minutes
       // do not: how long a top-up or a stretch to 80% actually takes.
       const rateH = b.minutes ? (b.charging ? 100 - b.percent : b.percent) / (b.minutes / 60) : null;
       flow.replaceChildren(...kvEl([
         b.adapter_watts ? ["Adapter", b.adapter_watts + " W"] : null,
-        b.watts != null ? ["System power", b.watts.toFixed(1) + " W"] : null,
-        b.adapter_watts && b.watts != null ? ["Charger headroom", (b.adapter_watts - b.watts).toFixed(1) + " W"] : null,
+        sysW != null ? ["System power", sysW.toFixed(1) + " W"] : null,
+        b.adapter_watts && sysW != null ? ["Charger headroom", (b.adapter_watts - sysW).toFixed(1) + " W"] : null,
+        b.watts != null && (b.charging || b.watts > 0.05) ? [b.charging ? "Battery charging at" : "Battery draw", b.watts.toFixed(1) + " W"] : null,
         rateH != null ? [b.charging ? "Charge rate" : "Drain rate", rateH.toFixed(1) + " %/h"] : null,
         rateH != null && b.charging ? ["20% → 80% at this rate", hm(Math.round((60 / rateH) * 60))] : null,
         rateH != null && !b.charging ? ["Empty in (est.)", hm(Math.round((b.percent / rateH) * 60))] : null,
         b.charging && designWh ? ["To full (est.)", (((100 - b.percent) / 100) * designWh).toFixed(1) + " Wh"] : null,
-        b.temp_c != null ? ["Pack temperature", tmp(b.temp_c)] : null,
+        b.temp_c != null ? ["Pack temperature", tmp(b.temp_c)] : packT ? ["Pack temperature", tmp(packT.c)] : null,
       ]).childNodes);
       healthRows.replaceChildren(...kvEl([
         b.health != null ? ["Health", pct(b.health)] : null,

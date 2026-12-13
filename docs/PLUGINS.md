@@ -15,7 +15,8 @@ because Top Frame generates the script itself from the [top-bar convention](TOP-
 See [COMPATIBLE-APPS.md](COMPATIBLE-APPS.md) for the codes that already work.
 
 A local package is a folder containing `plugin.json` and an executable entry point. Use
-`topframe plugin install /path/to/package` to make a managed copy.
+`topframe plugin install /path/to/package` to make a managed copy. `refreshSeconds` must be 15–86400
+(default 60) and `timeoutSeconds` 1–30 (default 10); anything else is refused at install time.
 
 ```json
 {
@@ -37,8 +38,9 @@ drives; `http` and `https` rows always work and dangerous schemes can never be d
 
 ## An app code
 
-Type the app's name and press **Install**. Top Frame writes a five-line bridge — find the binary,
-call `state`, offer `app://open` — and installs it **disabled**. There is no file to prepare and
+Type the app's name and press **Install**. Top Frame writes a short bridge — find the binary, call
+`state`, offer `app://open` — and installs it **disabled**. Its manifest is fixed at refresh 30 s,
+timeout 8 s and `render: menu-bar`. There is no file to prepare and
 nothing to download. It works for any app that follows the convention in
 [MAKING-YOUR-APP-COMPATIBLE.md](MAKING-YOUR-APP-COMPATIBLE.md).
 
@@ -100,7 +102,8 @@ directory and no network permission by default. Environment values can be set on
 declared in the manifest. The health inspector shows elapsed time, exit status and recent stderr.
 Time-limited plugins pause until you enable them again.
 
-Print the menu bar text first. A line containing `---` begins the dropdown. Top Frame supports
+Print the menu bar text first — it is drawn as-is, clipped at 24 characters. A line that is exactly
+`---` begins the dropdown; every other line is a row, and at most 250 rows are drawn. Top Frame supports
 dashboard output, native menu bar text and HTTP(S) links from xbar-style rows. You can retain
 other xbar attributes in shared scripts. Top Frame does not launch arbitrary xbar terminal commands.
 

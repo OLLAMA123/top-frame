@@ -16,38 +16,41 @@ one block of 0.x releases.
 - The pack temperature comes from the battery temperature sensor when macOS does not publish one on
   the battery itself, instead of the row going missing.
 
-## 2.5.0
+## 2.5.0 — the battery
 
-**The Battery page grows up. Charge, health, the cycles charging gently saved, and the hours it
-spent on AC, with the working behind each number.**
+**The battery is the whole of 2.5: one page with the charge, the health, what charging gently saved
+and the time on AC, and the numbers behind each of them.**
 
 ### Added
 
-- Settings → Battery now has five groups instead of three. **Charge** adds the charger's headroom
-  over what the Mac is drawing, the charge or drain rate implied by macOS's minutes, the time a
-  top-up to 80% or a stretch to empty takes at that rate, and the watt-hours still needed to fill
-  the pack. **Health** adds the rated charge cycles used so far with a bar for it, how many cycles
-  are left of the rated life, and which voltage the wear figures were computed with.
-- **Saved by charging gently** opens out the estimate the Overview only summarised: the band's low
-  and high ends, the wear avoided, the calendar wear a high charge costs, today's saving, the
-  projected rate per 30 days, and how many days of rated life are left at that rate.
-- **Time on AC** lists the measured hours on AC, the share of tracked time that is, the daily
-  average, the average watts while on AC, the energy logged, and how many samples and counter
-  resets the figures rest on.
-- The battery now reports the rated voltage the pack itself holds when macOS exposes it, so the
-  wear model uses the real figure instead of a nominal 11.4 V, and says which one it used.
+- Settings → Battery is now the full account of the pack — five groups instead of three.
+  **Charge** adds the charger's headroom over what the Mac is drawing, the charge or drain rate
+  macOS's minutes imply, how long a top-up to 80% or a stretch to empty takes at that rate, and the
+  watt-hours still needed to fill the pack. **Health** adds the rated charge cycles used so far with
+  a bar for it, the cycles left of the rated life, and which voltage the wear figures were computed
+  with.
+- **Saved by charging gently** opens out the estimate the Overview only summed up: the band's low
+  and high ends, the wear avoided, the calendar wear a high charge costs, today's saving, and the
+  projected rate per 30 days.
+- **Time on AC** lists the measured hours on AC, the daily average over the days that logged
+  samples, the average watts while on AC, the energy logged, how long it has been tracked, and how
+  many samples and counter resets the figures rest on.
+- The pack now reports the rated voltage it itself holds when macOS exposes it, so the wear model
+  uses the real figure instead of a nominal 11.4 V, and says which one it used.
+- The dashboard's Battery card drops to what a glance needs — charge, status, time, power,
+  temperature — and points at the page for the rest.
 
-### Fixed
+The three groups this replaces shipped in 2.4.0; 2.5.0 is that page opened out, and the card that
+duplicated it cut back to the glance.
 
-- Keep running background helpers and Apple app-owned menu bar items in the allowlist when
-  keeping other apps visible. Previously these were omitted from the running-app list, so
-  selecting one icon to hide could also hide unrelated icons.
-- Folder members now stay hidden even if an older layout also listed them as visible. The hide
-  layout updates immediately when the unsorted-app policy or folder membership changes.
-- Serialize settings saves and flush pending edits before closing, preventing an older slow save
-  from overwriting a newer change. Restoring an older snapshot also clears its missing hidden list.
-- Include explicitly hidden apps in command search even when they are not currently running.
-- Fix a macOS-only interface test being compiled on Windows and Linux.
+### Also fixed
+
+- The charge limit controls no longer repeat the active limit twice.
+- Menu bar: running background helpers and Apple app-owned items stay in the allowlist when hiding
+  other apps, so picking one icon no longer hides unrelated ones. Folder members stay hidden even
+  when an older layout listed them as visible. Settings saves are serialized, so an older slow save
+  cannot overwrite a newer change. Explicitly hidden apps appear in command search.
+- A macOS-only interface test is no longer compiled on Windows and Linux.
 
 The macOS 27 hiding backend uses a private allowlist API. Items without identifiable bundle IDs
 may still disappear, newly launched items can briefly disappear before the next scan, and Always
@@ -79,24 +82,19 @@ release replaces it; nothing else changed.
 
 ## 2.4.0 — Full Frame
 
-**One release for the whole day: the VPN in the dashboard, a page for the battery.** This rolls up
-the interim 2.3.1 to 2.3.4 builds (each was a fix for the one before it) into the version to install.
-
-**The VPN card tells you more, and the battery has a page of its own.**
+**The VPN, in the dashboard, with the numbers the tunnel actually has.** This rolls up the interim
+2.3.1 to 2.3.4 builds (each was a fix for the one before it) into the version to install.
 
 ### Added
 
-- The VPN card now shows the tunnel address, the exit location, the public IP, the tunnel's MTU and
-  how long it has been connected. All of it comes from data already read: the address and MTU from
-  the interface list, the city and public IP from the lookup that already ran.
-- A Battery section in Settings: the charge as one big number with a fill bar, the time to full or
-  left, the adapter and system power, the pack temperature, and the health, condition, cycle count,
-  design capacity and rated voltage. The charge limit lives there too, next to the numbers it
-  affects. It reads live while the page is open.
+- The VPN card in the dashboard Overview, right after Network: the state, the interface, the tunnel
+  address, the exit location, the public IP, the tunnel's MTU and how long it has been connected.
+  All of it comes from data already read — the address and MTU from the interface list, the city and
+  public IP from the lookup that already ran — so the card costs no new requests and no new
+  permissions.
 
-### Fixed
-
-- The battery page's charge limit no longer repeats the active limit twice.
+2.4.1 makes the card actually work: it fixes the dashboard freeze and gives the MTU row a value.
+The battery page that shipped beside it grew into 2.5.0, and is told there.
 
 ## 2.3.4
 

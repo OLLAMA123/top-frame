@@ -187,7 +187,8 @@ your app, they open **Settings → Plugins** in Top Frame and type your app's na
 kiosk
 ```
 
-Top Frame writes this bridge locally — **nothing is downloaded**:
+Top Frame writes this bridge locally — **nothing is downloaded** (the manifest around it is fixed
+at refresh 30 s, timeout 8 s, `render: menu-bar`, and `urlScheme` set to your code):
 
 ```sh
 #!/bin/sh

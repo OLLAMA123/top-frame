@@ -2,7 +2,7 @@
 
 Top Frame shows a line in the menu bar for any app that follows a tiny convention. **You install the
 app yourself — Top Frame never downloads it.** Then you type the app's *code* and Top Frame writes
-the five-line bridge for you, on your Mac.
+the bridge for you, on your Mac.
 
 ## The list
 

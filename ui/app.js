@@ -461,7 +461,7 @@
   // VPN rides with the network numbers: the state, the tunnel and the exit location when one is known.
   const TILE_DEFAULT = "cpu,mem,gpu,disk,batt,ping,down,up,vpn";
   // Cards of the detailed view, by menu bar module id (the first word of data-m).
-  const CARDS = [["rings", "Activity rings"], ["cpu", "CPU"], ["mem", "Memory"], ["net", "Network"], ["wifi", "Wi-Fi"], ["disk", "Disk"], ["batt", "Battery"], ["gpu", "GPU"], ["temp", "Sensors"], ["power", "Power & fans"], ["bt", "Bluetooth"], ["clock", "Clocks"]];
+  const CARDS = [["rings", "Activity rings"], ["cpu", "CPU"], ["mem", "Memory"], ["net", "Network"], ["wifi", "Wi-Fi"], ["disk", "Disk"], ["batt", "Battery"], ["gpu", "GPU"], ["temp", "Sensors"], ["power", "Power & fans"], ["bt", "Bluetooth"], ["clock", "Clocks"], ["vpn", "VPN"]];
 
   // ------------------------------------------------------------ popover
   let tab = "ov", procTimer = null, netInit = false, lastDash = null, smart = null, sensorsOpen = false, procsMoreBuilt = false;
@@ -690,6 +690,11 @@
     ov.net.r = refs(ov.net); ov.net.sd = sparkEl("var(--net-a)"); ov.net.su = sparkEl("var(--up-a)");
     ov.net.r.sd.replaceWith(ov.net.sd); ov.net.r.su.replaceWith(ov.net.su);
 
+    // VPN rides next to the network card: the state, the tunnel and the exit location.
+    ov.vpn = bodyCard("VPN", "globe", "--ping-a", "--misc-b", "");
+    ov.vpn.dataset.m = "vpn"; ov.vpn.dataset.orderId = "vpn"; ov.vpn.tabIndex = 0;
+    { const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", ov.vpn)?.append(grip); }
+
     ov.wifi = card("Wi-Fi", "wifi", "--wifi-a", "--wifi-b", ""); ov.wifi.hidden = true;
     {
       const w = ov.wifi, sw = checkbox("sw sm"); sw.title = "Turn Wi-Fi on or off"; sw.setAttribute("aria-label", "Wi-Fi");
@@ -722,7 +727,7 @@
     copy.addEventListener("click", async () => { if (!lastDash) return; toast((await copyText(tileText(lastDash))) ? "Copied" : "Could not copy"); });
     ov.view.append(ov.vseg, el("span", "grow"), copy, cust);
     ov.tiles = el("section", "tiles");
-    p.append(ov.view, ov.tiles, ov.rings, ov.cpu, ov.mem, ov.net, ov.wifi, ov.disk, ov.batt, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.clk);
+    p.append(ov.view, ov.tiles, ov.rings, ov.cpu, ov.mem, ov.net, ov.vpn, ov.wifi, ov.disk, ov.batt, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.clk);
     setupDragOrder(p, ".card[data-order-id]", "card-order");
   }
 
@@ -936,6 +941,22 @@
   }
 
   /** One card per module; a card unticked in Customize (class "off") is not updated at all. */
+  /** The VPN card: on or off, the tunnel behind the default route, and the exit location. */
+  function updateVpnCard(d) {
+    const s = d.snap, v = s.vpn, place = d.vpn_geo;
+    ov.vpn.hidden = false;
+    set($(".cv", ov.vpn), v ? "On" : "Off");
+    swap(ov.vpn.body, JSON.stringify([v, place]), () => {
+      const rows = [["Status", v ? "Connected" : "Not connected"]];
+      if (v) { rows.push(["Interface", v[0]], ["Address", v[1]]); }
+      if (v && place) rows.push(["Exit location", place]);
+      const l = listEl(rows);
+      if (v && !place) l.append(el("div", "sub", "The exit location follows the public IP; the lookup runs every 15 minutes while the dashboard is open."));
+      if (!v) l.append(el("div", "sub", "A VPN shows here while its tunnel carries the default route."));
+      return [l];
+    });
+  }
+
   function updateOverview(d) {
     if (applyView()) { updateTiles(d); return; } // the simple view skips all the graphs
     const s = d.snap, on = (c) => !c.classList.contains("off");
@@ -943,6 +964,7 @@
     if (on(ov.cpu)) updateCpu(s);
     if (on(ov.mem)) updateMem(s);
     if (on(ov.net)) updateNet(s);
+    if (on(ov.vpn)) updateVpnCard(d);
     if (on(ov.wifi)) { hide(ov.wifi, !s.wifi); if (s.wifi) updateWifi(s.wifi); }
     if (on(ov.disk)) updateDisk(s);
     if (on(ov.batt)) { hide(ov.batt, !s.battery); if (s.battery) updateBatt(s.battery, s.temps, s.cycles); }

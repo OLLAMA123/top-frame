@@ -458,7 +458,8 @@
     ["diskio", "Disk I/O", (s) => (s.disk_read == null ? null : [rate(s.disk_read + s.disk_write) + "/s", `R ${rate(s.disk_read)}/s · W ${rate(s.disk_write)}/s`, ""])],
     ["vpn", "VPN", (s, d) => [s.vpn ? "On" : "Off", s.vpn ? `${s.vpn[0]} · ${s.vpn[1]}` + (d.vpn_geo ? ` · ${d.vpn_geo}` : "") : "No tunnel", ""]],
   ];
-  const TILE_DEFAULT = "cpu,mem,gpu,disk,batt,ping,down,up";
+  // VPN rides with the network numbers: the state, the tunnel and the exit location when one is known.
+  const TILE_DEFAULT = "cpu,mem,gpu,disk,batt,ping,down,up,vpn";
   // Cards of the detailed view, by menu bar module id (the first word of data-m).
   const CARDS = [["rings", "Activity rings"], ["cpu", "CPU"], ["mem", "Memory"], ["net", "Network"], ["wifi", "Wi-Fi"], ["disk", "Disk"], ["batt", "Battery"], ["gpu", "GPU"], ["temp", "Sensors"], ["power", "Power & fans"], ["bt", "Bluetooth"], ["clock", "Clocks"]];
 

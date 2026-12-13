@@ -4,6 +4,18 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.3.3
+
+**VPN data, always.** The tunnel is read on every sample instead of only when the alert or the
+dashboard asked for it.
+
+### Fixed
+
+- The VPN card could say `Off` with a tunnel up, because the snapshot only carried the tunnels when
+  the dashboard's heavy sampling ran. They are read on every sample now, so the card, the number and
+  `topframe status` all agree with the system.
+- The exit location is looked up while a tunnel is up, no matter which window is open.
+
 ## 2.3.2
 
 **VPN in the dashboard.** The VPN is on the dashboard when you open it, not in the menu bar.

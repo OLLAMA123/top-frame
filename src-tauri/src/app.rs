@@ -1915,8 +1915,7 @@ struct VpnGeo {
 
 /// One lookup every 15 minutes while it can be seen; the value is dropped when the tunnel ends.
 fn vpn_geo_tick(app: &AppHandle, st: &AppState, cfg: &Settings, s: &stats::Snapshot) {
-    let wanted = st.ui_open.load(Relaxed) > 0 || cfg.bar.iter().any(|m| m == "vpn");
-    if !cfg.vpn_geo || s.vpn.is_none() || !wanted {
+    if !cfg.vpn_geo || s.vpn.is_none() {
         lock(&st.vpn_geo).value = None;
         return;
     }
@@ -2328,9 +2327,9 @@ fn spawn_sampler(app: AppHandle) {
                                 || !aw.wifi.is_empty()
                                 || !cfg.metered_wifi.is_empty()
                                 || cfg.alerts.enabled && cfg.alerts.wifi_change),
-                        // The VPN stat needs the tunnels as much as the alert does; without this the
-                        // module had no `vpn` in the snapshot and always drew OFF.
-                        ifaces: !quiet && (has("vpn") || cfg.alerts.enabled && cfg.alerts.vpn),
+                        // Always read: the VPN card and the status JSON need the tunnels whether or
+                        // not the dashboard is open or the alert is on. `getifaddrs` is one call.
+                        ifaces: !quiet,
                         detail: !quiet && (ui || st.now_ms() < st.mcp_detail_until.load(Relaxed)),
                         net_apps: (cfg.net_apps && cost == modes::Cost::Normal || !cfg.app_quotas_mb.is_empty()) && !quiet,
                         sensors: dvr_due || !quiet && (has("power") || has("fan")),

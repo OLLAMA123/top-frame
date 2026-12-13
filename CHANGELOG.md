@@ -4,6 +4,15 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.3.1
+
+**VPN stat fix.** The VPN module showed `OFF` on every Mac.
+
+### Fixed
+
+- The tunnel list was read only when the VPN alert was on, so the new VPN module had nothing to
+  draw and always said `OFF`. It is now collected whenever the module is in the menu bar.
+
 ## 2.3.0
 
 **VPN status.** A menu bar stat for the VPN, with the exit location.

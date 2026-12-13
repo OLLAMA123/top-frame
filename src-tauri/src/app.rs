@@ -2328,7 +2328,9 @@ fn spawn_sampler(app: AppHandle) {
                                 || !aw.wifi.is_empty()
                                 || !cfg.metered_wifi.is_empty()
                                 || cfg.alerts.enabled && cfg.alerts.wifi_change),
-                        ifaces: !quiet && cfg.alerts.enabled && cfg.alerts.vpn,
+                        // The VPN stat needs the tunnels as much as the alert does; without this the
+                        // module had no `vpn` in the snapshot and always drew OFF.
+                        ifaces: !quiet && (has("vpn") || cfg.alerts.enabled && cfg.alerts.vpn),
                         detail: !quiet && (ui || st.now_ms() < st.mcp_detail_until.load(Relaxed)),
                         net_apps: (cfg.net_apps && cost == modes::Cost::Normal || !cfg.app_quotas_mb.is_empty()) && !quiet,
                         sensors: dvr_due || !quiet && (has("power") || has("fan")),

@@ -1,6 +1,6 @@
 [package]
 name = "topframe"
-version = "2.3.0"
+version = "2.3.1"
 description = "Free open-source Bartender alternative: hide menu bar icons, monitor CPU, GPU, RAM, battery and temps, ping and DNS, keep awake."
 authors = ["Top Frame contributors"]
 license = "GPL-3.0-or-later"

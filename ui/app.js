@@ -1774,24 +1774,26 @@
   const SYS = [[2, "Clock"], [8, "Control Center"], [6, "Wi-Fi"], [1, "Bluetooth"], [0, "Battery"], [5, "Sound"], [3, "Displays"], [4, "Keyboard"], [7, "Screen Mirroring"]];
   const SPEEDS = [[1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"]];
   // [id, title, icon, tile colour, lead]
+  // Grouped in the sidebar under the heading in NAV_GROUP (none for the everyday ones at the top).
   const SECTIONS = [
     ["general", "General", "sliders", "#8e8e93", "Start-up, updates and units."],
-    ["battery", "Battery", "batt", "#34c759", "Charge, health, what charging gently saved, the time spent on AC, and the charge limit."],
     ["appearance", "Appearance", "palette", "#ff2d55", "Themes, accent colour, text size and density."],
     ["dashboard", "Dashboard", "gauge", "#30b0c7", "Simple numbers or detailed cards, and what each one shows."],
     ["menubar", "Menu bar", "menubar", "#0a84ff", "What shows in the menu bar and how it looks."],
-    ["awake", "Keep awake", "power", "#ff9500", "Keep the Mac from sleeping, for a while or while something runs."],
-    ["powerbank", "Power bank", "batt", "#ff9f0a", "Charge a phone from the Mac in a bag without heating it up."],
     ["hide", "Hide icons", "eyeoff", "#af52de", "Tuck other apps' menu bar icons away until you need them."],
     ["keys", "Shortcuts", "keyboard", "#64748b", "Keyboard shortcuts that work in any app."],
-    ["alerts", "Alerts", "bell", "#ff3b30", "Notifications when something needs your attention. Off by default."],
-    ["ping", "Network", "activity", "#34c759", "Ping hosts, packet loss, DNS and data usage."],
+    ["battery", "Battery", "batt", "#34c759", "Charge, health, what charging gently saved, the time spent on AC, and the charge limit."],
+    ["awake", "Keep awake", "power", "#ff9500", "Keep the Mac from sleeping, for a while or while something runs."],
+    ["powerbank", "Power bank", "batt", "#ff9f0a", "Charge a phone from the Mac in a bag without heating it up."],
     ["lid", "Lid action", "laptop", "#5856d6", "Power off or restart when you close the lid. Off by default, and off again after a restart unless you ask it to stay armed."],
     ["schedule", "Scheduled power", "clock", "#ff9500", "Power off or restart at a clock time, every day or just once. Off by default; a missed time is skipped, never run late."],
+    ["ping", "Network", "activity", "#34c759", "Ping hosts, packet loss, DNS and data usage."],
+    ["alerts", "Alerts", "bell", "#ff3b30", "Notifications when something needs your attention. Off by default."],
     ["dvr", "System history", "activity", "#34c759", "The last 24 hours of CPU, memory, battery and disk, with an incident report you can export."],
     ["plugins", "Plugins", "plug", "#af52de", "Local plugin panels. They read the dashboard and never leave the Mac."],
     ["about", "About", "info", "#636366", "Version, updates, backup and scripting."],
   ];
+  const NAV_GROUP = { battery: "Power", ping: "Monitoring", plugins: "More" };
   /** Marks a group or row as advanced: shown only with "Show advanced settings". */
   const adv = (n) => { n.classList.add("adv"); return n; };
   let S = null, DEFAULTS = null, saveTimer = null, ctxData = {};
@@ -2042,7 +2044,7 @@
     const showNew = onoff(H, "show_new");
     showNew.addEventListener("change", () => redrawLanes());
     const out = [group("Hiding",
-      note(hide.note + " This is an experimental allowlist: newly launched items may briefly disappear; unidentified items may stay hidden, and Always hidden items can briefly appear on reveal."),
+      note("Experimental (macOS 27). A newly launched app's icon can blink, and Always hidden icons can flash on a reveal."),
       row("Hide menu bar icons", "Pick the apps to hide under Layout below. Hidden apps come back on reveal; visible apps never hide.", onoff(H, "enabled")),
       row("Keep other apps visible", "On: only the apps you put in Hidden or Always hidden disappear. Off: every app you have not put in Visible hides", showNew),
       row("Hide again after", "After a normal reveal; Show every icon stays until you hide again", choose([[0, "Never"], [1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], H, "auto_rehide_s")),
@@ -2056,8 +2058,8 @@
       row("Reveal on hover", "Rest the pointer in the right part of the menu bar", onoff(H, "hover")),
       adv(row("Hover delay", null, choose([...new Set([100, 200, 300, 500, 800, 1200, 2000, H.hover_delay_ms])].sort((a, b) => a - b).map((v) => [v, v < 1000 ? v + " ms" : v / 1000 + " s"]), H, "hover_delay_ms"))),
       row("Middle click in the menu bar", "Reveals or hides, wherever you click in the bar", onoff(H, "middle_click")),
-      row("Middle click reveals everything", "Always hidden apps too", onoff(H, "middle_click_all")),
-      row("Click empty menu bar space", "Reveals or hides. Clicks that open a menu or hit an icon are ignored", onoff(H, "empty_click")),
+      adv(row("Middle click reveals everything", "Always hidden apps too", onoff(H, "middle_click_all"))),
+      adv(row("Click empty menu bar space", "Reveals or hides. Clicks that open a menu or hit an icon are ignored", onoff(H, "empty_click"))),
       row("Chevron in the menu bar", "Click reveals or hides, double-click reveals everything", onoff(H, "chevron")),
       adv(row("Chevron style", null, choose([["chevron", "Chevrons"], ["arrow", "Arrow"], ["dots", "Dots"], ["eye", "Eye"], ["line", "Line"], ["circle", "Circle"], ["grid", "Grid"], ["panel", "Panel"], ["twodots", "Two dots"]], H, "chevron_style"))),
       note("Keyboard shortcuts for revealing, hiding and finding an app are under Shortcuts.")));
@@ -2068,10 +2070,14 @@
       // Sorted apps that are not running stay in the editor (dimmed), so a quit app can still be moved or forgotten.
       const laneApps = () => { const on = new Set(apps.map((a) => a.id)); return [...apps, ...[...new Set([...H.visible, ...(H.hidden || []), ...H.always_hidden])].filter((id) => !on.has(id)).map((id) => ({ id, name: id.split(".").pop(), off: true }))]; };
       const forget = (id) => { H.visible = H.visible.filter((x) => x !== id); H.always_hidden = H.always_hidden.filter((x) => x !== id); H.hidden = (H.hidden || []).filter((x) => x !== id); save(); draw(); };
+      // With many menu bar apps the lanes get long: a filter narrows every lane at once.
+      const find = el("input", "lane-find"); find.type = "search"; find.placeholder = "Filter apps"; find.setAttribute("aria-label", "Filter apps");
+      find.addEventListener("input", () => draw());
       const draw = () => lanes.replaceChildren(...LANES.map(([id, title, sub], li) => {
         const lane = el("div", "lane"); lane.append(el("div", "lane-h", title), el("small", "", sub));
         const move = (app, to) => { moveApp(H, app, to); save(); draw(); };
-        laneApps().filter((a) => !(S.layouts?.folders || []).some((f) => f.apps.includes(a.id)) && SECTION_OF(H, a.id) === id).forEach((a) => {
+        const q = find.value.trim().toLowerCase();
+        laneApps().filter((a) => !(S.layouts?.folders || []).some((f) => f.apps.includes(a.id)) && SECTION_OF(H, a.id) === id && (!q || a.name.toLowerCase().includes(q) || a.id.toLowerCase().includes(q))).forEach((a) => {
           const chip = el("div", a.off ? "achip off" : "achip"); chip.draggable = true; chip.tabIndex = 0; chip.title = a.off ? `${a.id} (not running)` : a.name;
           const next = btn("›", () => move(a.id, LANES[(li + 1) % 3][0]), "mini"); next.title = "Move to " + LANES[(li + 1) % 3][1]; next.setAttribute("aria-label", next.title);
           chip.append(appIcon(a), el("span", "grow", a.name), next);
@@ -2088,16 +2094,17 @@
       }));
       redrawLanes = draw;
       draw();
-      const r1 = el("div", "set col"); r1.append(el("div", "t", "Drag apps between the sections (folder apps are managed below)"), lanes);
+      const r1 = el("div", "set col"); r1.append(el("div", "t", "Drag apps between the sections (folder apps are managed below)"), ...(laneApps().length > 8 ? [find] : []), lanes);
       const sys = el("div", "mods");
       SYS.forEach(([id, label]) => sys.append(checkLabel(label, H.system_items.includes(id), (on) => { H.system_items = H.system_items.filter((x) => x !== id); if (on) H.system_items.push(id); save(); })));
       const r2 = el("div", "set col"); r2.append(el("div", "t", "System items that stay visible"), sys);
       out.push(group("Layout", r1, r2));
     }
     if (folderEditor) out.push(group("Folders & layouts", folderEditor));
+    // The quick actions come first: they are what you open this page for most often.
     const now = el("div", "pill");
     [["hidden", "Hide now"], ["revealed", "Reveal"], ["all", "Reveal all"]].forEach(([m, label]) => now.append(btn(label, async () => { const r = await call("hide_mode", { mode: m }); flash(ok(r) ? "Done" : errText(r)); })));
-    out.push(group("Now", row("Right now", null, now)));
+    out.unshift(group(null, row("Right now", null, now)));
     return out;
   }
 
@@ -2654,6 +2661,7 @@
       try { sessionStorage.setItem("bw-section", id); } catch (_) { /* private mode */ }
     };
     SECTIONS.forEach(([id, title, ico, color]) => {
+      if (NAV_GROUP[id]) r.nav.append(el("div", "nav-h", NAV_GROUP[id]));
       const n = tpl(`<button class="nav" data-id="${id}"><div class="ib sq" style="--t:${color}">${icon(ico)}</div><span></span></button>`); $("span", n).textContent = title; n.addEventListener("click", () => show(id)); r.nav.append(n);
     });
     // Fewer choices by default: the rarely needed ones wait behind one switch.

@@ -311,7 +311,7 @@ topframe pause | resume | status | stats | quit
 topframe pomodoro [work [break [rounds]]] | off
 topframe powerbank on | off      topframe lid on | off | 60 | skip | cancel | status
 topframe search <text>           topframe separator add | remove
-topframe layout [set JSON|FILE]  topframe move <app> visible|hidden|always-hidden
+topframe layout [set JSON|FILE]  topframe move <app> visible|hidden|always-hidden|forget
 open "topframe://toggle"         open "topframe://timer?minutes=25"
 ```
 

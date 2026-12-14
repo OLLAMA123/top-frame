@@ -43,6 +43,14 @@ one block of 0.x releases.
   **Manage plugins** on either one opens this page.
 - **Settings › Hide icons** keeps the apps you sorted that are not running in the layout editor,
   dimmed, so a quit app can still be moved between sections, and a **×** forgets it.
+- A filter box above the layout editor once it holds more than eight apps.
+- `topframe move <app> forget` takes an app out of every section.
+
+### Changed
+
+- The Settings sidebar is grouped: the everyday sections first, then Power, Monitoring and More.
+- **Hide icons** is shorter: Hide now / Reveal / Reveal all sit at the top, the experimental note is
+  one line, and the two rarely used click options moved under **Show advanced settings**.
 
 ## 2.5.4
 

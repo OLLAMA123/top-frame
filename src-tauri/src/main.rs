@@ -108,7 +108,7 @@ Usage: topframe [COMMAND]
                       switch it off, or charge to 100% once; no argument shows it
   layout [set JSON|FILE]
                       print the Hide sections as JSON, or set them (Dimble's layout actions)
-  move <app> visible|hidden|always-hidden
+  move <app> visible|hidden|always-hidden|forget
                       put a menu bar app's icon in that section
   update              install the latest release now (also automatic)
   theme install ID|URL  apply a built-in or validated color theme

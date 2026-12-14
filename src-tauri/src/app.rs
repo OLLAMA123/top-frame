@@ -4105,9 +4105,10 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
             }
             apply_settings(app, &st, new)?;
         }
-        // `move <app name or bundle id> visible|hidden|always-hidden`, like `dimble://move`.
+        // `move <app name or bundle id> visible|hidden|always-hidden|forget`, like `dimble://move`.
+        // `forget` takes the app out of every section, so it follows "Keep other apps visible" again.
         "move" => {
-            let (who, to) = arg.rsplit_once(' ').ok_or("use: topframe move <app> visible|hidden|always-hidden")?;
+            let (who, to) = arg.rsplit_once(' ').ok_or("use: topframe move <app> visible|hidden|always-hidden|forget")?;
             // A plugin's status item is Top Frame's own. Re-create just that one item, so macOS
             // sees it appear (and places it) instead of leaving a never-placed, invisible item.
             // Never rebuild the built-in items here: a burst of destroy/create is what wedged
@@ -4156,6 +4157,8 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
                 .or_else(|| (who.contains('.') && crate::settings::valid_module(&format!("app:{who}"))).then(|| who.to_string()))
                 .ok_or_else(|| format!("no running app called {who}"))?;
             let mut new = (**lock(&st.cfg)).clone();
+            let sorted =
+                new.hide.visible.contains(&bundle) || new.hide.hidden.contains(&bundle) || new.hide.always_hidden.contains(&bundle);
             new.hide.visible.retain(|b| *b != bundle);
             new.hide.always_hidden.retain(|b| *b != bundle);
             new.hide.hidden.retain(|b| *b != bundle);
@@ -4163,7 +4166,9 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
                 "visible" => new.hide.visible.push(bundle),
                 "always-hidden" | "always_hidden" => new.hide.always_hidden.push(bundle),
                 "hidden" => new.hide.hidden.push(bundle),
-                _ => return Err("the section is visible, hidden or always-hidden".into()),
+                "forget" if sorted => {}
+                "forget" => return Err(format!("{bundle} is not in any section")),
+                _ => return Err("the section is visible, hidden, always-hidden or forget".into()),
             }
             apply_settings(app, &st, new)?;
         }

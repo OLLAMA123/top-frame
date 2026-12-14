@@ -81,6 +81,14 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first, and
 
 ## Releasing (maintainers)
 
-Push a tag that matches the version in `src-tauri/tauri.conf.json` (for example `v0.19.0`). The
-Release workflow builds the universal `.dmg`, publishes the GitHub release from `CHANGELOG.md`, and
-bumps `Casks/top-frame.rb` on `main`. Or run **Actions › Release › Run workflow**.
+Merge the version bump, then run the Release workflow on `main`:
+
+```sh
+gh workflow run release.yml --ref main
+```
+
+It builds the universal `.dmg`, creates the `v<version>` tag and the GitHub release from
+`CHANGELOG.md`, and bumps `Casks/top-frame.rb` on `main`. The Windows and Linux packages are added
+to the release a few minutes later. Running it on `main` (rather than pushing a tag) also saves the
+compiled dependencies, so the next release builds faster; pushing a tag that matches the version
+in `src-tauri/tauri.conf.json` (for example `v2.6.0`) still works.

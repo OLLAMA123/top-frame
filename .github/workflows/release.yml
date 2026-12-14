@@ -2,6 +2,11 @@ name: Release
 
 # Build both architectures in parallel, then sign and package one universal app.
 # Push a version tag or run this workflow manually. Turn off publish to verify packages only.
+#
+# Speed: the macOS release is published as soon as the Mac builds are done; the Windows and Linux
+# packages are attached by the `attach` job when theirs finish. Run it manually on main
+# (`gh workflow run release.yml --ref main`) to also save the compiled dependencies: GitHub only
+# lets a run reuse caches from its own ref or main, so a cache saved by a tag run is never reused.
 on:
   push:
     tags: ["v*"]
@@ -31,7 +36,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          save-if: false
+          key: ${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -59,7 +65,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          save-if: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -108,7 +114,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          save-if: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -144,7 +150,7 @@ jobs:
           retention-days: 3
 
   release:
-    needs: [build, windows, linux]
+    needs: [build]
     runs-on: macos-latest
     permissions:
       contents: write
@@ -208,18 +214,6 @@ jobs:
           test "$(plutil -extract CFBundleName raw -o - "$unzip_dir/Top Frame.app/Contents/Info.plist")" = "$APP_NAME"
           (cd dist && shasum -a 256 -c SHA256SUMS.txt)
 
-      - uses: actions/download-artifact@v8
-        with:
-          name: windows-installers
-          path: dist-windows
-      - uses: actions/download-artifact@v8
-        with:
-          name: linux-installers
-          path: dist-linux
-
-      - name: Add the Windows and Linux packages
-        run: cp dist-windows/* dist-linux/* dist/
-
       - name: Publish the release
         if: github.ref_type == 'tag' || inputs.publish
         env:
@@ -278,3 +272,31 @@ jobs:
             git pull --rebase origin main
           done
           echo "::error::could not push the cask update"; exit 1
+
+  # Windows and Linux packages join the release once they are built, so the Mac release (and the
+  # Homebrew cask) does not wait for the slower Windows build.
+  attach:
+    needs: [release, windows, linux]
+    if: github.ref_type == 'tag' || inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: src-tauri/tauri.conf.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: "*-installers"
+          path: dist
+          merge-multiple: true
+      - name: Attach the Windows and Linux packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="v$(jq -r .version src-tauri/tauri.conf.json)"
+          ls -la dist
+          gh release upload "$tag" dist/* --clobber

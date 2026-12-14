@@ -1,9 +1,9 @@
 #!/bin/zsh
 # Reproduces the memory numbers in the README.
-# usage: scripts/measure-ram.sh [path/to/barwatch]
-#   default binary: src-tauri/target/release/barwatch (cargo build --release --features custom-protocol)
+# usage: scripts/measure-ram.sh [path/to/topframe]
+#   default binary: src-tauri/target/release/topframe (cargo build --release --features custom-protocol)
 set -u
-BIN="${1:-src-tauri/target/release/barwatch}"
+BIN="${1:-src-tauri/target/release/topframe}"
 [ -x "$BIN" ] || { echo "binary not found: $BIN"; exit 1; }
 fixture=$(mktemp -d /tmp/topframe-ram.XXXXXX) || exit 1
 PID=""

@@ -28,9 +28,9 @@ cask "top-frame" do
   end
 
   zap trash: [
-    "~/Library/Application Support/io.github.ollama123.barwatch",
-    "~/Library/Caches/io.github.ollama123.barwatch",
-    "~/Library/Preferences/io.github.ollama123.barwatch.plist",
-    "~/Library/WebKit/io.github.ollama123.barwatch",
+    "~/Library/Application Support/io.github.ollama123.topframe",
+    "~/Library/Caches/io.github.ollama123.topframe",
+    "~/Library/Preferences/io.github.ollama123.topframe.plist",
+    "~/Library/WebKit/io.github.ollama123.topframe",
   ]
 end

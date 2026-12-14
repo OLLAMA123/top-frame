@@ -4185,7 +4185,7 @@ fn quit_target(pid: i64) -> Option<i32> {
     i32::try_from(pid).ok().filter(|p| *p > 1 && i64::from(*p) != i64::from(std::process::id()))
 }
 
-/// `topframe://` (and legacy `barwatch://`) links can be opened by any web page or app. They must not arm the lid action
+/// `topframe://` links can be opened by any web page or app. They must not arm the lid action
 /// (it powers the Mac off on lid close) or change the battery charge limit; disarming, skipping
 /// and cancelling stay allowed.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -4905,10 +4905,10 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
 #[cfg(target_os = "macos")]
 fn relink_login_item(auto: &tauri_plugin_autostart::AutoLaunchManager) {
     use std::os::unix::process::CommandExt;
-    // Label and file name are the `app_name` given to the autostart plugin in `run` (still "Barwatch":
+    // Label and file name are the `app_name` given to the autostart plugin in `run` ("TopFrame":
     // renaming it would leave a second, stale login item behind on every existing install).
     let Some(home) = std::env::var_os("HOME") else { return };
-    let plist = PathBuf::from(home).join("Library/LaunchAgents/Barwatch.plist");
+    let plist = PathBuf::from(home).join("Library/LaunchAgents/TopFrame.plist");
     let before = std::fs::read(&plist).ok();
     if auto.enable().is_err() || std::fs::read(&plist).ok() == before {
         return;
@@ -4916,7 +4916,7 @@ fn relink_login_item(auto: &tauri_plugin_autostart::AutoLaunchManager) {
     let _ = std::process::Command::new("/bin/sh")
         .args([
             "-c",
-            "uid=$(/usr/bin/id -u); /bin/launchctl bootout gui/$uid/Barwatch; /bin/launchctl bootstrap gui/$uid \"$0\"",
+            "uid=$(/usr/bin/id -u); /bin/launchctl bootout gui/$uid/TopFrame; /bin/launchctl bootstrap gui/$uid \"$0\"",
             &plist.to_string_lossy(),
         ])
         .process_group(0)
@@ -4935,7 +4935,7 @@ pub fn run() {
 
     let app = tauri::Builder::default()
         // Preserve the existing launch-at-login registration across the app rename.
-        .plugin(tauri_plugin_autostart::Builder::new().app_name("Barwatch").build())
+        .plugin(tauri_plugin_autostart::Builder::new().app_name("TopFrame").build())
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -5123,10 +5123,10 @@ pub fn run() {
         }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => ui::open(app, "popover", None),
-        // `topframe://toggle`, `topframe://reveal-all`, `topframe://timer?minutes=25`, ... (`barwatch://` from before the rename still works)
+        // `topframe://toggle`, `topframe://reveal-all`, `topframe://timer?minutes=25`, ...
         #[cfg(target_os = "macos")]
         RunEvent::Opened { urls } => {
-            for url in urls.iter().filter(|u| matches!(u.scheme(), "topframe" | "barwatch")) {
+            for url in urls.iter().filter(|u| matches!(u.scheme(), "topframe")) {
                 let action = url.host_str().unwrap_or("").to_string();
                 // Every query value, in order: `move?icon=Tailscale&to=hidden` is "Tailscale hidden".
                 let arg = url.query_pairs().map(|(_, v)| v.into_owned()).collect::<Vec<_>>().join(" ");

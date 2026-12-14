@@ -66,8 +66,8 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first, and
   after; explain any cost.
 - **New logic gets a unit test.** Parsers of system-tool output get a sample of the real output.
 - **Prefer the standard library, an existing dependency, or a system tool** over a new crate.
-- **Keep the `barwatch` identifiers.** The on-disk executable is still `barwatch`, the bundle id is
-  `io.github.ollama123.barwatch`, and the updater, login item and cask zap paths depend on them. Do
+- **Keep the `topframe` identifiers.** The on-disk executable is `topframe`, the bundle id is
+  `io.github.ollama123.topframe`, and the updater, login item and cask zap paths depend on them. Do
   not rename them in a normal change.
 - `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test` must pass (CI runs them).
 - `node --check ui/app.js` (and `ui/mock.js` if you touch it).

@@ -21,8 +21,8 @@ attacker would need to abuse it. It is written so a reviewer can check the claim
 
 | Process | Runs as | Can do | Cannot do |
 |---|---|---|---|
-| **Tray** (`barwatch`, the menu bar process) | you | sample stats, ping, DNS reads, hide/reveal icons, talk to the UI over the socket, run allow-listed `pmset` through the helper | ask for a password, write root files, read your location |
-| **UI** (`barwatch --ui popover` / `settings`) | you | draw the dashboard and settings, send requests to the tray over the socket | touch the system on its own; it only asks the tray |
+| **Tray** (`topframe`, the menu bar process) | you | sample stats, ping, DNS reads, hide/reveal icons, talk to the UI over the socket, run allow-listed `pmset` through the helper | ask for a password, write root files, read your location |
+| **UI** (`topframe --ui popover` / `settings`) | you | draw the dashboard and settings, send requests to the tray over the socket | touch the system on its own; it only asks the tray |
 | **Power helper** (root LaunchDaemon) | root | run a short allow-list of commands (`pmset` sleep/wake settings, the configured lid action) | anything else; it does not accept arbitrary shell |
 
 The UI is **short-lived**: it is created when you open the dashboard or Settings and exits when the

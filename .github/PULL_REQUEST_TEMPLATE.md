@@ -33,7 +33,7 @@
 
 ## Compatibility
 
-<!-- `barwatch` is still the on-disk executable name, the bundle id is io.github.ollama123.barwatch
+<!-- `topframe` is the on-disk executable name, the bundle id is io.github.ollama123.topframe
      and the cask zap paths depend on it. Do not rename these in a normal change. -->
 
-- [ ] Internal `barwatch` identifiers (binary name, bundle id, zap paths) are unchanged
+- [ ] Internal `topframe` identifiers (binary name, bundle id, zap paths) are unchanged

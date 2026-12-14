@@ -719,8 +719,8 @@ the Christmas lights.
 - **Apple's system colours** for every module, and **spring motion** for the dashboard, cards, tabs and
   switches. Reduce Motion, Reduce Transparency and Increase Contrast are respected.
 - **The Top Frame rename** landed: the repository is `github.com/OLLAMA123/top-frame`, the command is
-  `topframe`, and links are `topframe://…`, while `barwatch` names keep working.
-- **`topframe://` and `barwatch://` links now open the app.** The URL schemes were never registered
+  `topframe`, and links are `topframe://…`.
+- **`topframe://` links now open the app.** The URL schemes were never registered
   with macOS before.
 
 #### Fixes
@@ -774,7 +774,7 @@ the Christmas lights.
   and a timed session said "process stopped"; the "agent finished" notification never fired for a
   quiet agent; custom DNS stayed queued and was not restored after portal → offline → online; a host
   like `httpbin.org` was treated as a web URL, one bad UTF-8 byte blanked a reading, and a failed
-  `nettop` was booked as a burst; `barwatch://` links could quit the app or point `layout` at device
+  `nettop` was booked as a burst; `topframe://` links could quit the app or point `layout` at device
   files; disk rows with the same name overwrote each other, a ping target with no answers showed
   "0.0 ms", and the Lid report copy and find-app row now say when they fail; the release workflow
   refuses a mismatched tag and the installer reports a missing asset.
@@ -785,7 +785,7 @@ the Christmas lights.
   fallback host that went down was connected to twice per probe; the "Timer finished" notification
   could be lost; a process named "PID" dropped rows; the Processes list was rebuilt every 2 s and a
   click on Quit could miss.
-- **0.11.1 security:** `barwatch://` links could arm the lid action or change the charge limit (now
+- **0.11.1 security:** `topframe://` links could arm the lid action or change the charge limit (now
   refused); installing the power helper copied files from a temp folder while the password dialog
   waited (files now travel inside the admin command); quitting a process cast the pid through 32 bits
   (a crafted 4294967295 became -1, signalling every process you own); a host starting with `-` was

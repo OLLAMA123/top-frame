@@ -29,9 +29,9 @@ dmgbuild -s "$root/scripts/dmg-settings.py" \
 
 zip="$out/$file_name-$version-macOS.zip"
 rm -f "$zip"
-# Existing auto-updaters look for Barwatch.app inside the ZIP.
-ditto "$app" "$work/Barwatch.app"
-ditto -c -k --keepParent "$work/Barwatch.app" "$zip"
+# Existing auto-updaters look for Top Frame.app inside the ZIP.
+ditto "$app" "$work/Top Frame.app"
+ditto -c -k --keepParent "$work/Top Frame.app" "$zip"
 
 (cd "$out" && shasum -a 256 "$(basename "$dmg")" "$(basename "$zip")" > SHA256SUMS.txt)
 echo "built $dmg"

@@ -269,13 +269,13 @@ macOS 26 and later ask you to allow every app's menu bar items under **System Se
 <details>
 <summary><b>Optional <code>topframe</code> command, auto-updates and moving the app</b></summary>
 
-Set up the `topframe` command (the executable inside the app is still named `barwatch`, so older symlinks keep working):
+Set up the `topframe` command:
 
 ```bash
-ln -sf "/Applications/Top Frame.app/Contents/MacOS/barwatch" /opt/homebrew/bin/topframe
+ln -sf "/Applications/Top Frame.app/Contents/MacOS/topframe" /opt/homebrew/bin/topframe
 ```
 
-Automatic updates replace the app in place, so an existing copy may still be named `Barwatch.app` in Finder. Run the installer again to switch to `Top Frame.app`. If you move the app manually, toggle **Launch at login** off and back on to refresh its path.
+If you move the app manually, toggle **Launch at login** off and back on to refresh its path.
 
 </details>
 
@@ -440,5 +440,3 @@ Found a visual problem with icon hiding, or a fix? **We want to hear it** — op
 ## License & credits
 
 GPL-3.0-or-later — see [LICENSE](LICENSE). Top Frame contains no code from Dimble (GPL-3.0), PingBar (MIT) or Stats (MIT); it reimplements their ideas in Rust. Thanks to their authors.
-
-Top Frame was called **Barwatch** until 0.14.1. The old `barwatch://` links, `barwatch` command symlinks, `BARWATCH_LID_*` variables and `github.com/OLLAMA123/barwatch` links keep working.

@@ -16,7 +16,7 @@ Top Frame is one binary that runs in three modes.
 
 ## Why two processes
 
-A WKWebView costs tens of megabytes and, once created, leaves framework state behind that never goes back to the OS. Measured with the web view inside the tray process: 21 MB idle, 37 MB after the first dashboard open and it stayed there, and two WebKit helper processes lingered. So the tray process never creates a web view. `ui::open` starts `topframe --ui popover` (the `barwatch` executable) (or `settings`); that process builds one Tauri window, talks to the tray process over the socket, and exits when the window closes (a blur closes the popover). The tray process learns about it from a waiter thread, switches the sampler to detail mode while a UI process exists and trims the heap afterwards.
+A WKWebView costs tens of megabytes and, once created, leaves framework state behind that never goes back to the OS. Measured with the web view inside the tray process: 21 MB idle, 37 MB after the first dashboard open and it stayed there, and two WebKit helper processes lingered. So the tray process never creates a web view. `ui::open` starts `topframe --ui popover` (the `topframe` executable) (or `settings`); that process builds one Tauri window, talks to the tray process over the socket, and exits when the window closes (a blur closes the popover). The tray process learns about it from a waiter thread, switches the sampler to detail mode while a UI process exists and trims the heap afterwards.
 
 ## Sampling
 
@@ -38,4 +38,4 @@ macOS 27 hides menu bar items per app with a private "assessment mode" assertion
 
 ## RPC
 
-`rpc.rs` serves `{"cmd": ..., "args": ...}` on a Unix socket (mode 0600): `$TMPDIR/topframe.sock` on macOS and a UID-scoped `topframe-<uid>.sock` in the temp directory on Linux. `app::dispatch` is the single place that implements commands; the UI process, the command line and `barwatch://` URLs all go through it. The same socket doubles as the single-instance guard.
+`rpc.rs` serves `{"cmd": ..., "args": ...}` on a Unix socket (mode 0600): `$TMPDIR/topframe.sock` on macOS and a UID-scoped `topframe-<uid>.sock` in the temp directory on Linux. `app::dispatch` is the single place that implements commands; the UI process, the command line and `topframe://` URLs all go through it. The same socket doubles as the single-instance guard.

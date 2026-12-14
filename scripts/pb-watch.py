@@ -11,7 +11,7 @@ Usage:
 import argparse, json, os, re, socket, subprocess, tempfile, time, datetime
 
 SOCK = os.path.join(tempfile.gettempdir(), "topframe.sock")
-APP_BIN = "/Applications/Top Frame.app/Contents/MacOS/barwatch"
+APP_BIN = "/Applications/Top Frame.app/Contents/MacOS/topframe"
 
 
 def rpc(cmd, args=None, timeout=15):

@@ -17,9 +17,6 @@ use std::{
 
 /// GitHub repository the update check looks at.
 pub const REPO: &str = "OLLAMA123/top-frame";
-/// The repository's name before the rename. Asked when the new name does not answer yet, and its
-/// download links are still trusted, so updates work on both sides of the rename.
-pub const LEGACY_REPO: &str = "OLLAMA123/barwatch";
 
 /// Runs a command with a hard timeout and returns its stdout. A command that overruns is
 /// killed and whatever it printed so far is returned.
@@ -473,7 +470,7 @@ pub struct Update {
 
 /// A release download from this project's repository, under its current or its old name.
 fn trusted_download(url: &str) -> bool {
-    [REPO, LEGACY_REPO].iter().any(|r| url.starts_with(&format!("https://github.com/{r}/releases/download/")))
+    url.starts_with(&format!("https://github.com/{REPO}/releases/download/"))
 }
 
 /// Updates include beta releases (GitHub pre-releases); set from the settings.
@@ -498,16 +495,9 @@ fn release_asset_url(tag: &str, name: &str) -> String {
 /// The API allows 60 requests an hour per IP and returns 403 when that is spent (shared IPs hit
 /// it), so the redirect is the reliable way to answer "is there a newer release?".
 fn latest_tag_via_redirect() -> Option<String> {
-    for repo in [REPO, LEGACY_REPO] {
-        let url = format!("https://github.com/{repo}/releases/latest");
-        let args = ["-q", "-s", "-o", "/dev/null", "-w", "%{url_effective}", "-L", "-m", "8", &url];
-        if let Some(fin) = run_timeout("/usr/bin/curl", &args, 12) {
-            if let Some(tag) = tag_from_tag_url(&fin) {
-                return Some(tag);
-            }
-        }
-    }
-    None
+    let url = format!("https://github.com/{REPO}/releases/latest");
+    let args = ["-q", "-s", "-o", "/dev/null", "-w", "%{url_effective}", "-L", "-m", "8", &url];
+    tag_from_tag_url(&run_timeout("/usr/bin/curl", &args, 12)?)
 }
 
 /// The public IP's approximate location as "City, CC", for the VPN stat. One HTTPS request,
@@ -540,7 +530,7 @@ fn latest_release(args: &[&str], secs: u64, unreachable: &str) -> Result<(String
         a.extend(["-H", "Accept: application/vnd.github+json", &url]);
         run_timeout("/usr/bin/curl", &a, secs).filter(|b| !b.is_empty())
     };
-    let body = ask(REPO).or_else(|| ask(LEGACY_REPO)).ok_or(unreachable)?;
+    let body = ask(REPO).ok_or(unreachable)?;
     let v: Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
     let v = if beta { newest_published(&v).ok_or(unreachable)? } else { v };
     let tag = v["tag_name"].as_str().ok_or("unexpected reply from GitHub")?.to_string();
@@ -592,7 +582,7 @@ fn plist_value(plist: &std::path::Path, key: &str) -> Option<String> {
 fn keep_rollback(bundle: &std::path::Path, version: &str) {
     use std::fs;
     let Some(home) = std::env::var_os("HOME") else { return };
-    let dir = std::path::PathBuf::from(home).join("Library/Application Support/io.github.ollama123.barwatch/rollback");
+    let dir = std::path::PathBuf::from(home).join("Library/Application Support/io.github.ollama123.topframe/rollback");
     let name = format!("TopFrame-{version}.zip");
     let zip = dir.join(&name);
     let (Some(src), Some(dst)) = (bundle.to_str(), zip.to_str()) else { return };
@@ -670,8 +660,8 @@ pub fn update_bundle(bundle: &std::path::Path, current: &str, cfg_path: &std::pa
         if !ok("/usr/bin/ditto", &["-x", "-k", zip_s, x_s]) {
             return Err("could not unpack the download".into());
         }
-        // The release ZIP keeps this entry name so versions from before the rename can update in place.
-        let new_app = x.join("Barwatch.app");
+        // The release ZIP holds the app under this entry name.
+        let new_app = x.join("Top Frame.app");
         let new_s = new_app.to_str().ok_or("unexpected archive layout")?;
         if !new_app.is_dir() || !ok("/usr/bin/codesign", &["--verify", "--deep", "--strict", new_s]) {
             return Err("the downloaded app failed its signature check".into());
@@ -749,7 +739,7 @@ pub fn keep_awake(display: bool, secs: Option<u64>) -> std::io::Result<Child> {
 // ---------------------------------------------------------------- power helper (LaunchDaemon)
 
 /// launchd label of the power helper; also names its files.
-pub const HELPER_LABEL: &str = "io.github.ollama123.barwatch.power";
+pub const HELPER_LABEL: &str = "io.github.ollama123.topframe.power";
 
 fn helper_plist() -> String {
     format!("/Library/LaunchDaemons/{HELPER_LABEL}.plist")
@@ -842,7 +832,7 @@ fn helper_send_to(path: &str, cmd: &str) -> bool {
 /// `$1` = uid allowed to send commands, `$2` = pipe path.
 const HELPER: &str = r#"#!/bin/bash
 # Top Frame power helper. Installed and removed from Top Frame's Lid action settings.
-U=$1; F=${2:-/var/run/io.github.ollama123.barwatch.power.fifo}
+U=$1; F=${2:-/var/run/io.github.ollama123.topframe.power.fifo}
 case $U in ''|*[!0-9]*) exit 1;; esac
 restore() { /usr/bin/pmset -a disablesleep 0 >/dev/null 2>&1; }
 lpm_restore() { [ "$lpm" = 1 ] && /usr/bin/pmset -a lowpowermode 0 >/dev/null 2>&1; lpm=; }
@@ -978,16 +968,12 @@ pub fn check_hook(raw: &str) -> Result<std::path::PathBuf, String> {
 
 /// Runs the lid hook as you, never as root, with no shell and no arguments, under a hard time
 /// limit. It gets its own process group so a timeout also stops anything it started. Output is
-/// discarded. `test` sets `TOPFRAME_LID_TEST=1` (and the old `BARWATCH_LID_TEST`) so a script can tell a trial run apart.
+/// discarded. `test` sets `TOPFRAME_LID_TEST=1` so a script can tell a trial run apart.
 pub fn run_hook(raw: &str, action: &str, secs: u32, test: bool) -> Result<String, String> {
     let path = check_hook(raw)?;
     let t0 = Instant::now();
     let mut cmd = Command::new(&path);
-    cmd.env("TOPFRAME_LID_ACTION", action)
-        .env("BARWATCH_LID_ACTION", action) // scripts written before the rename
-        .env("LIDKILL_MODE", action)
-        .env("TOPFRAME_LID_TEST", if test { "1" } else { "0" })
-        .env("BARWATCH_LID_TEST", if test { "1" } else { "0" });
+    cmd.env("TOPFRAME_LID_ACTION", action).env("LIDKILL_MODE", action).env("TOPFRAME_LID_TEST", if test { "1" } else { "0" });
     crate::platform::proc::own_group(&mut cmd);
     let mut child = quiet(&mut cmd).spawn().map_err(|e| format!("could not start it ({e})"))?;
     loop {
@@ -1053,7 +1039,6 @@ mod tests {
         assert_eq!(sum_for(&sums, "other.zip"), None);
         assert_eq!(sum_for("xyz  TopFrame.zip", "TopFrame.zip"), None, "not a SHA-256");
         assert!(trusted_download("https://github.com/OLLAMA123/top-frame/releases/download/v1/a-macOS.zip"));
-        assert!(trusted_download("https://github.com/OLLAMA123/barwatch/releases/download/v1/a-macOS.zip"));
         assert!(!trusted_download("https://github.com/someone/top-frame/releases/download/v1/a-macOS.zip"));
     }
 
@@ -1061,7 +1046,7 @@ mod tests {
     fn interrupted_update_is_rolled_back() {
         let dir = std::env::temp_dir().join(format!("bw-restore-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let app = dir.join("Barwatch.app");
+        let app = dir.join("Top Frame.app");
         let old = dir.join(".TopFrame-previous.app");
         std::fs::create_dir_all(&old).unwrap();
         std::fs::write(old.join("marker"), "old").unwrap();
@@ -1081,11 +1066,11 @@ mod tests {
     #[ignore]
     fn update_live() {
         let dir = std::env::temp_dir().join(format!("bw-update-live-{}", std::process::id()));
-        let app = dir.join("Barwatch.app");
+        let app = dir.join("Top Frame.app");
         std::fs::create_dir_all(app.join("Contents")).unwrap();
         std::fs::write(
             app.join("Contents/Info.plist"),
-            r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>io.github.ollama123.barwatch</string></dict></plist>"#,
+            r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>io.github.ollama123.topframe</string></dict></plist>"#,
         )
         .unwrap();
         let r = update_bundle(&app, "0.0.1", &dir.join("settings.json"));
@@ -1093,7 +1078,7 @@ mod tests {
         let tag = r.unwrap().expect("a newer release");
         let ver = plist_value(&app.join("Contents/Info.plist"), "CFBundleShortVersionString").unwrap();
         assert_eq!(ver, tag.trim_start_matches('v'));
-        assert!(app.join("Contents/MacOS/barwatch").exists());
+        assert!(app.join("Contents/MacOS/topframe").exists());
         assert!(!dir.join(".TopFrame-previous.app").exists() && !dir.join(".TopFrame-update.app").exists());
         let _ = std::fs::remove_dir_all(dir);
     }

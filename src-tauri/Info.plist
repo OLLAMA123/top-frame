@@ -6,11 +6,11 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>io.github.ollama123.barwatch</string>
+			<string>io.github.ollama123.topframe</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>topframe</string>
-				<string>barwatch</string>
+				<string>topframe</string>
 			</array>
 		</dict>
 	</array>

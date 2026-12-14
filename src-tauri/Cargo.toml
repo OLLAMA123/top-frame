@@ -11,10 +11,9 @@ homepage = "https://ollama123.github.io/top-frame/"
 keywords = ["macos", "menu-bar", "system-monitor", "bartender", "ping"]
 categories = ["gui", "os"]
 
-# The executable inside the app keeps its old name: login items and command line symlinks made by
-# earlier versions point at Contents/MacOS/barwatch.
+# The executable inside the app: login items and command line symlinks point at Contents/MacOS/topframe.
 [[bin]]
-name = "barwatch"
+name = "topframe"
 path = "src/main.rs"
 
 [build-dependencies]

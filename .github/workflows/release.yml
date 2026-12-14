@@ -44,8 +44,8 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: barwatch-${{ matrix.target }}
-          path: src-tauri/target/${{ matrix.target }}/release/barwatch
+          name: topframe-${{ matrix.target }}
+          path: src-tauri/target/${{ matrix.target }}/release/topframe
           if-no-files-found: error
           retention-days: 3
 
@@ -78,7 +78,7 @@ jobs:
           msi=(src-tauri/target/release/bundle/msi/*.msi)
           test -f "${setup[0]}" && test -f "${msi[0]}"
           # The GUI-subsystem binary exits 0 for --version; a crash or a missing DLL does not.
-          src-tauri/target/release/barwatch.exe --version
+          src-tauri/target/release/topframe.exe --version
           cp "${setup[0]}" "$out/Top-Frame-$version-Windows-x64-setup.exe"
           cp "${msi[0]}" "$out/Top-Frame-$version-Windows-x64.msi"
           (cd "$out" && sha256sum * > SHA256SUMS-windows.txt)
@@ -130,7 +130,7 @@ jobs:
           app=(src-tauri/target/release/bundle/appimage/*.AppImage)
           test -f "${deb[0]}" && test -f "${app[0]}"
           dpkg-deb --info "${deb[0]}" > /dev/null
-          src-tauri/target/release/barwatch --version
+          src-tauri/target/release/topframe --version
           cp "${deb[0]}" "$out/Top-Frame-$version-Linux-amd64.deb"
           cp "${app[0]}" "$out/Top-Frame-$version-Linux-x86_64.AppImage"
           (cd "$out" && sha256sum * > SHA256SUMS-linux.txt)
@@ -160,23 +160,23 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          pattern: barwatch-*-apple-darwin
+          pattern: topframe-*-apple-darwin
           path: binaries
 
       - name: Bundle the universal app and sign it
         run: |
           out=src-tauri/target/universal-apple-darwin/release
           mkdir -p "$out"
-          lipo -create binaries/barwatch-aarch64-apple-darwin/barwatch \
-            binaries/barwatch-x86_64-apple-darwin/barwatch -output "$out/barwatch"
-          chmod +x "$out/barwatch"
+          lipo -create binaries/topframe-aarch64-apple-darwin/topframe \
+            binaries/topframe-x86_64-apple-darwin/topframe -output "$out/topframe"
+          chmod +x "$out/topframe"
           npx tauri bundle --target universal-apple-darwin --bundles app
 
       - name: Verify the app
         run: |
           app_name="$(jq -r .productName src-tauri/tauri.conf.json)"
           app="src-tauri/target/universal-apple-darwin/release/bundle/macos/$app_name.app"
-          bin="$app/Contents/MacOS/barwatch"
+          bin="$app/Contents/MacOS/topframe"
           archs="$(lipo -archs "$bin")"; echo "architectures: $archs"
           case "$archs" in *arm64*x86_64*|*x86_64*arm64*) ;; *) echo "not universal" >&2; exit 1;; esac
           codesign --verify --deep --strict --verbose=2 "$app"
@@ -204,8 +204,8 @@ jobs:
         run: |
           unzip_dir="$(mktemp -d)"
           ditto -x -k dist/*-macOS.zip "$unzip_dir"
-          codesign --verify --deep --strict "$unzip_dir/Barwatch.app"
-          test "$(plutil -extract CFBundleName raw -o - "$unzip_dir/Barwatch.app/Contents/Info.plist")" = "$APP_NAME"
+          codesign --verify --deep --strict "$unzip_dir/Top Frame.app"
+          test "$(plutil -extract CFBundleName raw -o - "$unzip_dir/Top Frame.app/Contents/Info.plist")" = "$APP_NAME"
           (cd dist && shasum -a 256 -c SHA256SUMS.txt)
 
       - uses: actions/download-artifact@v8

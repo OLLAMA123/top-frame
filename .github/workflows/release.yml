@@ -1,6 +1,7 @@
 name: Release
 
-# Build both architectures in parallel, then sign and package one universal app.
+# One macOS job builds the universal app (both architectures), signs, packages and publishes it:
+# macOS runners are the scarce ones, and every extra macOS job meant another wait in their queue.
 # Push a version tag or run this workflow manually. Turn off publish to verify packages only.
 #
 # Speed: the macOS release is published as soon as the Mac builds are done; the Windows and Linux
@@ -21,40 +22,6 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    runs-on: macos-latest
-    strategy:
-      matrix:
-        target: [aarch64-apple-darwin, x86_64-apple-darwin]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-          key: ${{ matrix.target }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-      - run: npm ci
-
-      - name: Build the app binary
-        env:
-          TARGET: ${{ matrix.target }}
-        run: npx tauri build --target "$TARGET" --no-bundle -- --locked
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: topframe-${{ matrix.target }}
-          path: src-tauri/target/${{ matrix.target }}/release/topframe
-          if-no-files-found: error
-          retention-days: 3
-
   windows:
     runs-on: windows-latest
     steps:
@@ -150,7 +117,6 @@ jobs:
           retention-days: 3
 
   release:
-    needs: [build]
     runs-on: macos-latest
     permissions:
       contents: write
@@ -159,24 +125,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/setup-node@v6
         with:
           node-version: 22
       - run: npm ci
 
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: topframe-*-apple-darwin
-          path: binaries
-
-      - name: Bundle the universal app and sign it
-        run: |
-          out=src-tauri/target/universal-apple-darwin/release
-          mkdir -p "$out"
-          lipo -create binaries/topframe-aarch64-apple-darwin/topframe \
-            binaries/topframe-x86_64-apple-darwin/topframe -output "$out/topframe"
-          chmod +x "$out/topframe"
-          npx tauri bundle --target universal-apple-darwin --bundles app
+      # Builds both architectures, joins them with lipo and signs the bundle (ad hoc).
+      - name: Build the universal app and sign it
+        run: npx tauri build --target universal-apple-darwin --bundles app -- --locked
 
       - name: Verify the app
         run: |

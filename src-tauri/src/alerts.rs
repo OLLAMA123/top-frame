@@ -20,6 +20,9 @@ pub struct Engine {
     /// Last evaluation: a long gap (paused, asleep, alerts off) restarts the sustained-CPU clock.
     last_eval: u64,
     captive_was_portal: bool,
+    /// Today's traffic was over the data limit at the last check: the alert fires once per crossing,
+    /// so it comes again the day after (the counters reset at midnight), not 24 h after the last one.
+    data_was_over: bool,
     full_sent: bool,
     charged_sent: bool,
     last_ssid: Option<String>,
@@ -163,7 +166,10 @@ impl Engine {
             self.captive_was_portal = portal;
         }
         const GB: f64 = 1_073_741_824.0;
-        if cfg.data_gb > 0 && (s.today_down + s.today_up) as f64 >= f64::from(cfg.data_gb) * GB && self.cooled("data", now, 86_400) {
+        let data_over = cfg.data_gb > 0 && (s.today_down + s.today_up) as f64 >= f64::from(cfg.data_gb) * GB;
+        let data_crossed = data_over && !self.data_was_over;
+        self.data_was_over = data_over;
+        if data_crossed {
             own.push(Alert {
                 key: "data",
                 title: "Daily data limit reached".into(),
@@ -419,6 +425,10 @@ mod tests {
         s.thermal = 2;
         assert_eq!(e_keys(&mut e, 6, &cfg, &s, &v), ["thermal"]);
         assert!(e_keys(&mut e, 7, &cfg, &s, &v).is_empty());
+        s.today_down = 0;
+        assert!(e_keys(&mut e, 8, &cfg, &s, &v).is_empty(), "midnight reset");
+        s.today_down = 2 << 30;
+        assert_eq!(e_keys(&mut e, 9, &cfg, &s, &v), ["data"], "over again the next day, hours later");
     }
 
     #[test]

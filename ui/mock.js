@@ -36,7 +36,7 @@
     alerts: { enabled: false, cpu_pct: 90, cpu_secs: 30, mem_critical: true, disk_free_pct: 10, battery_low: 20, battery_full: false, temp_c: 95, ping_ms: 0, loss_pct: 20, outage: true, captive: true, cooldown_min: 10, restart_days: 0, quiet_from: 0, quiet_to: 0, data_gb: 0, swap_gb: 0, battery_charged: 0, wifi_change: false, vpn: false, thermal: true, break_min: 0 },
     powerbank: { min_battery: 15, max_temp_c: 85, screen_off: true, slow_updates: true, low_power: true, notify: true },
     schedule: { enabled: false, at: 1380, action: "poweroff", repeat: "daily", warn_s: 60, notify: true, dry_run: false },
-    hide: { enabled: false, auto_rehide_s: 10, visible: ["com.apple.Safari"], hidden: [], show_new: true, always_hidden: ["com.spotify.client"], system_items: [0, 1, 2, 3, 4, 5, 6, 7, 8], hover: false, hover_delay_ms: 300, middle_click: true, empty_click: false, click_away: true, chevron: true, chevron_style: "chevron", middle_click_all: false },
+    hide: { enabled: false, auto_rehide_s: 10, visible: ["com.apple.Safari"], hidden: ["com.getdropbox.dropbox"], show_new: true, always_hidden: ["com.spotify.client"], system_items: [0, 1, 2, 3, 4, 5, 6, 7, 8], hover: false, hover_delay_ms: 300, middle_click: true, empty_click: false, click_away: true, chevron: true, chevron_style: "chevron", middle_click_all: false },
     dvr_enabled: false, agent_history: false, leak_hours: 6, mode_auto: { meeting: false, battery: false, thermal: false }, layouts: { folders: [], snapshots: {}, internal: "", external: "" }, theme_install: null };
   const defaultSettings = structuredClone(settings);
   let awake = false, powerbank = false, timer = null, hideMode = "all", pomodoro = null, search = "slack", modeName = "";

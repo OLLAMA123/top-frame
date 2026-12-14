@@ -12,6 +12,19 @@ one block of 0.x releases.
 - Fixed Unix privileged helper writes so the base64 decoder works with both macOS BSD and Linux/GNU
   base64 implementations.
 - Removed zero-only duration units and made uptime and timer formatting safe for invalid values.
+- Meeting mode's bare menu bar was replaced by the normal icon hiding about a second after the
+  meeting started, and any rebuild during it (a settings change, waking the Mac) dropped it. It now
+  holds until the meeting ends.
+- Moving an app that was not running into Visible did not take effect until a later reveal, so the
+  app started hidden and flashed back. Every change to the lists is applied at once now.
+- The automatic hide after a reveal no longer closes the menu you opened from a revealed icon: it
+  waits while a menu is open, for up to a minute.
+- The daily data-limit alert waited 24 hours after the last one, so a limit reached earlier the next
+  day stayed silent. It now fires once each day the limit is crossed.
+- The dashboard's low-battery level fell back to the keep-awake "end at" level when the battery
+  alert was off, and the Battery page's bar used a fixed 20 % and missed a charge-limited Mac
+  draining while plugged in. Both use the alert level and the real on-battery state now.
+- Sizes just under a unit boundary read `1024 KB` instead of `1.0 MB`.
 
 ### Added
 
@@ -28,6 +41,8 @@ one block of 0.x releases.
   Guide buttons) and **Plugins rows in the Tools tab** (with Run now beside the other tools). Both
   show only enabled plugins and reuse the Settings targets, so nothing new can be opened from them.
   **Manage plugins** on either one opens this page.
+- **Settings › Hide icons** keeps the apps you sorted that are not running in the layout editor,
+  dimmed, so a quit app can still be moved between sections, and a **×** forgets it.
 
 ## 2.5.4
 

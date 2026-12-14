@@ -198,7 +198,7 @@
     return (i === 0 || v >= 9.95 ? v.toFixed(0) : v.toFixed(1)) + (bits ? ["b", "Kb", "Mb", "Gb"] : ["B", "K", "M", "G"])[i];
   };
   const toast = (t) => { const e = $("#toast"); if (!e) return; e.textContent = t; e.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("on"), 1300); };
-  const size = (b) => { let v = Math.max(0, b || 0), i = 0; while (v >= 1024 && i < 4) { v /= 1024; i++; } return v.toFixed(i > 2 ? 1 : v >= 100 || i === 0 ? 0 : 1) + " " + ["B", "KB", "MB", "GB", "TB"][i]; };
+  const size = (b) => { let v = Math.max(0, b || 0), i = 0; while (v >= 1023.5 && i < 4) { v /= 1024; i++; } return v.toFixed(i > 2 ? 1 : v >= 100 || i === 0 ? 0 : 1) + " " + ["B", "KB", "MB", "GB", "TB"][i]; };
   const gb = (b) => (b / 1073741824).toFixed(1) + " GB";
   // Values >= 100 GiB drop decimals to keep dashboard cards from overflowing.
   const ONE_HUNDRED_GIB = 100 * 1024 ** 3;
@@ -2540,7 +2540,7 @@
       const band = (lo, hi) => (lo != null && hi != null ? `${cyc(lo)} to ${cyc(hi)}` : null);
       pctEl.textContent = pct(b.percent);
       fill.style.width = Math.max(0, Math.min(100, b.percent)) + "%";
-      bar.classList.toggle("low", !b.plugged && b.percent <= 20);
+      bar.classList.toggle("low", !b.on_ac && !b.charging && b.percent <= (d.battery_low_pct ?? 20));
       state.textContent = b.full ? "Charged" : b.charging ? (b.minutes != null ? "Charging · " + hm(b.minutes) + " to full" : "Charging")
         : b.plugged && !b.on_ac ? "Plugged in · holding the limit" : b.plugged ? "Plugged in" : b.minutes != null ? "On battery · " + hm(b.minutes) + " left" : "On battery";
       const designWh = b.design_mah && b.design_mv ? (b.design_mah / 1000) * (b.design_mv / 1000) : null;

@@ -150,12 +150,18 @@ pub fn settling() -> bool {
     RELEASED_AT.with(|r| r.get().is_some_and(|t| t.elapsed() < SETTLE * 2))
 }
 
+/// Whether two allow-lists hold the same items and apps, in any order.
+pub fn same_list(a: &(Vec<i32>, Vec<String>), b: &(Vec<i32>, Vec<String>)) -> bool {
+    !lets_back(a, b) && !lets_back(b, a)
+}
+
 /// Puts `list` in place with as little churn as possible. Main thread only.
 /// - Same list as the live assertion: nothing to do, unless `force` (every new assertion makes the
 ///   bar re-layout, which closes open menus).
 /// - The new list lets a running icon back in: macOS 27 does not re-place an icon that a new assertion
 ///   re-allows (#30), so the assertion is released and the caller hides again after `SETTLE`.
-/// - Otherwise the assertion is swapped for one with the new list.
+/// - Otherwise the assertion is swapped for one with the new list, also when it only adds an app
+///   that is not running: left out, that app would start hidden and flash back on a release later.
 fn put(list: (Vec<i32>, Vec<String>), force: bool) -> Result<Applied, String> {
     if is_active() {
         if let Some(live) = imp::applied() {
@@ -165,7 +171,7 @@ fn put(list: (Vec<i32>, Vec<String>), force: bool) -> Result<Applied, String> {
                 RELEASED_AT.with(|r| r.set(Some(Instant::now())));
                 return Ok(Applied::Released);
             }
-            if !force && !lets_back(&list, &live) {
+            if !force && same_list(&list, &live) {
                 return Ok(Applied::Done);
             }
         }
@@ -203,6 +209,12 @@ pub fn apply(cfg: &HideSettings, mode: Mode, force: bool) -> Result<Applied, Str
         return Ok(Applied::Done);
     }
     put(allowlist(cfg, OWN_ID, mode, &known()), force)
+}
+
+/// Meeting mode's bare menu bar: the clock and Top Frame only, whatever the hide settings say.
+/// Leaves `mode()` alone, so leaving the meeting goes back to it. Main thread only.
+pub fn meeting() -> Result<Applied, String> {
+    put((vec![0], vec![OWN_ID.to_string()]), false)
 }
 
 /// Hiding is on but nothing is picked to hide: unsorted apps stay visible, no app is in Hidden or
@@ -696,6 +708,9 @@ mod tests {
         assert!(brings_back(&live, &l(&[2, 8], &["own", "a", "b"]), &running), "a running app comes back");
         assert!(!brings_back(&live, &l(&[2, 8], &["own", "a", "closed"]), &running), "a closed app needs no release");
         assert!(brings_back(&live, &l(&[2, 8, 6], &["own", "a"]), &running), "a system item comes back");
+        assert!(same_list(&live, &l(&[8, 2], &["a", "own"])), "order does not matter");
+        assert!(!same_list(&live, &l(&[2, 8], &["own", "a", "closed"])), "a closed app newly allowed is a change");
+        assert!(!same_list(&live, &l(&[2], &["own", "a"])), "hiding more is a change");
     }
 
     #[test]

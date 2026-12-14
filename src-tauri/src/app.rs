@@ -2229,15 +2229,9 @@ fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
     }
     restart_ping(st, cfg);
     rebuild_bar(app);
-    if next == Some(modes::Mode::Meeting) && hide::supported() {
-        let a = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            let st = a.state::<AppState>();
-            if active_mode(&st) == Some(modes::Mode::Meeting) {
-                let _ = hide::activate(&[0], &[hide::OWN_ID.into()]);
-            }
-        });
-    } else if previous == Some(modes::Mode::Meeting) && hide::supported() {
+    // Entering Meeting needs nothing more: `rebuild_bar` above puts the meeting bar in place once
+    // Top Frame's items are placed (an assertion made before that would swallow them).
+    if previous == Some(modes::Mode::Meeting) && next != Some(modes::Mode::Meeting) && hide::supported() {
         let a = app.clone();
         let _ = app.run_on_main_thread(move || {
             let st = a.state::<AppState>();
@@ -3078,7 +3072,7 @@ fn rebuild_bar(app: &AppHandle) {
         if let Err(e) = layouts::sync_tray(&a, &cfg.layouts, active_mode(&st) != Some(modes::Mode::Meeting)) {
             eprintln!("topframe: folder menu: {e}");
         }
-        if mode != hide::Mode::All {
+        if mode != hide::Mode::All || (active_mode(&st) == Some(modes::Mode::Meeting) && hide::supported()) {
             hide_after_placed(&a, mode);
         }
         st.wake();
@@ -3172,7 +3166,7 @@ fn watch_apps(app: &AppHandle) {
             return;
         }
         let meeting = active_mode(&st) == Some(modes::Mode::Meeting);
-        if (woke || screens_changed) && !meeting {
+        if woke || screens_changed {
             debug("menu bar: the Mac woke or the displays changed, rebuilding the items");
             rebuild_bar(&a);
             return;
@@ -3245,6 +3239,7 @@ fn reapply_soon(app: &AppHandle) {
             }
             let rules = hide_rules(&st, &st.effective_cfg().hide);
             let r = match hide::mode() {
+                _ if active_mode(&st) == Some(modes::Mode::Meeting) => hide::meeting(),
                 hide::Mode::Hidden => hide::apply(&rules, hide::Mode::Hidden, false),
                 hide::Mode::Revealed => hide::rehide_always(&rules),
                 hide::Mode::All => return,
@@ -3285,7 +3280,9 @@ fn watch_icons(app: &AppHandle) {
 fn do_hide(app: &AppHandle, mode: hide::Mode, settings: &HideSettings, force: bool) -> Result<(), String> {
     let st = app.state::<AppState>();
     let cfg = hide_rules(&st, settings);
-    let result = hide::apply(&cfg, mode, force);
+    // Meeting mode's bare bar wins over every hide action until the meeting ends; before, a
+    // rebuild or a re-hide put the normal hiding back in the middle of it.
+    let result = if active_mode(&st) == Some(modes::Mode::Meeting) { hide::meeting() } else { hide::apply(&cfg, mode, force) };
     if result == Ok(hide::Applied::Released) {
         reapply_soon(app);
     }
@@ -3325,6 +3322,12 @@ fn schedule_rehide(app: &AppHandle, gen: u64, secs: u32) {
     let a = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(secs as u64)).await;
+        // Hiding re-lays out the bar, which closes the menu of the icon you revealed to use: wait
+        // while a menu is open, for a minute at most (a panel some app never closes must not stop it).
+        let until = Instant::now() + Duration::from_secs(60);
+        while Instant::now() < until && a.state::<AppState>().hide_gen.load(Relaxed) == gen && mouse::menu_open(&mouse::windows()) {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
         hide_post_as(&a, hide::Mode::Hidden, gen);
     });
 }

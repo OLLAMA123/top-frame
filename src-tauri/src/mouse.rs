@@ -101,6 +101,12 @@ pub fn empty_space_on_screen(p: (f64, f64), windows: &[(i64, [f64; 4])], screen:
 /// kCGStatusWindowLevel: status items sit here.
 const STATUS_LEVEL: i64 = 25;
 
+/// Whether a menu or a menu bar panel is open: a window above the status level and below the
+/// screen saver level (1000), where the always-on overlays of some apps live.
+pub fn menu_open(windows: &[(i64, [f64; 4])]) -> bool {
+    windows.iter().any(|(l, [_, _, w, h])| *l > STATUS_LEVEL && *l < 1000 && *w > 0.0 && *h > 0.0)
+}
+
 fn empty_space_internal(p: (f64, f64), windows: &[(i64, [f64; 4])], screen: Option<[f64; 4]>) -> bool {
     let on_item = windows.iter().any(|(l, [x, y, w, h])| *l == STATUS_LEVEL && p.0 >= *x && p.0 <= x + w && p.1 >= *y && p.1 <= y + h);
     // Any window above the status level is a menu or panel (kCGPopUpMenuWindowLevel 101 is only
@@ -362,6 +368,9 @@ mod tests {
         assert!(empty_space((700.0, 10.0), &[item]));
         assert!(!empty_space((910.0, 10.0), &[item]), "on a status item");
         assert!(!empty_space((700.0, 10.0), &[item, (101, [0.0, 24.0, 200.0, 300.0])]), "a menu opened");
+        assert!(menu_open(&[item, (101, [0.0, 24.0, 200.0, 300.0])]));
+        assert!(!menu_open(&[item, (0, [0.0, 0.0, 900.0, 900.0])]), "plain windows are not menus");
+        assert!(!menu_open(&[(2147483630, [0.0, 0.0, 9.0, 9.0])]), "cursor-level overlays do not count");
         assert!(!empty_space((700.0, 10.0), &[(26, [0.0, 24.0, 200.0, 300.0])]), "a panel above the status level (#96)");
         assert!(!empty_space((700.0, 10.0), &[(102, [0.0, 24.0, 200.0, 300.0])]), "an overlay level");
         assert!(

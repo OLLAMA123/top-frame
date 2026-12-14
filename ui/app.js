@@ -2065,13 +2065,17 @@
       // Layout editor: drag app chips between the three sections (or use the arrow on a chip, or ← → on a focused chip).
       const LANES = [["visible", "Visible", "Always shown"], ["hidden", "Hidden", "Back on reveal"], ["always", "Always hidden", "Only on reveal all"]];
       const lanes = el("div", "lanes");
+      // Sorted apps that are not running stay in the editor (dimmed), so a quit app can still be moved or forgotten.
+      const laneApps = () => { const on = new Set(apps.map((a) => a.id)); return [...apps, ...[...new Set([...H.visible, ...(H.hidden || []), ...H.always_hidden])].filter((id) => !on.has(id)).map((id) => ({ id, name: id.split(".").pop(), off: true }))]; };
+      const forget = (id) => { H.visible = H.visible.filter((x) => x !== id); H.always_hidden = H.always_hidden.filter((x) => x !== id); H.hidden = (H.hidden || []).filter((x) => x !== id); save(); draw(); };
       const draw = () => lanes.replaceChildren(...LANES.map(([id, title, sub], li) => {
         const lane = el("div", "lane"); lane.append(el("div", "lane-h", title), el("small", "", sub));
         const move = (app, to) => { moveApp(H, app, to); save(); draw(); };
-        apps.filter((a) => !(S.layouts?.folders || []).some((f) => f.apps.includes(a.id)) && SECTION_OF(H, a.id) === id).forEach((a) => {
-          const chip = el("div", "achip"); chip.draggable = true; chip.tabIndex = 0; chip.title = a.name;
+        laneApps().filter((a) => !(S.layouts?.folders || []).some((f) => f.apps.includes(a.id)) && SECTION_OF(H, a.id) === id).forEach((a) => {
+          const chip = el("div", a.off ? "achip off" : "achip"); chip.draggable = true; chip.tabIndex = 0; chip.title = a.off ? `${a.id} (not running)` : a.name;
           const next = btn("›", () => move(a.id, LANES[(li + 1) % 3][0]), "mini"); next.title = "Move to " + LANES[(li + 1) % 3][1]; next.setAttribute("aria-label", next.title);
           chip.append(appIcon(a), el("span", "grow", a.name), next);
+          if (a.off) { const x = btn("×", () => forget(a.id), "mini"); x.title = "Forget " + a.id; x.setAttribute("aria-label", x.title); chip.append(x); }
           chip.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/plain", a.id); e.dataTransfer.effectAllowed = "move"; chip.classList.add("drag"); });
           chip.addEventListener("dragend", () => chip.classList.remove("drag"));
           chip.addEventListener("keydown", (e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); move(a.id, LANES[(li + (e.key === "ArrowRight" ? 1 : 2)) % 3][0]); } });

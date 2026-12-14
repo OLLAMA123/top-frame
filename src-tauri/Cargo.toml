@@ -1,6 +1,6 @@
 [package]
 name = "topframe"
-version = "2.5.4"
+version = "2.5.5"
 description = "Top Frame — lightweight macOS menu bar monitor and manager. Hide menu bar icons, monitor CPU, GPU, RAM, battery and temps, ping and DNS, keep awake."
 authors = ["Top Frame contributors"]
 license = "GPL-3.0-or-later"

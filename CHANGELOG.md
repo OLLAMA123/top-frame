@@ -6,6 +6,13 @@ one block of 0.x releases.
 
 ## Unreleased
 
+### Fixed
+
+- Fixed the update checker’s version comparison for padded semantic versions and prereleases.
+- Fixed Unix privileged helper writes so the base64 decoder works with both macOS BSD and Linux/GNU
+  base64 implementations.
+- Removed zero-only duration units and made uptime and timer formatting safe for invalid values.
+
 ### Added
 
 - Plugins can describe themselves. Three optional manifest fields — `description`, `guide` and

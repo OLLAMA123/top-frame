@@ -420,18 +420,27 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
     fn key(s: &str) -> Option<(Vec<u64>, Option<Vec<String>>)> {
         let s = s.trim().trim_start_matches('v').split('+').next()?;
         let (core, pre) = s.split_once('-').map_or((s, None), |(c, p)| (c, Some(p)));
-        let mut nums: Vec<u64> = core.split('.').map(str::parse).collect::<Result<_, _>>().ok()?;
+        let nums: Vec<u64> = core.split('.').map(str::parse).collect::<Result<_, _>>().ok()?;
         if nums.is_empty() {
             return None;
-        }
-        while nums.last() == Some(&0) && nums.len() > 1 {
-            nums.pop();
         }
         Some((nums, pre.map(|p| p.split('.').map(str::to_string).collect())))
     }
     let (Some((a, ap)), Some((b, bp))) = (key(latest), key(current)) else { return false };
     use std::cmp::Ordering;
-    match a.cmp(&b) {
+    let core_cmp = {
+        let len = a.len().max(b.len());
+        let mut ca = a.iter().copied().chain(std::iter::repeat(0)).take(len);
+        let mut cb = b.iter().copied().chain(std::iter::repeat(0)).take(len);
+        loop {
+            match (ca.next(), cb.next()) {
+                (Some(x), Some(y)) if x != y => break x.cmp(&y),
+                (Some(_), Some(_)) => {}
+                _ => break Ordering::Equal,
+            }
+        }
+    };
+    match core_cmp {
         Ordering::Greater => true,
         Ordering::Less => false,
         Ordering::Equal => match (ap, bp) {
@@ -883,7 +892,10 @@ fn helper_plist_xml(uid: u32) -> String {
 /// folder that another process of the user could swap while the password dialog waits.
 fn root_write(content: &str, path: &str, mode: &str) -> String {
     let b64 = crate::hide::base64(content.as_bytes());
-    format!("/bin/echo {b64} | /usr/bin/base64 -D > {path} && /usr/sbin/chown root:wheel {path} && /bin/chmod {mode} {path}")
+    // macOS ships the BSD decoder (`-D`); Linux and other Unix builds use `-d`.
+    format!(
+        "/bin/echo {b64} | (/usr/bin/base64 -d 2>/dev/null || /usr/bin/base64 -D) > {path} && /usr/sbin/chown root:wheel {path} && /bin/chmod {mode} {path}"
+    )
 }
 
 /// osascript reports a dismissed password dialog as error -128.

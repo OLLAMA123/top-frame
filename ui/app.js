@@ -1031,8 +1031,12 @@
   function quality(t) {
     if (!t || !t.samples) return null;
     if (t.last == null && t.loss >= 100) return ["Offline", "bad"];
+    // The loss levels from Settings › Network cap the badge, so it never says Good while the menu bar warns.
+    const warn = lastDash?.loss_warn_pct ?? 3, bad = lastDash?.loss_bad_pct ?? 10;
+    if (t.loss >= bad) return ["Poor", "bad"];
     const score = 100 - Math.min(60, t.avg / 5) - Math.min(25, t.jitter * 2) - Math.min(40, t.loss * 4);
-    return score >= 85 ? ["Excellent", ""] : score >= 70 ? ["Good", ""] : score >= 50 ? ["Fair", "warn"] : ["Poor", "bad"];
+    const q = score >= 85 ? ["Excellent", ""] : score >= 70 ? ["Good", ""] : score >= 50 ? ["Fair", "warn"] : ["Poor", "bad"];
+    return t.loss >= warn && !q[1] ? ["Fair", "warn"] : q;
   }
   function buildNetwork() {
     const p = $("#p-net");
@@ -2051,10 +2055,10 @@
       row("Hide again when I click elsewhere", "Clicks inside menus and other apps' menu bar windows don't count", onoff(H, "click_away")))];
     // Hover, click-away and middle click need a global mouse monitor, which macOS only delivers with
     // Input Monitoring; without it they silently do nothing, so say so (#114).
-    const im = hide.input_monitoring === false ? group(null, wrapEl("perm-hint", note("Hover, middle click and click-away need Input Monitoring. macOS does not tell apps without it about mouse clicks in the menu bar."),
-      btn("Allow Input Monitoring", async () => { const r = await call("request_input_monitoring"); if (!done(r)) flash(errText(r)); else flash(r && r.input_monitoring ? "Input Monitoring allowed" : "Turn on Top Frame in System Settings › Privacy & Security › Input Monitoring"); }, "primary"))) : null;
-    if (im) out.push(im);
-    out.push(group("Reveal",
+    const im = hide.input_monitoring === false ? wrapEl("perm-hint", note("Hover, middle click and click-away need Input Monitoring. macOS does not tell apps without it about mouse clicks in the menu bar."),
+      btn("Allow Input Monitoring", async () => { const r = await call("request_input_monitoring"); if (!done(r)) flash(errText(r)); else flash(r && r.input_monitoring ? "Input Monitoring allowed" : "Turn on Top Frame in System Settings › Privacy & Security › Input Monitoring"); }, "primary")) : null;
+    // The Input Monitoring hint sits in Reveal, next to the options that need it.
+    out.push(group("Reveal", ...(im ? [im] : []),
       row("Reveal on hover", "Rest the pointer in the right part of the menu bar", onoff(H, "hover")),
       adv(row("Hover delay", null, choose([...new Set([100, 200, 300, 500, 800, 1200, 2000, H.hover_delay_ms])].sort((a, b) => a - b).map((v) => [v, v < 1000 ? v + " ms" : v / 1000 + " s"]), H, "hover_delay_ms"))),
       row("Middle click in the menu bar", "Reveals or hides, wherever you click in the bar", onoff(H, "middle_click")),

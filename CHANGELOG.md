@@ -4,7 +4,7 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
-## Unreleased
+## 2.6.0
 
 ### Fixed
 
@@ -51,6 +51,9 @@ one block of 0.x releases.
 - The Settings sidebar is grouped: the everyday sections first, then Power, Monitoring and More.
 - **Hide icons** is shorter: Hide now / Reveal / Reveal all sit at the top, the experimental note is
   one line, and the two rarely used click options moved under **Show advanced settings**.
+- The Input Monitoring hint sits in the Reveal group, next to the options that need it.
+- The Network tab's ping badge follows your packet-loss levels: it no longer says Good while the
+  menu bar warns about loss.
 
 ## 2.5.4
 

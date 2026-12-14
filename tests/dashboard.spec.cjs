@@ -48,22 +48,53 @@ test("removing a plugin requires an in-app confirmation", async ({ page }) => {
   await page.getByRole("button", { name: "Plugins" }).click();
   await page.getByRole("textbox", { name: "Plugin source" }).fill("kiosk");
   await page.getByRole("button", { name: "Install", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Remove", exact: true })).toBeVisible();
+  // The mock ships two demo plugins, so scope every Remove click to the Kiosk card.
+  const kiosk = page.locator(".plugin-card", { hasText: "Kiosk" });
+  await expect(kiosk.getByRole("button", { name: "Remove", exact: true })).toBeVisible();
   await page.evaluate(() => {
     window.__pluginRemoves = 0;
     const invoke = window.__TAURI__.core.invoke;
     window.__TAURI__.core.invoke = (name, args) => { if (args?.cmd === "plugin_remove") window.__pluginRemoves++; return invoke(name, args); };
   });
-  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await kiosk.getByRole("button", { name: "Remove", exact: true }).click();
   let dialog = page.getByRole("dialog", { name: "Remove plugin?" });
   await expect(dialog.getByText(/script, saved environment values and history/)).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   expect(await page.evaluate(() => window.__pluginRemoves)).toBe(0);
-  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await kiosk.getByRole("button", { name: "Remove", exact: true }).click();
   dialog = page.getByRole("dialog", { name: "Remove plugin?" });
   await dialog.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(page.getByText("Kiosk removed")).toBeVisible();
   expect(await page.evaluate(() => window.__pluginRemoves)).toBe(1);
+});
+
+test("plugins stay off the dashboard until the switches are on", async ({ page }) => {
+  await page.goto("/index.html#mock");
+  await expect(page.locator('#p-ov [data-m="plugins"]')).toBeHidden();
+  await page.getByRole("tab", { name: "Tools" }).click();
+  await expect(page.locator("#p-tools").getByRole("heading", { name: "Plugins" })).toBeHidden();
+});
+
+test("the Overview switch shows a plugin card with Open and Guide", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("bw-ov-plugins", "1"));
+  await page.goto("/index.html#mock");
+  const card = page.locator('#p-ov [data-m="plugins"]');
+  await expect(card).toBeVisible();
+  await expect(card.getByText("Kiosk", { exact: true })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Open", exact: true })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Guide", exact: true }).first()).toBeVisible();
+  await expect(card.getByRole("button", { name: "Manage plugins" })).toBeVisible();
+});
+
+test("the Tools switch shows plugin rows with Run now", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("bw-tools-plugins", "1"));
+  await page.goto("/index.html#mock");
+  await page.getByRole("tab", { name: "Tools" }).click();
+  const sec = page.locator("#p-tools .tsec").filter({ has: page.getByRole("heading", { name: "Plugins" }) });
+  await expect(sec).toBeVisible();
+  await expect(sec.getByRole("button", { name: "Run now" }).first()).toBeVisible();
+  await sec.getByRole("button", { name: "Run now" }).first().click();
+  await expect(sec.getByText("Ran kiosk: ok")).toBeVisible();
 });
 
 test("network tools rank DNS and show configured TLS target", async ({ page }) => {

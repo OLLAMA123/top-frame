@@ -16,6 +16,11 @@ one block of 0.x releases.
   as the dropdown itself — `http(s)`, or the one scheme the plugin declared in `urlScheme` — so the
   button can never open anything a click on the row could not. The same target is reachable from the
   command line with `topframe plugin open <id>`.
+- The same plugins can appear on the dashboard. Two switches at the top of **Settings › Plugins**,
+  both off by default, add a **Plugins card on the Overview** (each enabled plugin with its Open and
+  Guide buttons) and **Plugins rows in the Tools tab** (with Run now beside the other tools). Both
+  show only enabled plugins and reuse the Settings targets, so nothing new can be opened from them.
+  **Manage plugins** on either one opens this page.
 
 ## 2.5.4
 

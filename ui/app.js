@@ -727,7 +727,8 @@
     copy.addEventListener("click", async () => { if (!lastDash) return; toast((await copyText(tileText(lastDash))) ? "Copied" : "Could not copy"); });
     ov.view.append(ov.vseg, el("span", "grow"), copy, cust);
     ov.tiles = el("section", "tiles");
-    p.append(ov.view, ov.tiles, ov.rings, ov.cpu, ov.mem, ov.net, ov.vpn, ov.wifi, ov.disk, ov.batt, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.clk);
+    ov.plugins = overviewPluginsCard();
+    p.append(ov.view, ov.tiles, ov.rings, ov.cpu, ov.mem, ov.net, ov.vpn, ov.wifi, ov.disk, ov.batt, ov.gpu, ov.sens, ov.pwr, ov.bt, ov.clk, ov.plugins);
     setupDragOrder(p, ".card[data-order-id]", "card-order");
   }
 
@@ -964,7 +965,8 @@
   }
 
   function updateOverview(d) {
-    if (applyView()) { updateTiles(d); return; } // the simple view skips all the graphs
+    if (applyView()) { syncPluginSurfaces(); updateTiles(d); return; } // the simple view skips all the graphs
+    syncPluginSurfaces();
     const s = d.snap, on = (c) => !c.classList.contains("off");
     if (on(ov.rings)) ov.rings.update(d);
     if (on(ov.cpu)) updateCpu(s);
@@ -1277,7 +1279,7 @@
     const p = $("#p-tools");
     // Cards are cheap to add and hard to find. Five labelled clusters beat a 16-card column.
     const sec = (title, one) => { const s = el("section", "tsec" + (one ? " one" : "")); s.append(el("h2", "", title)); p.append(s); return s; };
-    tools.sec = { mode: sec("Mode", true), focus: sec("Focus"), power: sec("Power"), bar: sec("Menu bar and Mac"), agents: sec("Agents") };
+    tools.sec = { mode: sec("Mode", true), focus: sec("Focus"), power: sec("Power"), bar: sec("Menu bar and Mac"), agents: sec("Agents"), plugins: sec("Plugins") };
     const speed = card("Speed test", "gauge", "--net-a", "--cpu-b"), sRow = el("div", "pill"), sRes = el("div");
     const sOut = el("div", "msg", "Measures download, then upload, with Apple's networkQuality and reports throughput and latency under load. About 30–60 s; fast lines use 1 GB or more.");
     const lat = (v) => (v == null ? "—" : ms(v));
@@ -1518,6 +1520,7 @@
     tools.sec.focus.append(awake, timer, np);
     tools.sec.power.append(chg, lidC, power);
     tools.sec.bar.append(tools.hide, mac, quick, more);
+    buildToolsPlugins();
     $("#p-net").append(speed, tr, nt);
   }
 
@@ -1600,6 +1603,67 @@
   async function loadPlugins() { if (!tools.plugin || tools.plugin.loaded) return; tools.plugin.loaded = true; if (window.TopFramePlugins?.render) await window.TopFramePlugins.render(tools.plugin, call); else tools.plugin.textContent = "Plugin interface unavailable."; }
   function buildPlugins(host) { const p = host || $("#p-plugins"); if (!p) return; p.replaceChildren(); tools.plugin = el("div", "plugin-panel"); tools.plugin.loaded = false; p.append(tools.plugin); }
 
+  // ---- plugins on the dashboard (optional, off by default; switched in Settings › Plugins)
+  // The list is small and rarely changes: cache it briefly so the 1 s dashboard tick never spams the
+  // backend. `bust` forces a re-read after a run or a settings change.
+  const plugins = { at: 0, list: null };
+  async function pluginList(bust) {
+    if (!bust && plugins.list && Date.now() - plugins.at < 8000) return plugins.list;
+    const r = await call("plugin_list");
+    if (ok(r) && Array.isArray(r)) { plugins.list = r; plugins.at = Date.now(); }
+    return plugins.list || [];
+  }
+  // One row per enabled plugin: its name and one-line description, then the buttons a row click could
+  // offer — Open, Guide, and (in the Tools tab) Run now. Skipped entirely when nothing is enabled.
+  function pluginRow(p, msg) {
+    const r = el("div", "li plugin-srow"), info = el("div", "plugin-srow-info");
+    info.append(el("b", "", p.name || p.id));
+    if (p.description) info.append(el("small", "", p.description));
+    const acts = el("div", "pill");
+    if (msg) acts.append(btn("Run now", async (b) => { b.disabled = true; msg.className = "msg"; msg.textContent = `Running ${p.name || p.id}…`; const x = await call("plugin_run", { id: p.id }); b.disabled = false; pluginList(true).then(() => drawPluginSurfaces()); if (!ok(x)) { msg.className = "msg err"; msg.textContent = errText(x); } else { msg.className = "msg"; msg.textContent = (x.output || "Ran with no output").slice(0, 2000); } }));
+    if (window.TopFramePlugins?.hasOpen?.(p)) acts.append(btn("Open", async (b) => { b.disabled = true; const x = await call("plugin_open", { id: p.id }); b.disabled = false; if (!ok(x)) toast(errText(x)); }));
+    if (window.TopFramePlugins?.hasGuide?.(p)) acts.append(btn("Guide", () => call("open_url", { url: p.guide })));
+    r.append(info, acts); return r;
+  }
+  async function drawPluginSurfaces() {
+    const list = await pluginList(), enabled = list.filter((p) => p.enabled);
+    // Overview card
+    if (ov.plugins && !ov.plugins.hidden) {
+      ov.plugins.cv.textContent = enabled.length ? String(enabled.length) : "None";
+      ov.plugins.listEl.replaceChildren(...(enabled.length ? enabled.map((p) => pluginRow(p)) : [el("div", "sub", "No plugins enabled. Use Manage plugins to install or enable one.")]));
+    }
+    // Tools tab section
+    if (tools.pluginSurf) {
+      tools.pluginSurf.card.cv.textContent = enabled.length ? String(enabled.length) : "None";
+      tools.pluginSurf.list.replaceChildren(...(enabled.length ? enabled.map((p) => pluginRow(p, tools.pluginSurf.msg)) : [el("div", "sub", "No plugins enabled. Use Manage plugins to install or enable one.")]));
+    }
+  }
+  const managePluginsPill = () => { const row = el("div", "pill"); row.append(btn("Manage plugins", () => call("open_settings", { section: "plugins" }))); return row; };
+  /** The optional Overview card: built with the other cards, shown only when the preference is on. */
+  function overviewPluginsCard() {
+    const c = bodyCard("Plugins", "plug", "--temp-a", "--misc-b", "");
+    c.dataset.m = "plugins"; c.dataset.orderId = "plugins"; c.tabIndex = 0;
+    const grip = el("span", "drag-grip"); grip.title = "Drag to reorder"; grip.setAttribute("aria-hidden", "true"); $(".ch", c)?.append(grip);
+    c.listEl = el("div", "list"); c.msgEl = el("div", "msg");
+    c.body.append(el("div", "sub", "Optional: the plugins you enabled, on the dashboard."), c.listEl, managePluginsPill(), c.msgEl);
+    c.hidden = true;
+    return c;
+  }
+  /** The optional Tools-tab section: built with the other tools, shown only when the preference is on. */
+  function buildToolsPlugins() {
+    if (!tools.sec) return;
+    const c = card("Plugins", "plug", "--temp-a", "--misc-b"), list = el("div", "list"), msg = el("div", "msg");
+    c.append(el("div", "sub", "Optional: the plugins you enabled, next to the other tools."), list, managePluginsPill(), msg);
+    tools.sec.plugins.append(c); tools.sec.plugins.hidden = true;
+    tools.pluginSurf = { card: c, list, msg };
+  }
+  // A surface is drawn only while it is visible: prefs live in web storage and can change in Settings.
+  function syncPluginSurfaces() {
+    const ovOn = pref("ov-plugins", "") === "1", toolsOn = pref("tools-plugins", "") === "1";
+    if (ov.plugins) { const want = ovOn && pref("view", "detailed") !== "simple"; if (ov.plugins.hidden !== !want) { ov.plugins.hidden = !want; if (want) drawPluginSurfaces(); } else if (want && Date.now() - plugins.at > 8000) drawPluginSurfaces(); }
+    if (tools.sec?.plugins) { if (tools.sec.plugins.hidden !== !toolsOn) { tools.sec.plugins.hidden = !toolsOn; if (toolsOn) drawPluginSurfaces(); } else if (toolsOn && Date.now() - plugins.at > 8000) drawPluginSurfaces(); }
+  }
+
   // ------------------------------------------------------------ menu bar apps (shared by the dashboard and settings)
   // Unsorted apps follow `show_new`: visible unless you chose the Dimble way (hide everything not kept visible).
   const SECTION_OF = (H, id) => (H.visible.includes(id) ? "visible" : H.always_hidden.includes(id) ? "always" : (H.hidden || []).includes(id) ? "hidden" : H.show_new === false ? "hidden" : "visible");
@@ -1666,6 +1730,7 @@
   }
 
   function renderTools(d) {
+    syncPluginSurfaces();
     if (tools.awakeInfo) {
       const [n, total] = d.awake_stats || [0, 0];
       tools.awakeStop.hidden = !d.awake;

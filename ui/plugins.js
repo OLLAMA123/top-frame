@@ -4,6 +4,13 @@
   const button = (label, action, danger = false) => { const b = el("button", danger ? "btn danger" : "btn", label); b.type = "button"; b.addEventListener("click", action); return b; };
   const callOk = (v) => v != null && !v.__error;
   const err = (v) => v && v.__error ? v.__error : "Request failed";
+  // View preferences shared with the dashboard (web storage). "" is off.
+  const pref = (k, d) => { try { return localStorage.getItem("bw-" + k) || d; } catch (_) { return d; } };
+  const setPref = (k, v) => { try { localStorage.setItem("bw-" + k, v); } catch (_) { /* private mode */ } };
+  // The same rule the dropdown rows already follow: an explicit `open` target, or the first row that
+  // carries an href. Shared with the dashboard surfaces so a button can never open more than a row could.
+  const hasOpen = (p) => !!(p && (p.open || (Array.isArray(p.items) && p.items.some((line) => line.options && line.options.href))));
+  const hasGuide = (p) => !!(p && p.guide);
   async function render(container, call) {
     container.replaceChildren();
     const heading = el("div", "plugin-head");
@@ -36,6 +43,21 @@
     });
     pasteBox.append(pasteArea, el("p", "muted", "Pasted plugins cannot ask for network access. The script is written into the plugin folder like any other install."), pasteInstall);
     heading.append(el("h2", "", "Plugins"), pasteToggle, browse, guide, refresh); container.append(heading, intro, installRow, pasteBox);
+    // Optional: the same plugins on the dashboard, off by default. Both switches live in one place.
+    const surfaceRow = (key, label, sub) => {
+      const r = el("div", "set"), t = el("div", "t", label), on = pref(key, "") === "1";
+      t.append(el("small", "", sub));
+      const mark = el("span", "modified-mark", "Shown"); mark.hidden = !on;
+      if (on) r.classList.add("modified");
+      const i = el("input", "sw"); i.type = "checkbox"; i.checked = on; i.setAttribute("aria-label", label);
+      i.addEventListener("change", () => { setPref(key, i.checked ? "1" : ""); r.classList.toggle("modified", i.checked); mark.hidden = !i.checked; });
+      t.append(mark); r.append(t, i); return r;
+    };
+    const surfaces = el("section", "group");
+    surfaces.append(el("h2", "", "On the dashboard"),
+      surfaceRow("ov-plugins", "Plugins on the Overview", "A card on the Overview tab with each enabled plugin and its Open or Guide button."),
+      surfaceRow("tools-plugins", "Plugins in the Tools tab", "The same plugins as rows in the Tools tab, next to the other tools."));
+    container.append(surfaces);
     const message = el("p", "msg"); container.append(message);
     const gallery = el("section", "plugin-gallery"); gallery.hidden = true; container.append(gallery);
     const cards = el("div", "plugin-list"); container.append(cards);
@@ -87,10 +109,10 @@
       item.append(el("p", "plugin-meta", meta.join(" · ")));
       // A plugin can say where its "Open" button goes (its manifest `open`), or the first dropdown
       // row that carries an href is used. If neither exists, there is nothing to open.
-      const hasOpen = !!plugin.open || (Array.isArray(plugin.items) && plugin.items.some((line) => line.options && line.options.href));
-      if (plugin.guide || hasOpen) {
+      const canOpen = hasOpen(plugin);
+      if (hasGuide(plugin) || canOpen) {
         const links = el("div", "plugin-links");
-        if (hasOpen) links.append(button("Open", async () => { message.className = "msg"; const r = await call("plugin_open", { id: plugin.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } }));
+        if (canOpen) links.append(button("Open", async () => { message.className = "msg"; const r = await call("plugin_open", { id: plugin.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } }));
         if (plugin.guide) links.append(button("Guide", () => call("open_url", { url: plugin.guide })));
         item.append(links);
       }
@@ -117,5 +139,5 @@
     }
     await load();
   }
-  window.TopFramePlugins = Object.freeze({ render });
+  window.TopFramePlugins = Object.freeze({ render, hasOpen, hasGuide });
 })();

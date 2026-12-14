@@ -51,6 +51,20 @@ opened that a click on the row could not:
 $ topframe plugin open build-status
 ```
 
+## On the dashboard
+
+By default a plugin lives only in **Settings → Plugins**. Two switches there put the same plugins on
+the dashboard as well, both **off** until you turn them on:
+
+- **Plugins on the Overview** — a card on the Overview tab listing each *enabled* plugin with its
+  description and its **Open** / **Guide** buttons.
+- **Plugins in the Tools tab** — the same plugins as rows in the Tools tab, with **Run now** beside
+  the other tools.
+
+Both surfaces show only enabled plugins and reuse the very same targets as the Settings card, so a
+button here can never open more than the row already could. **Manage plugins** on either one jumps
+straight to this page.
+
 ## An app code
 
 Type the app's name and press **Install**. Top Frame writes a short bridge — find the binary, call

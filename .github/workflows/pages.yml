@@ -6,6 +6,13 @@ on:
     paths: ["web/**", "scripts/pages_release.py", "src-tauri/tauri.conf.json", ".github/workflows/pages.yml"]
   release:
     types: [published]
+  # The release workflow creates its release with GITHUB_TOKEN, and events raised by that token do
+  # not start other workflows, so `release: published` never fires for our own releases and the site
+  # kept advertising the previous version with its download button. workflow_run does fire, whatever
+  # created the run.
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -19,6 +26,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     env:
       ZOLA_VERSION: "0.23.6"

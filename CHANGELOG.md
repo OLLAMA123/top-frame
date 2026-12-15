@@ -16,6 +16,11 @@ one block of 0.x releases.
 - **The website moved to `top-frame.github.io/top-frame`.** The first build after the transfer still
   used the old account's host for every stylesheet, image and link, so the pages rendered
   unstyled; they are correct again.
+- **The website catches up with every release by itself.** Releases are created by the release
+  workflow with `GITHUB_TOKEN`, and GitHub does not let events raised by that token start other
+  workflows — so the `release: published` trigger on the Pages workflow never fired, and the site
+  kept offering the previous version's download. The Pages build now also runs when the Release
+  workflow finishes.
 
 ### Note
 

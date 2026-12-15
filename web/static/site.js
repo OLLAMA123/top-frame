@@ -354,12 +354,23 @@ document.addEventListener('keydown', e => {
   const winOpen = v => win.classList.toggle('is-open', v);
 
   // The dropdown is the app's real 396x756 popover; scale it with the desktop (which stands in
-  // for a 1440px-wide screen) so it keeps the app's true proportions instead of squashing.
+  // for a 1440px-wide screen) so it keeps the app's true proportions instead of squashing, and
+  // hang it under the menu bar item that opens it, the way macOS drops a menu bar popover.
   const fitPop = () => {
     const r = stage.getBoundingClientRect();
     if (!r.width) return;
-    if (window.matchMedia('(max-width: 40rem)').matches) { stage.style.removeProperty('--pop-scale'); return; }
+    if (window.matchMedia('(max-width: 40rem)').matches) {
+      stage.style.removeProperty('--pop-scale');
+      stage.style.removeProperty('--pop-left');
+      return;
+    }
     stage.style.setProperty('--pop-scale', Math.min(1, r.width / 1440).toFixed(4));
+    if (!toggle) return;
+    const t = toggle.getBoundingClientRect();
+    if (!t.width) return;
+    const centre = t.left + t.width / 2 - r.left;
+    const maxLeft = Math.max(12, r.width - 396 - 12);
+    stage.style.setProperty('--pop-left', Math.min(Math.max(centre - 198, 12), maxLeft).toFixed(1) + 'px');
   };
   fitPop();
   window.addEventListener('resize', fitPop);
@@ -390,4 +401,19 @@ document.addEventListener('keydown', e => {
       else if (b.id === 'b-quit') popOpen(false);
     }, true);
   });
+})();
+
+// ---- The Agents section: the app's Tools tab, live and interactive --------------------
+(() => {
+  const phone = $('.agents-phone');
+  if (!phone) return;
+  // Render the live app at the popover's true 396x756 and scale it to the column width, so it
+  // lays out exactly as the app does and stays clickable.
+  const fit = () => {
+    const w = phone.getBoundingClientRect().width;
+    if (w) phone.style.setProperty('--agents-scale', (w / 396).toFixed(4));
+  };
+  fit();
+  window.addEventListener('resize', fit);
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(phone);
 })();

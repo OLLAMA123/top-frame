@@ -1,0 +1,33 @@
++++
+title = "Ping and network monitor in the Mac menu bar: free and open source"
+description = "See ping latency, packet loss, jitter and DNS speed in your Mac menu bar with Top Frame. Free, open source, no root needed. A PingBar-style network monitor."
+template = "page.html"
+[extra]
+h1 = "A free ping and network monitor for the Mac menu bar"
++++
+
+When a call stutters or a page hangs, the first question is whether it is the Wi-Fi, the internet line or the site. Top Frame keeps that answer in the menu bar: latency, packet loss and DNS speed at a glance, with more detail one click away.
+
+## In the menu bar
+
+- **Ping** to up to four hosts, with **no root needed**. Hosts that drop ping can be checked with `tcp:host:443` instead.
+- A **status dot**: the centre colour is latency, the ring is packet loss, with amber and red thresholds you set.
+- Network up and down rates next to your other stats.
+
+## In the dashboard
+
+- Packet loss (passive or active), jitter, min, average and max, a quality grade and a sparkline with loss marks.
+- **DNS latency** for the system resolver and the public resolvers 1.1.1.1, 8.8.8.8 and 9.9.9.9 when resolver probing is on.
+- One-click **DNS presets** (Cloudflare, Google, Quad9, 114DNS, dnscrypt-proxy), custom servers and cache flush.
+- **Captive portal** detection with an Open login button, and an **outage log** that survives restarts.
+- A **speed test** using macOS's `networkQuality`: download and upload, latency under load, a bufferbloat grade and a verdict on whether the Wi-Fi link or the internet line is the bottleneck.
+- **Per-app data usage** for today, 7 or 30 days, with CSV or JSON export.
+- Tools: port check, DNS lookup, Wake-on-LAN, the router and an active VPN.
+
+## Compared with PingBar
+
+Top Frame covers PingBar's features: latency and loss in the menu bar, the loss ring, sparkline, resolver list, DNS presets including dnscrypt-proxy, captive portal detection and HTTP probes of a URL. It adds jitter, a quality grade and resolver latency. The full table is in the [comparison document](https://github.com/OLLAMA123/top-frame/blob/main/docs/COMPARISON.md).
+
+The difference is scope: Top Frame is also a system monitor, can hide menu bar icons on macOS 27, keeps the Mac awake and caps battery charge, all in one app at about 20 MB of memory at idle.
+
+Top Frame is free, GPL-3.0, has no account and no telemetry, and needs macOS 12 or later.

@@ -12,3 +12,11 @@ Hiding menu bar icons is experimental and uses a private macOS API, so results c
 - [Latest release](https://github.com/OLLAMA123/top-frame/releases/latest)
 - [Platform comparison](https://github.com/OLLAMA123/top-frame/blob/main/docs/PLATFORMS.md)
 - [Report an issue](https://github.com/OLLAMA123/top-frame/issues)
+
+## Guides
+
+- [Free Bartender alternative](https://ollama123.github.io/top-frame/bartender-alternative/): hide menu bar icons on macOS 27
+- [Free iStat Menus and Stats alternative](https://ollama123.github.io/top-frame/istat-menus-alternative/): system monitor in the menu bar
+- [Keep your Mac awake](https://ollama123.github.io/top-frame/keep-mac-awake/): timers, triggers, AI agents, lid closed
+- [Mac battery charge limit](https://ollama123.github.io/top-frame/battery-charge-limit/): 80 to 95 percent, macOS 26.4+
+- [Ping and network monitor](https://ollama123.github.io/top-frame/network-monitor/): latency, loss, DNS, speed test

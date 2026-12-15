@@ -4,6 +4,29 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.6.1
+
+### Fixed
+
+- **Automatic updates work again.** 2.6.0 shipped the app under its new internal names, but every
+  installed copy checks the old ones before it replaces itself: the ZIP had to contain
+  `Barwatch.app`, the bundle ID had to stay `io.github.ollama123.barwatch`, and the executable had
+  to stay `Contents/MacOS/barwatch`. A 2.6.0 download failed all three, so 2.5.x reported "the
+  downloaded app failed its signature check" and never updated. 2.6.1 restores the three names; the
+  app is still Top Frame everywhere you see it, and settings, plugins and the login item keep their
+  existing files. **Anyone already on 2.6.0 has to install this one by hand once**: the 2.6.0
+  updater looks for the new names and no later release can carry them.
+- A failed update now says what actually went wrong — no app inside the download, a different app,
+  or the wrong version — instead of blaming the signature for all of them.
+- `barwatch://` links work again alongside `topframe://`: 2.6.0 registered `topframe://` twice and
+  dropped the old scheme.
+
+### Added
+
+- The build refuses to package an app whose bundle ID, executable or ZIP entry name no longer match
+  what installed copies require, and the release workflow checks the finished ZIP, so this cannot
+  ship silently again.
+
 ## 2.6.0
 
 ### Fixed

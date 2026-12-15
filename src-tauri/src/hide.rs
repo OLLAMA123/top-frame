@@ -18,7 +18,7 @@ use std::{
 
 /// Bundle id of the bundled app: must always stay visible or the user loses the menu.
 // The bundle id keeps the old name: changing it would cut existing installs off from updates.
-pub const OWN_ID: &str = "io.github.ollama123.topframe";
+pub const OWN_ID: &str = "io.github.ollama123.barwatch";
 /// Legacy menu extras (Siri, Time Machine, VPN...) live in this one bundle.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const SYSTEM_UI_SERVER: &str = "com.apple.systemuiserver";

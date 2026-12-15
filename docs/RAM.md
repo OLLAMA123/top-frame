@@ -25,5 +25,5 @@ vary with the Mac, enabled modules, sensors, and number of network targets.
 
 ```bash
 cargo build --manifest-path src-tauri/Cargo.toml --release --features custom-protocol
-scripts/measure-ram.sh src-tauri/target/release/topframe
+scripts/measure-ram.sh src-tauri/target/release/barwatch
 ```

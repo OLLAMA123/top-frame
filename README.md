@@ -272,7 +272,7 @@ macOS 26 and later ask you to allow every app's menu bar items under **System Se
 Set up the `topframe` command:
 
 ```bash
-ln -sf "/Applications/Top Frame.app/Contents/MacOS/topframe" /opt/homebrew/bin/topframe
+ln -sf "/Applications/Top Frame.app/Contents/MacOS/barwatch" /opt/homebrew/bin/topframe
 ```
 
 If you move the app manually, toggle **Launch at login** off and back on to refresh its path.

@@ -1,9 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Top Frame",
-  "mainBinaryName": "topframe",
-  "version": "2.6.0",
-  "identifier": "io.github.ollama123.topframe",
+  "mainBinaryName": "barwatch",
+  "version": "2.6.1",
+  "identifier": "io.github.ollama123.barwatch",
   "build": {
     "frontendDist": "../ui"
   },

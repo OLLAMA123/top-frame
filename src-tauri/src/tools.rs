@@ -582,7 +582,7 @@ fn plist_value(plist: &std::path::Path, key: &str) -> Option<String> {
 fn keep_rollback(bundle: &std::path::Path, version: &str) {
     use std::fs;
     let Some(home) = std::env::var_os("HOME") else { return };
-    let dir = std::path::PathBuf::from(home).join("Library/Application Support/io.github.ollama123.topframe/rollback");
+    let dir = std::path::PathBuf::from(home).join("Library/Application Support/io.github.ollama123.barwatch/rollback");
     let name = format!("TopFrame-{version}.zip");
     let zip = dir.join(&name);
     let (Some(src), Some(dst)) = (bundle.to_str(), zip.to_str()) else { return };
@@ -660,17 +660,27 @@ pub fn update_bundle(bundle: &std::path::Path, current: &str, cfg_path: &std::pa
         if !ok("/usr/bin/ditto", &["-x", "-k", zip_s, x_s]) {
             return Err("could not unpack the download".into());
         }
-        // The release ZIP holds the app under this entry name.
-        let new_app = x.join("Top Frame.app");
+        // The release ZIP holds the app under this entry name. Installed copies match on it, on the
+        // bundle id and on the executable, so it stays `Barwatch.app` even though the app is Top Frame.
+        let new_app = x.join("Barwatch.app");
         let new_s = new_app.to_str().ok_or("unexpected archive layout")?;
-        if !new_app.is_dir() || !ok("/usr/bin/codesign", &["--verify", "--deep", "--strict", new_s]) {
+        if !new_app.is_dir() {
+            return Err("the download has no app inside it".into());
+        }
+        if !ok("/usr/bin/codesign", &["--verify", "--deep", "--strict", new_s]) {
             return Err("the downloaded app failed its signature check".into());
         }
         let plist = new_app.join("Contents/Info.plist");
         let id = plist_value(&plist, "CFBundleIdentifier");
         let ver = plist_value(&plist, "CFBundleShortVersionString");
         let own_id = plist_value(&bundle.join("Contents/Info.plist"), "CFBundleIdentifier");
-        if id.is_none() || id != own_id || ver.as_deref() != Some(tag.trim_start_matches('v')) {
+        if id.is_none() {
+            return Err("the download is missing its app information".into());
+        }
+        if id != own_id {
+            return Err("the download is a different app; install Top Frame from the release page once".into());
+        }
+        if ver.as_deref() != Some(tag.trim_start_matches('v')) {
             return Err("the download is not the expected Top Frame version".into());
         }
         // Swap in place, next to the old app (same volume, so the renames are atomic).
@@ -739,7 +749,7 @@ pub fn keep_awake(display: bool, secs: Option<u64>) -> std::io::Result<Child> {
 // ---------------------------------------------------------------- power helper (LaunchDaemon)
 
 /// launchd label of the power helper; also names its files.
-pub const HELPER_LABEL: &str = "io.github.ollama123.topframe.power";
+pub const HELPER_LABEL: &str = "io.github.ollama123.barwatch.power";
 
 fn helper_plist() -> String {
     format!("/Library/LaunchDaemons/{HELPER_LABEL}.plist")
@@ -832,7 +842,7 @@ fn helper_send_to(path: &str, cmd: &str) -> bool {
 /// `$1` = uid allowed to send commands, `$2` = pipe path.
 const HELPER: &str = r#"#!/bin/bash
 # Top Frame power helper. Installed and removed from Top Frame's Lid action settings.
-U=$1; F=${2:-/var/run/io.github.ollama123.topframe.power.fifo}
+U=$1; F=${2:-/var/run/io.github.ollama123.barwatch.power.fifo}
 case $U in ''|*[!0-9]*) exit 1;; esac
 restore() { /usr/bin/pmset -a disablesleep 0 >/dev/null 2>&1; }
 lpm_restore() { [ "$lpm" = 1 ] && /usr/bin/pmset -a lowpowermode 0 >/dev/null 2>&1; lpm=; }
@@ -1070,7 +1080,7 @@ mod tests {
         std::fs::create_dir_all(app.join("Contents")).unwrap();
         std::fs::write(
             app.join("Contents/Info.plist"),
-            r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>io.github.ollama123.topframe</string></dict></plist>"#,
+            r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>io.github.ollama123.barwatch</string></dict></plist>"#,
         )
         .unwrap();
         let r = update_bundle(&app, "0.0.1", &dir.join("settings.json"));
@@ -1078,7 +1088,7 @@ mod tests {
         let tag = r.unwrap().expect("a newer release");
         let ver = plist_value(&app.join("Contents/Info.plist"), "CFBundleShortVersionString").unwrap();
         assert_eq!(ver, tag.trim_start_matches('v'));
-        assert!(app.join("Contents/MacOS/topframe").exists());
+        assert!(app.join("Contents/MacOS/barwatch").exists());
         assert!(!dir.join(".TopFrame-previous.app").exists() && !dir.join(".TopFrame-update.app").exists());
         let _ = std::fs::remove_dir_all(dir);
     }

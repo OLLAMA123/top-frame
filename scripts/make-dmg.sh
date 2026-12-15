@@ -12,6 +12,8 @@ version="$(jq -r .version "$config")"
 name="$(jq -r .productName "$config")"
 file_name="${name// /-}"
 [ -d "$app" ] || { echo "not an app bundle: $app" >&2; exit 1; }
+# Refuses to package a build that installed copies cannot update themselves from.
+"$root/scripts/check-frozen-identity.sh" "$app" "$version"
 
 mkdir -p "$out"
 work="$(mktemp -d)"
@@ -29,9 +31,17 @@ dmgbuild -s "$root/scripts/dmg-settings.py" \
 
 zip="$out/$file_name-$version-macOS.zip"
 rm -f "$zip"
-# Existing auto-updaters look for Top Frame.app inside the ZIP.
-ditto "$app" "$work/Top Frame.app"
-ditto -c -k --keepParent "$work/Top Frame.app" "$zip"
+# Existing auto-updaters look for Barwatch.app inside the ZIP.
+ditto "$app" "$work/Barwatch.app"
+ditto -c -k --keepParent "$work/Barwatch.app" "$zip"
+# The entry name is part of the update contract: assert it on the finished artifact.
+/usr/bin/unzip -Z1 "$zip" > "$work/zip-entries.txt"
+entry="$(head -n 1 "$work/zip-entries.txt")"
+tops="$(cut -d/ -f1 "$work/zip-entries.txt" | sort -u)"
+if [ "$entry" != "Barwatch.app/" ] || [ "$tops" != "Barwatch.app" ]; then
+  echo "the update ZIP must hold Barwatch.app, not $tops" >&2
+  exit 1
+fi
 
 (cd "$out" && shasum -a 256 "$(basename "$dmg")" "$(basename "$zip")" > SHA256SUMS.txt)
 echo "built $dmg"

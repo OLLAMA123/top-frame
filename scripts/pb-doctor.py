@@ -11,10 +11,10 @@ import argparse, json, os, socket, subprocess, sys, tempfile, time, datetime, re
 
 SOCK = os.path.join(tempfile.gettempdir(), "topframe.sock")
 SETTINGS = os.path.expanduser(
-    "~/Library/Application Support/io.github.ollama123.topframe/settings.json"
+    "~/Library/Application Support/io.github.ollama123.barwatch/settings.json"
 )
-HELPER = "/Library/PrivilegedHelperTools/io.github.ollama123.topframe.power.sh"
-APP_BIN = "/Applications/Top Frame.app/Contents/MacOS/topframe"
+HELPER = "/Library/PrivilegedHelperTools/io.github.ollama123.barwatch.power.sh"
+APP_BIN = "/Applications/Top Frame.app/Contents/MacOS/barwatch"
 PLIST = "/Applications/Top Frame.app/Contents/Info.plist"
 
 

@@ -66,9 +66,10 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first, and
   after; explain any cost.
 - **New logic gets a unit test.** Parsers of system-tool output get a sample of the real output.
 - **Prefer the standard library, an existing dependency, or a system tool** over a new crate.
-- **Keep the `topframe` identifiers.** The on-disk executable is `topframe`, the bundle id is
-  `io.github.ollama123.topframe`, and the updater, login item and cask zap paths depend on them. Do
-  not rename them in a normal change.
+- **Keep the frozen identifiers.** The on-disk executable is `barwatch`, the bundle id is
+  `io.github.ollama123.barwatch`, and the update ZIP holds `Barwatch.app`. Installed copies match on
+  all three to update themselves, and login items and the cask zap paths depend on them. Do not
+  rename them in a normal change: `scripts/check-frozen-identity.sh` fails the build if you do.
 - `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test` must pass (CI runs them).
 - `node --check ui/app.js` (and `ui/mock.js` if you touch it).
 

@@ -51,7 +51,7 @@ jobs:
           msi=(src-tauri/target/release/bundle/msi/*.msi)
           test -f "${setup[0]}" && test -f "${msi[0]}"
           # The GUI-subsystem binary exits 0 for --version; a crash or a missing DLL does not.
-          src-tauri/target/release/topframe.exe --version
+          src-tauri/target/release/barwatch.exe --version
           cp "${setup[0]}" "$out/Top-Frame-$version-Windows-x64-setup.exe"
           cp "${msi[0]}" "$out/Top-Frame-$version-Windows-x64.msi"
           (cd "$out" && sha256sum * > SHA256SUMS-windows.txt)
@@ -103,7 +103,7 @@ jobs:
           app=(src-tauri/target/release/bundle/appimage/*.AppImage)
           test -f "${deb[0]}" && test -f "${app[0]}"
           dpkg-deb --info "${deb[0]}" > /dev/null
-          src-tauri/target/release/topframe --version
+          src-tauri/target/release/barwatch --version
           cp "${deb[0]}" "$out/Top-Frame-$version-Linux-amd64.deb"
           cp "${app[0]}" "$out/Top-Frame-$version-Linux-x86_64.AppImage"
           (cd "$out" && sha256sum * > SHA256SUMS-linux.txt)
@@ -142,7 +142,7 @@ jobs:
         run: |
           app_name="$(jq -r .productName src-tauri/tauri.conf.json)"
           app="src-tauri/target/universal-apple-darwin/release/bundle/macos/$app_name.app"
-          bin="$app/Contents/MacOS/topframe"
+          bin="$app/Contents/MacOS/barwatch"
           archs="$(lipo -archs "$bin")"; echo "architectures: $archs"
           case "$archs" in *arm64*x86_64*|*x86_64*arm64*) ;; *) echo "not universal" >&2; exit 1;; esac
           codesign --verify --deep --strict --verbose=2 "$app"
@@ -170,8 +170,11 @@ jobs:
         run: |
           unzip_dir="$(mktemp -d)"
           ditto -x -k dist/*-macOS.zip "$unzip_dir"
-          codesign --verify --deep --strict "$unzip_dir/Top Frame.app"
-          test "$(plutil -extract CFBundleName raw -o - "$unzip_dir/Top Frame.app/Contents/Info.plist")" = "$APP_NAME"
+          # 2.5.x updaters look for exactly this entry name and match the bundle id, so guard both.
+          test "$(ls "$unzip_dir")" = "Barwatch.app"
+          scripts/check-frozen-identity.sh "$unzip_dir/Barwatch.app" \
+            "$(jq -r .version src-tauri/tauri.conf.json)"
+          test "$(plutil -extract CFBundleName raw -o - "$unzip_dir/Barwatch.app/Contents/Info.plist")" = "$APP_NAME"
           (cd dist && shasum -a 256 -c SHA256SUMS.txt)
 
       - name: Publish the release

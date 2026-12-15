@@ -1,4 +1,4 @@
-base_url = "https://ollama123.github.io/top-frame"
+base_url = "https://top-frame.github.io/top-frame"
 title = "Top Frame"
 description = "Top Frame — lightweight macOS menu bar monitor and manager. Hide menu bar icons, monitor CPU, RAM and battery, test your network and keep your Mac awake."
 compile_sass = false

@@ -2530,16 +2530,32 @@ svg {
 .mb-left { gap: 0.8rem; font-size: 0.72rem; font-weight: 500; }
 .mb-left b { font-weight: 700; }
 .mb-apple { opacity: 0.95; }
-.mb-right { gap: 0.5rem; font-size: 0.72rem; }
-.mb-stat { display: inline-flex; align-items: baseline; gap: 0.26rem; }
-.mb-stat span { font-size: 0.58rem; letter-spacing: 0.05em; opacity: 0.72; }
-.mb-stat b { font-weight: 700; font-variant-numeric: tabular-nums; }
-.mb-chev { display: inline-flex; align-items: center; margin-right: 0.1rem; opacity: 0.9; }
-.mb-chev svg { width: 12px; height: 12px; fill: none; }
-.mb-chev svg + svg { margin-left: -0.34rem; }
-.mb-ico { display: inline-flex; }
-.mb-ico svg { width: 14px; height: 14px; fill: none; }
-.mb-clock { font-variant-numeric: tabular-nums; }
+.mb-right { gap: 0.42rem; font-size: 0.72rem; }
+.mb-topframe {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: -0.3rem -0.1rem -0.3rem -0.35rem;
+  padding: 0.3rem 0.35rem;
+  border: 0;
+  border-radius: 0.3rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  appearance: none;
+}
+.mb-topframe:hover { background: rgb(255 255 255 / 13%); }
+.mb-topframe:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.mb-stat { display: inline-flex; flex-direction: column; align-items: center; line-height: 0.92; }
+.mb-stat span { font-size: 0.5rem; font-weight: 600; letter-spacing: 0.04em; opacity: 0.78; }
+.mb-stat b { font-size: 0.62rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mb-chev { display: inline-flex; align-items: center; margin-right: 0.16rem; opacity: 0.92; }
+.mb-chev svg { width: 13px; height: 13px; fill: none; }
+.mb-ico { display: inline-flex; align-items: center; justify-content: center; }
+.mb-ico svg { width: 15px; height: 15px; fill: none; }
+.mb-akey { width: 15px; height: 15px; border-radius: 0.28rem; background: rgb(255 255 255 / 92%); color: #1d1d1f; font-size: 0.6rem; font-weight: 700; line-height: 1; }
+.mb-clock { font-variant-numeric: tabular-nums; font-size: 0.72rem; }
 
 /* the desktop widgets */
 .mac-widgets { position: absolute; z-index: 2; top: 2.6rem; left: 1.5rem; display: flex; gap: 0.85rem; color: var(--glass-fg); }
@@ -2573,18 +2589,26 @@ svg {
   left: 36%;
   width: 58%;
   height: 70%;
-  transform: translateX(-50%);
+  transform: translateX(-50%) scale(0.965);
+  transform-origin: 50% 30%;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
   display: flex;
   flex-direction: column;
   border-radius: 0.6rem;
   overflow: hidden;
   background: var(--win-bg);
   box-shadow: 0 30px 60px -22px rgb(0 0 0 / 62%), 0 3px 10px -3px rgb(0 0 0 / 45%), 0 0 0 1px var(--win-edge);
+  transition: opacity 0.22s ease, transform 0.22s ease, visibility 0.22s;
 }
+.mac-win.is-open { opacity: 1; visibility: visible; pointer-events: auto; transform: translateX(-50%) scale(1); }
 .mac-win-bar { position: relative; display: flex; align-items: center; flex: 0 0 auto; height: 1.6rem; padding: 0 0.7rem; background: var(--win-bar); border-bottom: 1px solid var(--win-bar-line); }
-.mac-lights { display: inline-flex; gap: 0.42rem; }
-.mac-lights i { width: 11px; height: 11px; border-radius: 999px; box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 18%); }
-.mac-lights i:nth-child(1) { background: #ff5f57; }
+.mac-lights { display: inline-flex; align-items: center; gap: 0.42rem; }
+.mac-lights i, .mac-lights .mac-close { width: 11px; height: 11px; border-radius: 999px; box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 18%); }
+.mac-lights .mac-close { padding: 0; border: 0; background: #ff5f57; cursor: pointer; appearance: none; }
+.mac-lights .mac-close:hover { filter: brightness(0.94); }
+.mac-lights .mac-close:focus-visible { outline: 2px solid #1d1d1f; outline-offset: 2px; }
 .mac-lights i:nth-child(2) { background: #febc2e; }
 .mac-lights i:nth-child(3) { background: #28c840; }
 .mac-win-title { position: absolute; inset-inline: 0; text-align: center; font-size: 0.74rem; font-weight: 600; color: var(--win-fg); pointer-events: none; }
@@ -2603,7 +2627,14 @@ svg {
   overflow: hidden;
   background: var(--win-bg);
   box-shadow: 0 26px 56px -18px rgb(0 0 0 / 66%), 0 2px 8px -2px rgb(0 0 0 / 45%), 0 0 0 1px var(--win-edge);
+  transform: translateY(-8px);
+  transform-origin: 100% 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s;
 }
+.mac-pop.is-open { opacity: 1; visibility: visible; pointer-events: auto; transform: none; }
 .mac-pop .mac-app { height: 100%; }
 .mac-pop-bar { display: none; position: relative; align-items: center; flex: 0 0 auto; height: 1.6rem; padding: 0 0.7rem; background: var(--win-bar); border-bottom: 1px solid var(--win-bar-line); }
 
@@ -2661,8 +2692,7 @@ svg {
     flex-direction: column;
     top: 10%;
     right: auto;
-    left: 50%;
-    transform: translateX(-50%);
+    left: 5%;
     width: 90%;
     height: 79%;
     border-radius: 0.6rem;

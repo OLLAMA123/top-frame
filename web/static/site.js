@@ -339,3 +339,43 @@ $('.palette-open').addEventListener('click', openPalette);
 document.addEventListener('keydown', e => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); palette.open ? palette.close() : openPalette(); }
 });
+
+// ---- The macOS desktop demo: the dropdown and the Settings window really work --------
+(() => {
+  const stage = $('.mac');
+  if (!stage) return;
+  const pop = $('#mac-pop', stage);
+  const win = $('#mac-win', stage);
+  const popFrame = pop && pop.querySelector('iframe');
+  const toggle = $('.mb-topframe', stage);
+  if (!pop || !win || !popFrame) return;
+
+  const popOpen = v => { pop.classList.toggle('is-open', v); if (toggle) toggle.setAttribute('aria-expanded', String(v)); };
+  const winOpen = v => win.classList.toggle('is-open', v);
+
+  // the Top Frame readings in the menu bar drop the dropdown down, like the real item
+  if (toggle) toggle.addEventListener('click', () => popOpen(!pop.classList.contains('is-open')));
+
+  // the window's red dot closes it
+  const closeDot = $('.mac-close', win);
+  if (closeDot) closeDot.addEventListener('click', () => { winOpen(false); if (toggle) toggle.focus(); });
+
+  // The app is same-origin, so we can listen inside it and catch the actions it would hand
+  // to macOS (open Settings, quit) and play them out on the scene instead of a dead click.
+  const onFrame = (frame, fn) => {
+    const run = () => { try { if (frame.contentDocument) fn(frame.contentDocument); } catch (e) {} };
+    frame.addEventListener('load', run); // fires again once the app document replaces about:blank
+    run();
+  };
+  onFrame(popFrame, doc => {
+    if (doc.__wired) return;
+    doc.__wired = true;
+    doc.addEventListener('click', e => {
+      const b = e.target.closest('button, a, [role="tab"]');
+      if (!b) return;
+      const label = (b.textContent || '').trim();
+      if (b.id === 'b-set' || /^(Customize|Manage plugins)$/i.test(label)) winOpen(true);
+      else if (b.id === 'b-quit') popOpen(false);
+    }, true);
+  });
+})();

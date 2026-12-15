@@ -352,6 +352,20 @@ document.addEventListener('keydown', e => {
 
   const popOpen = v => { pop.classList.toggle('is-open', v); if (toggle) toggle.setAttribute('aria-expanded', String(v)); };
   const winOpen = v => win.classList.toggle('is-open', v);
+  // The window shows the app's own dashboard (Overview), the same surface the Mac app pins open.
+  // The dropdown's Settings entry swaps it to the app's Settings view, exactly as the app does.
+  const winFrame = win.querySelector('iframe');
+  // The two views are the same document with a different hash, and a hash-only src change never
+  // reloads an iframe, so the embedded app wouldn't re-read its hash. A differing query string
+  // makes it a real navigation, so the app actually switches to Overview or Settings.
+  const winSrc = view => view === 'settings' ? 'app/index.html?v=s#mock-settings' : 'app/index.html?v=d#mock';
+  const winShow = view => {
+    if (winFrame) {
+      const src = winSrc(view);
+      if (winFrame.getAttribute('src') !== src) winFrame.setAttribute('src', src);
+    }
+    winOpen(true);
+  };
 
   // The dropdown is the app's real 396x756 popover; scale it with the desktop (which stands in
   // for a 1440px-wide screen) so it keeps the app's true proportions instead of squashing, and
@@ -379,9 +393,9 @@ document.addEventListener('keydown', e => {
   // the Top Frame readings in the menu bar drop the dropdown down, like the real item
   if (toggle) toggle.addEventListener('click', () => popOpen(!pop.classList.contains('is-open')));
 
-  // the window's red dot closes it
+  // the window's red dot closes it (and puts the dashboard back)
   const closeDot = $('.mac-close', win);
-  if (closeDot) closeDot.addEventListener('click', () => { winOpen(false); if (toggle) toggle.focus(); });
+  if (closeDot) closeDot.addEventListener('click', () => { winShow('dash'); winOpen(false); if (toggle) toggle.focus(); });
 
   // The app is same-origin, so we can listen inside it and catch the actions it would hand
   // to macOS (open Settings, quit) and play them out on the scene instead of a dead click.
@@ -397,7 +411,7 @@ document.addEventListener('keydown', e => {
       const b = e.target.closest('button, a, [role="tab"]');
       if (!b) return;
       const label = (b.textContent || '').trim();
-      if (b.id === 'b-set' || /^(Customize|Manage plugins)$/i.test(label)) winOpen(true);
+      if (b.id === 'b-set' || /^(Customize|Manage plugins)$/i.test(label)) { winShow('settings'); popOpen(false); }
       else if (b.id === 'b-quit') popOpen(false);
     }, true);
   });

@@ -143,6 +143,7 @@ $$('.commands').forEach(box => {
 // ---- Screenshots: feature preview and gallery -------------------------------
 const SHOTS = [
   ['wide-dark', 'Detailed dashboard', 'Top Frame activity rings beside CPU, memory and network graphs in the wide dashboard'],
+  ['menubar', 'Live menu bar', 'A real macOS menu bar with Top Frame reading CPU, memory and ping beside the chevron that reveals hidden icons'],
   ['overview-dark', 'Overview in dark mode', 'Top Frame activity rings, CPU usage by core and memory use in dark mode'],
   ['overview-light', 'Overview in light mode', 'CPU, memory, disk and battery activity rings and CPU details in light mode'],
   ['simple-dark', 'Simple dashboard', 'Compact tiles for CPU, memory, GPU, disk, battery, ping and network speeds'],
@@ -154,8 +155,8 @@ const SHOTS = [
   ['settings-dark', 'Settings in dark mode', 'Dark appearance of keep awake settings in an earlier release of Top Frame'],
 ];
 const shot = id => SHOTS.find(s => s[0] === id);
-const format = id => id === 'wide-dark' ? 'wide' : id.startsWith('settings') ? 'settings' : 'portrait';
-const size = id => ({ settings: [1880, 1280], wide: [2112, 1432], portrait: [792, 1512] })[format(id)];
+const format = id => id === 'wide-dark' ? 'wide' : id === 'menubar' ? 'strip' : id.startsWith('settings') ? 'settings' : 'portrait';
+const size = id => ({ settings: [1880, 1280], wide: [2112, 1432], portrait: [792, 1512], strip: [2940, 64] })[format(id)];
 const src = id => `shots/${id}.avif`;
 const ready = url => { const im = new Image(); im.src = url; return im.decode().catch(() => {}); };
 function show(img, id) {
@@ -256,47 +257,6 @@ viewport.addEventListener('pointercancel', release);
 $$('dialog.modal').forEach(d => d.addEventListener('click', e => {
   if (e.target === d || e.target.closest('[data-close]')) d.close();
 }));
-
-// ---- Menu bar demo ------------------------------------------------------------
-const bar = $('.mbar');
-const chev = $('.mbar-chev');
-const cpuBtn = $('button.mbar-stat');
-const cpuPop = $('#mbar-pop');
-let demoTouched = false;
-function setCollapsed(on) {
-  bar.dataset.collapsed = on;
-  chev.setAttribute('aria-expanded', !on);
-  chev.setAttribute('aria-label', on ? 'Show hidden menu bar icons' : 'Hide menu bar icons');
-}
-function closeCpu() { cpuPop.classList.remove('open'); cpuBtn.setAttribute('aria-expanded', 'false'); }
-chev.addEventListener('click', () => { demoTouched = true; setCollapsed(bar.dataset.collapsed !== 'true'); });
-cpuBtn.addEventListener('click', () => {
-  demoTouched = true;
-  const open = !cpuPop.classList.contains('open');
-  cpuPop.classList.toggle('open', open);
-  cpuBtn.setAttribute('aria-expanded', open);
-});
-document.addEventListener('pointerdown', e => { if (!bar.contains(e.target)) closeCpu(); });
-
-// Play the hide/reveal once when the bar first comes into view.
-new IntersectionObserver(([e], obs) => {
-  if (!e.isIntersecting || calm.matches) return;
-  obs.disconnect();
-  setTimeout(() => !demoTouched && setCollapsed(true), 900);
-  setTimeout(() => !demoTouched && setCollapsed(false), 2700);
-}, { threshold: 0.6 }).observe(bar);
-
-// Sample readings drift while the demo is on screen.
-const demo = $('.bar-demo');
-const live = { cpu: [12, '%', 4, 38, 0], down: [4.2, '', 0.4, 9.8, 1], ping: [14, '', 9, 31, 0] };
-setInterval(() => {
-  if (document.hidden || !demo.classList.contains('inview')) return;
-  for (const [k, r] of Object.entries(live)) {
-    r[0] = Math.min(r[3], Math.max(r[2], r[0] + (Math.random() - 0.5) * (r[3] - r[2]) * 0.25));
-    $(`[data-live="${k}"]`).textContent = r[0].toFixed(r[4]) + r[1];
-  }
-  if (cpuPop.classList.contains('open')) $$('.mbar-bars li', cpuPop).forEach(li => li.style.setProperty('--v', (0.05 + Math.random() * 0.7).toFixed(2)));
-}, 1600);
 
 // ---- Stats count up once -------------------------------------------------------
 const counter = new IntersectionObserver(entries => {

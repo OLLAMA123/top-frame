@@ -42,6 +42,16 @@
 
 **Top Frame is a free, open-source menu bar app for Mac.** It hides menu bar icons (macOS 27; a free [Bartender alternative](docs/COMPARISON.md)), works as a system monitor (an iStat Menus and Stats alternative) and shows CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures in the menu bar, pings your hosts, measures DNS and packet loss, keeps your Mac awake, caps battery charge and can act when you close the lid. No account, no telemetry, no subscription. [Website](https://top-frame.github.io/top-frame/) · [Install](#install) · [FAQ](#faq)
 
+The install is one command — [Homebrew](https://brew.sh) is the recommended, default path and clears the quarantine so you never see a “Top Frame is damaged” dialog:
+
+```bash
+brew tap top-frame/top-frame https://github.com/top-frame/top-frame
+brew trust top-frame/top-frame          # once; Homebrew 7 requires it for a third-party tap
+brew install --cask top-frame/top-frame/top-frame
+```
+
+Prefer a raw download? The [releases page](https://github.com/top-frame/top-frame/releases) has the DMG and a ZIP, with the manual first-open steps under [Install](#install).
+
 > Built in Rust with a native AppKit menu bar process and an on-demand Tauri dashboard. **No web view ever runs at idle** — the menu bar process is Rust and status items only.
 
 ---
@@ -114,20 +124,12 @@ and [the release notes](CHANGELOG.md#100).
 
 ### The menu bar, up close
 
-<table align="center">
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/screenshots/menubar-strip-light.png" width="480" alt="Placeholder for a close-up of the Top Frame menu bar strip in light mode">
-      <br><sub><b>Menu bar strip · Light</b> — placeholder</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/screenshots/menubar-strip-dark.png" width="480" alt="Placeholder for a close-up of the Top Frame menu bar strip in dark mode">
-      <br><sub><b>Menu bar strip · Dark</b> — placeholder</sub>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/screenshots/menubar-real.png" width="720" alt="A real macOS menu bar with Top Frame running: the chevron that reveals hidden icons, live CPU, memory and ping readings, the battery and Wi-Fi icons, and the clock">
+  <br><sub><b>A real menu bar capture</b> — the chevron, live CPU / memory / ping readings and the clock, with Top Frame running.</sub>
+</p>
 
-<p align="center"><em>Screenshots use sample data. The menu-bar close-ups are placeholders until real captures are added to <code>docs/screenshots/</code>.</em></p>
+<p align="center"><em>Screenshots use sample data. The bar's own look follows your wallpaper and system theme.</em></p>
 
 ---
 
@@ -200,7 +202,7 @@ Five pillars. Each one is a click away in the dashboard, and every value can liv
 
 ## Install
 
-Top Frame is ad-hoc signed, not notarized, so macOS may warn about a downloaded app. **Both options below clear that for you** — you will not see the "Top Frame is damaged" dialog.
+Top Frame is ad-hoc signed, not notarized, so macOS may warn about a downloaded app. Homebrew and the one-command script clear that for you — you will not see the "Top Frame is damaged" dialog.
 
 ### Install Top Frame with Homebrew (recommended)
 
@@ -220,13 +222,16 @@ curl -fsSL https://raw.githubusercontent.com/top-frame/top-frame/main/scripts/in
 
 It downloads the latest release, verifies its SHA-256, installs Top Frame in Applications, clears the quarantine and opens it. After that Top Frame keeps itself up to date: it checks every 6 hours and installs new versions on its own while you are not using it (Settings › General).
 
-### Download the DMG manually
+<details>
+<summary><b>Prefer the raw DMG? (and clearing "Top Frame is damaged")</b></summary>
 
-Download the latest `.dmg` from [Releases](https://github.com/top-frame/top-frame/releases) and drag **Top Frame** to Applications. If macOS warns that the app is **"damaged"** or **"cannot be opened"**, that is the download quarantine, not the app; run this once:
+Download the latest `.dmg` from [Releases](https://github.com/top-frame/top-frame/releases) and drag **Top Frame** to Applications. Because Top Frame is ad-hoc signed and not notarized, macOS may flag a downloaded copy; if it says the app is **"damaged"** or **"cannot be opened"**, that is the download quarantine, not the app. Run this once:
 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/Top Frame.app"
 ```
+
+</details>
 
 ### Windows and Linux (preview builds)
 

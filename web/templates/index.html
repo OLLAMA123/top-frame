@@ -287,40 +287,77 @@
 </ul>
 </div>
 
+<section class="agents page-section" id="agents" aria-labelledby="agents-title">
+<div class="content-wrap agents-layout">
+<div class="agents-copy">
+<p class="eyebrow" data-reveal><span class="dot" aria-hidden="true"></span>New · for AI coding agents</p>
+<h2 id="agents-title" class="section-title" data-reveal style="--i:1">Stays awake while your agent works.</h2>
+<p class="agents-lead" data-reveal style="--i:2">Coding agents stall when the Mac sleeps. Top Frame watches for <b>Claude Code, Codex, Cursor Agent, Aider, OpenCode, Gemini CLI, Kilo Code, Goose, Amp, Crush and Qwen Code</b>, holds your Mac awake until the agent actually goes quiet, then lets it sleep again. Your display can still dim the whole time.</p>
+<ul class="agents-list" data-reveal style="--i:3">
+<li><svg class="tick" aria-hidden="true"><use href="#i-check"></use></svg><span>No more dead runs because the machine dozed off at minute twelve.</span></li>
+<li><svg class="tick" aria-hidden="true"><use href="#i-check"></use></svg><span>Ends on real idle — a couple of quiet minutes — not a timer you have to babysit.</span></li>
+<li><svg class="tick" aria-hidden="true"><use href="#i-check"></use></svg><span>Optional: keep going with the lid closed, and run a command or sleep when it finishes.</span></li>
+</ul>
+<p class="agents-actions" data-reveal style="--i:4">
+<a class="text-link" href="{{ get_url(path='@/keep-mac-awake.md') }}">How the agent trigger works<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M7 7h10v10">
+</path>
+<path d="M7 17 17 7">
+</path>
+</svg>
+</a>
+</p>
+</div>
+<div class="agents-shot" data-reveal style="--i:2">
+<a href="shots/tools-dark.webp" aria-haspopup="dialog">
+<figure>
+<picture>
+<source type="image/avif" srcset="shots/tools-dark.avif" width="792" height="1512"/>
+<img class="capture portrait" src="shots/tools-dark.webp" width="792" height="1512" loading="lazy" decoding="async" alt="Top Frame's Tools tab with the Keep awake card listing Claude Code as working and OpenCode as idle"/>
+</picture>
+<figcaption class="shot-caption">
+<span>Keep awake <span class="middot">·</span> Claude Code working</span>
+<span class="sr-only">Open screenshot gallery</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-maximize-2" aria-hidden="true">
+<path d="M15 3h6v6">
+</path>
+<path d="m21 3-7 7">
+</path>
+<path d="m3 21 7-7">
+</path>
+<path d="M9 21H3v-6">
+</path>
+</svg>
+</figcaption>
+</figure>
+</a>
+</div>
+</div>
+</section>
 <section class="bar-demo page-section" id="menu-bar" aria-labelledby="bar-title">
 <div class="content-wrap">
 <h2 id="bar-title" class="section-title" data-reveal>Clear the bar.</h2>
 <p class="section-intro" data-reveal style="--i:1">Tuck the icons you rarely use behind one chevron. Click it, hover it or press a shortcut to bring them back. Live readings stay where you can see them.</p>
-<div class="mbar-stage" data-reveal style="--i:2">
-<div class="mbar" data-collapsed="false">
-<div class="mbar-left"><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><use href="images/marks.svg#apple"></use></svg><b>Finder</b><span>File</span><span>Edit</span><span>View</span><span class="mbar-wide">Go</span><span class="mbar-wide">Window</span></div>
-<div class="mbar-right">
-<div class="mbar-hidden" id="mbar-hidden">
-<span class="mbar-item" style="--n:5"><svg><use href="#i-box"></use></svg></span>
-<span class="mbar-item" style="--n:4"><svg><use href="#i-chat"></use></svg></span>
-<span class="mbar-item" style="--n:3"><svg><use href="#i-music"></use></svg></span>
-<span class="mbar-item" style="--n:2"><svg><use href="#i-clip"></use></svg></span>
-<span class="mbar-item" style="--n:1"><svg><use href="#i-vpn"></use></svg></span>
-<span class="mbar-item" style="--n:0"><svg><use href="#i-cloud"></use></svg></span>
-</div>
-<button type="button" class="mbar-chev" aria-controls="mbar-hidden" aria-expanded="true" aria-label="Hide menu bar icons"><svg><use href="#i-chev"></use></svg></button>
-<button type="button" class="mbar-stat" aria-expanded="false" aria-controls="mbar-pop">CPU <b data-live="cpu">12%</b></button>
-<span class="mbar-stat mbar-wide">↓ <b data-live="down">4.2</b> MB/s</span>
-<span class="mbar-stat mbar-wide">Ping <b data-live="ping">14</b> ms</span>
-<span class="mbar-item"><svg><use href="#i-wifi"></use></svg></span>
-<span class="mbar-item"><svg><use href="#i-battery"></use></svg></span>
-<span class="mbar-clock">Tue 9:41</span>
-<div class="mbar-pop" id="mbar-pop" role="group" aria-label="CPU readings, sample data">
-<p class="mbar-pop-title">CPU <span>14 cores</span></p>
-<ul class="mbar-bars">
-{%- for c in [0.34, 0.12, 0.58, 0.22, 0.08, 0.41, 0.19, 0.66, 0.05, 0.27] %}<li style="--v:{{ c }};--k:{{ loop.index }}"></li>{% endfor -%}
-</ul>
-<dl><div><dt>User</dt><dd>8%</dd></div><div><dt>System</dt><dd>4%</dd></div><div><dt>Load</dt><dd>2.31</dd></div><div><dt>Temp</dt><dd>48 °C</dd></div></dl>
-</div>
-</div>
-</div>
-<p class="mbar-note">Illustration with sample values. Icon hiding is experimental and needs macOS 27.</p>
-</div>
+<figure class="mbar-shot" data-reveal style="--i:2">
+<a href="shots/menubar.webp" aria-haspopup="dialog">
+<img src="shots/menubar.webp" width="1470" height="32" loading="lazy" decoding="async" alt="A real macOS menu bar with Top Frame running: live CPU, memory and ping readings beside the chevron that reveals the icons you hide"/>
+<span class="shot-caption">
+<span>In the menu bar <span class="middot">·</span> real capture</span>
+<span class="sr-only">Open screenshot gallery</span>
+<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-maximize-2" aria-hidden="true">
+<path d="M15 3h6v6">
+</path>
+<path d="m21 3-7 7">
+</path>
+<path d="m3 21 7-7">
+</path>
+<path d="M9 21H3v-6">
+</path>
+</svg>
+</span>
+</a>
+<figcaption class="mbar-caption">Icon hiding is experimental and needs macOS 27. <a class="text-link" href="#features">See what else Top Frame does</a></figcaption>
+</figure>
 </div>
 </section>
 <section id="features" class="features page-section" aria-labelledby="features-title">

@@ -3,7 +3,7 @@
 Top Frame stays small on purpose: one menu bar process, about 20 MB of memory while idle, no web view
 until the dashboard opens, and no account or telemetry.
 
-> These are candidates, not commitments. Last updated: 2026-12-09 (0.19.0).
+> These are candidates, not commitments. Last updated: 2026-12-15 (3.0.0).
 
 ## Principles
 
@@ -17,13 +17,14 @@ until the dashboard opens, and no account or telemetry.
 
 | Release | What |
 | --- | --- |
+| **3.0.0** | The roll-up: every build from 2.3 to 2.6 in the one version to install — the VPN, the full battery account, plugins that describe and place themselves, the hide-icons fixes, a tidied Settings and a website built from the app's own front end. No new features of its own. |
 | **2.0.0** | Windows and Linux (preview) plus the reliability release: the audit backlog fixed, four community PRs merged, new tiles, one-click DNS. |
 | **1.0.0–1.4.0** | The platform, released at the time as 2.0.0–2.4.0: menu bar folders, plugins + gallery, modes, a local MCP bridge, Simple view, Activity Rings, themes, Christmas lights, power bank, charge limit, speed test, one-word app install. |
 | **Before 1.0** | 0.1–0.20: the one-app start (Dimble + PingBar + Stats), layout editor, AI-agent keep-awake, sensors, the refined dashboard, power bank, themes and the performance pass. |
 
-## 3.0 — Next: the platform, refined  🚀
+## 4.0 — Next: the platform, refined  🚀
 
-The platform shipped in **1.0** (folders, plugins, modes, the MCP bridge). 3.0 is the next major:
+The platform shipped in **1.0** (folders, plugins, modes, the MCP bridge). 4.0 is the next major:
 polish, hardening, and the remaining pieces that make Top Frame a first-class surface for other people
 to build on.
 

@@ -92,4 +92,4 @@ It builds the universal `.dmg`, creates the `v<version>` tag and the GitHub rele
 `CHANGELOG.md`, and bumps `Casks/top-frame.rb` on `main`. The Windows and Linux packages are added
 to the release a few minutes later. Running it on `main` (rather than pushing a tag) also saves the
 compiled dependencies, so the next release builds faster; pushing a tag that matches the version
-in `src-tauri/tauri.conf.json` (for example `v2.6.0`) still works.
+in `src-tauri/tauri.conf.json` (for example `v3.0.0`) still works.

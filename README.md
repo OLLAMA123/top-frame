@@ -56,12 +56,14 @@ Prefer a raw download? The [releases page](https://github.com/top-frame/top-fram
 
 ---
 
-## What's new in 2.x
+## What's new in 3.0
 
-2.1 hides only the icons you pick and brings re-shown icons back ([release notes](CHANGELOG.md#210)). 2.0 was the reliability release: about 60 audit issues fixed, new Swap, Thermal, Disk I/O and VPN tiles,
-one-click DNS switching, a cancellable speed test, an honest battery-wear band, and **preview builds
-for Windows and Linux** ([platform status](docs/PLATFORMS.md)). See
-[the release notes](CHANGELOG.md#200).
+**3.0.0 rolls every build from 2.3 to 2.6 into the one version to install** and adds no features of
+its own: the **VPN** as a menu bar stat and a dashboard card, the full **battery** account in
+Settings, **plugins** that describe and place themselves, the **hide-icons** fixes, a tidied
+**Settings**, and a **new website** built from the app's own front end ([release notes](CHANGELOG.md#300)).
+Everything before it — instant icon hiding, the reliability backlog and the Windows and Linux
+previews — is in [the changelog](CHANGELOG.md).
 
 ## Folders, modes and the local MCP bridge (since 1.0)
 
@@ -437,7 +439,7 @@ Found a visual problem with icon hiding, or a fix? **We want to hear it** — op
 | [docs/MAKING-YOUR-APP-COMPATIBLE.md](docs/MAKING-YOUR-APP-COMPATIBLE.md) | Developer guide: make your own app show up in the menu bar — a `state` command and a URL scheme (`topframe guide`) |
 | [docs/MODES.md](docs/MODES.md) | The planned runtime modes (Gaming, Work, Battery saver) |
 | [docs/1.0-BRIEF.md](docs/1.0-BRIEF.md) | The platform build brief and prompt: folders, plugins, agent bridge |
-| [docs/KNOWN-BUGS.md](docs/KNOWN-BUGS.md) | The open bug backlog to clear in 2.x |
+| [docs/KNOWN-BUGS.md](docs/KNOWN-BUGS.md) | The audited bug backlog and what it cost |
 | [docs/LAUNCH.md](docs/LAUNCH.md) | Launch kit: Product Hunt, Show HN, Reddit and X copy |
 
 ---

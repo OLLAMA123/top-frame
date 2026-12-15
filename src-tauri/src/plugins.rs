@@ -24,6 +24,9 @@ const MAX_TREE: u64 = 8 * 1024 * 1024;
 const OUTPUT_LIMIT: usize = 32 * 1024;
 /// A pasted plugin (manifest plus its script) is one small text blob.
 const MAX_PASTE: usize = 64 * 1024;
+// v0.20.0 is a historical, byte-pinned artifact: its index.json still lists the pre-move owner in
+// every downloadUrl. The old paths redirect, so the URL, the SHA-256 and the prefix checked in
+// validate_gallery() move together — only when the gallery is re-pinned to a newer tag.
 const GALLERY_INDEX_URL: &str = "https://raw.githubusercontent.com/OLLAMA123/top-frame/v0.20.0/gallery/index.json";
 const GALLERY_INDEX_SHA256: &str = "9acfc3d03ae33dac17291c0189057dd5953334079375479ddef3f9d9f411a22f";
 const EMBEDDED_GALLERY: &[u8] = include_bytes!("../../gallery/index.json");

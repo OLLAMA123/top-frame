@@ -34,6 +34,6 @@ Web links cannot change the charge limit, so a page you visit cannot change it b
 | Active discharge, heat protection | Yes | No active discharge; power bank mode stops at a CPU-temperature limit |
 | Beyond the battery | Focused on charging | Also a system monitor, menu bar icon hiding, ping and DNS view and keep-awake |
 
-AlDente is a dedicated, mature charging app and covers older macOS versions. Top Frame fits if you are on macOS 26.4 or later and want the charge limit in the same app as your system monitor. Feature tables are in the [comparison document](https://github.com/OLLAMA123/top-frame/blob/main/docs/COMPARISON.md).
+AlDente is a dedicated, mature charging app and covers older macOS versions. Top Frame fits if you are on macOS 26.4 or later and want the charge limit in the same app as your system monitor. Feature tables are in the [comparison document](https://github.com/top-frame/top-frame/blob/main/docs/COMPARISON.md).
 
 Top Frame is free, GPL-3.0, has no account and no telemetry, and needs macOS 12 or later.

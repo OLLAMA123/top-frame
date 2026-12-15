@@ -13,14 +13,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OLLAMA123/top-frame/releases/latest"><img alt="Download the latest release" src="https://img.shields.io/github/v/release/OLLAMA123/top-frame?label=download&color=0a84ff"></a>
+  <a href="https://github.com/top-frame/top-frame/releases/latest"><img alt="Download the latest release" src="https://img.shields.io/github/v/release/top-frame/top-frame?label=download&color=0a84ff"></a>
   <img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-green">
   <img alt="macOS 12+" src="https://img.shields.io/badge/macOS-12%2B-blue">
   <img alt="Universal: Apple silicon and Intel" src="https://img.shields.io/badge/universal-arm64%20%2B%20x86__64-8e8e93">
   <img alt="About 19–22 MB of RAM while idle" src="https://img.shields.io/badge/RAM-19--22%20MB%20idle-a284ff">
-  <a href="https://github.com/OLLAMA123/top-frame/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/OLLAMA123/top-frame/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/OLLAMA123/top-frame/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/OLLAMA123/top-frame/total?color=30d158"></a>
-  <a href="https://github.com/OLLAMA123/top-frame/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/OLLAMA123/top-frame?color=ff9f0a"></a>
+  <a href="https://github.com/top-frame/top-frame/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/top-frame/top-frame/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/top-frame/top-frame/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/top-frame/top-frame/total?color=30d158"></a>
+  <a href="https://github.com/top-frame/top-frame/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/top-frame/top-frame?color=ff9f0a"></a>
 </p>
 
 <p align="center">
@@ -40,7 +40,7 @@
   <img src="docs/screenshots/demo.gif" width="620" alt="Top Frame menu bar app for Mac: menu bar items, Activity Rings, spring animations, the command palette and the simple view, on macOS">
 </p>
 
-**Top Frame is a free, open-source menu bar app for Mac.** It hides menu bar icons (macOS 27; a free [Bartender alternative](docs/COMPARISON.md)), works as a system monitor (an iStat Menus and Stats alternative) and shows CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures in the menu bar, pings your hosts, measures DNS and packet loss, keeps your Mac awake, caps battery charge and can act when you close the lid. No account, no telemetry, no subscription. [Website](https://ollama123.github.io/top-frame/) · [Install](#install) · [FAQ](#faq)
+**Top Frame is a free, open-source menu bar app for Mac.** It hides menu bar icons (macOS 27; a free [Bartender alternative](docs/COMPARISON.md)), works as a system monitor (an iStat Menus and Stats alternative) and shows CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures in the menu bar, pings your hosts, measures DNS and packet loss, keeps your Mac awake, caps battery charge and can act when you close the lid. No account, no telemetry, no subscription. [Website](https://top-frame.github.io/top-frame/) · [Install](#install) · [FAQ](#faq)
 
 > Built in Rust with a native AppKit menu bar process and an on-demand Tauri dashboard. **No web view ever runs at idle** — the menu bar process is Rust and status items only.
 
@@ -205,9 +205,9 @@ Top Frame is ad-hoc signed, not notarized, so macOS may warn about a downloaded 
 ### Install Top Frame with Homebrew (recommended)
 
 ```bash
-brew tap OLLAMA123/top-frame https://github.com/OLLAMA123/top-frame
-brew trust ollama123/top-frame          # once; Homebrew 7 requires it for a third-party tap
-brew install --cask OLLAMA123/top-frame/top-frame
+brew tap top-frame/top-frame https://github.com/top-frame/top-frame
+brew trust top-frame/top-frame          # once; Homebrew 7 requires it for a third-party tap
+brew install --cask top-frame/top-frame/top-frame
 ```
 
 The cask clears the download quarantine in a postflight step, so there is no "Open Anyway" detour. Updates keep working after the one-time `brew trust`.
@@ -215,14 +215,14 @@ The cask clears the download quarantine in a postflight step, so there is no "Op
 ### Install with one command (curl script, checks the SHA-256)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OLLAMA123/top-frame/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/top-frame/top-frame/main/scripts/install.sh | bash
 ```
 
 It downloads the latest release, verifies its SHA-256, installs Top Frame in Applications, clears the quarantine and opens it. After that Top Frame keeps itself up to date: it checks every 6 hours and installs new versions on its own while you are not using it (Settings › General).
 
 ### Download the DMG manually
 
-Download the latest `.dmg` from [Releases](https://github.com/OLLAMA123/top-frame/releases) and drag **Top Frame** to Applications. If macOS warns that the app is **"damaged"** or **"cannot be opened"**, that is the download quarantine, not the app; run this once:
+Download the latest `.dmg` from [Releases](https://github.com/top-frame/top-frame/releases) and drag **Top Frame** to Applications. If macOS warns that the app is **"damaged"** or **"cannot be opened"**, that is the download quarantine, not the app; run this once:
 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/Top Frame.app"
@@ -234,7 +234,7 @@ Windows and Linux builds ship from the release that adds them, next to the dmg. 
 set of features; [docs/PLATFORMS.md](docs/PLATFORMS.md) lists exactly which ones.
 
 - **Windows 10 or 11:** download `Top-Frame-<version>-Windows-x64-setup.exe` (or the `.msi`) from
-  [Releases](https://github.com/OLLAMA123/top-frame/releases) and run it. The build is not code-signed,
+  [Releases](https://github.com/top-frame/top-frame/releases) and run it. The build is not code-signed,
   so SmartScreen may ask you to choose **More info › Run anyway**.
 - **Debian or Ubuntu:** `sudo apt install ./Top-Frame-<version>-Linux-amd64.deb`.
 - **Any other Linux:** download the `.AppImage`, run `chmod +x` on it and start it. The tray icon
@@ -243,7 +243,7 @@ set of features; [docs/PLATFORMS.md](docs/PLATFORMS.md) lists exactly which ones
 ### Build from source
 
 ```bash
-git clone https://github.com/OLLAMA123/top-frame && cd top-frame
+git clone https://github.com/top-frame/top-frame && cd top-frame
 npm install && npm run tauri build      # needs Rust (rustup) and the Xcode command line tools
 ```
 
@@ -410,7 +410,7 @@ How the pieces fit together, and what each process is allowed to do: **[docs/SEC
 - **Wi-Fi network names** need a one-time Location Services permission (macOS rule); Top Frame never reads your location. Fan control is not offered.
 - **Menu bar space is finite**: macOS silently drops items that do not fit. Show fewer modules or use Hide.
 
-Found a visual problem with icon hiding, or a fix? **We want to hear it** — open the [macOS 27 visual feedback form](https://github.com/OLLAMA123/top-frame/issues/new?template=macos27_visual_feedback.yml) or the [bug report](https://github.com/OLLAMA123/top-frame/issues/new?template=bug_report.yml).
+Found a visual problem with icon hiding, or a fix? **We want to hear it** — open the [macOS 27 visual feedback form](https://github.com/top-frame/top-frame/issues/new?template=macos27_visual_feedback.yml) or the [bug report](https://github.com/top-frame/top-frame/issues/new?template=bug_report.yml).
 
 ---
 

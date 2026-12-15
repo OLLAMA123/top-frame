@@ -7,7 +7,7 @@ marketing-speak. Always say you are the developer.
 > Top Frame is a free, open-source macOS menu bar app: hide icons, see every stat, ping and DNS,
 > keep the Mac awake. About 20 MB, no account, no telemetry.
 
-**Links:** https://github.com/OLLAMA123/top-frame
+**Links:** https://github.com/top-frame/top-frame
 
 ---
 
@@ -65,7 +65,7 @@ the dashboard is a short-lived second process that exits when you close it. Abou
 It is GPL-3.0, no account and no telemetry. macOS 12+ for monitoring, macOS 27 for icon hiding
 (that part is experimental and uses a private API).
 
-https://github.com/OLLAMA123/top-frame
+https://github.com/top-frame/top-frame
 
 I would like feedback on the memory claims, the icon hiding on macOS 27, and anything that feels
 off on your Mac.
@@ -91,7 +91,7 @@ you open the dashboard.
 
 GPL-3.0, no account, no telemetry.
 
-Install: https://github.com/OLLAMA123/top-frame (Homebrew or the one-line script, both avoid the
+Install: https://github.com/top-frame/top-frame (Homebrew or the one-line script, both avoid the
 Gatekeeper "damaged" dialog).
 
 Feedback welcome, especially on memory and on the experimental icon hiding.
@@ -109,7 +109,7 @@ native app.
 It is open source (GPL-3.0), no account and no telemetry. Homebrew or the one-line installer, so you
 do not hit the "damaged" dialog.
 
-https://github.com/OLLAMA123/top-frame
+https://github.com/top-frame/top-frame
 ```
 
 **r/rust**
@@ -123,7 +123,7 @@ with three live graphs. opt-level=s, fat LTO, panic=abort, stripped.
 
 It also does icon hiding through a private macOS 27 API, ping over UDP and TCP, and SMC sensors.
 
-Code and numbers: https://github.com/OLLAMA123/top-frame (docs/RAM.md has the measurements).
+Code and numbers: https://github.com/top-frame/top-frame (docs/RAM.md has the measurements).
 Feedback on the architecture welcome.
 ```
 
@@ -135,7 +135,7 @@ Body:
 A free and open replacement for several paid menu bar apps. Rust + Tauri, about 20 MB idle.
 No account, no telemetry.
 
-https://github.com/OLLAMA123/top-frame
+https://github.com/top-frame/top-frame
 ```
 
 **r/macapps** - read this first. It needs a 60+ day account, 200+ karma and a pricing flair for the
@@ -157,7 +157,7 @@ Comparison: Versus Bartender and Ice for hiding icons, Top Frame is free and ope
 
 Pricing: Free. No paid tier, no account, no telemetry. GPL-3.0.
 
-Link: https://github.com/OLLAMA123/top-frame
+Link: https://github.com/top-frame/top-frame
 ```
 
 ---
@@ -170,7 +170,7 @@ Link: https://github.com/OLLAMA123/top-frame
 4. Ping and DNS with packet loss, jitter, captive portals, a speed test and per-app data.
 5. Keep awake, charge limit and a lid action, without four other apps.
 6. Free and open source (GPL-3.0). Homebrew or one line. macOS 12+.
-7. Link: https://github.com/OLLAMA123/top-frame
+7. Link: https://github.com/top-frame/top-frame
 
 Attach the 20-second cut to tweet 1. Tag @macstories, @9to5mac and @MacRumors when you post, not before.
 

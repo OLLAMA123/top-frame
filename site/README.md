@@ -17,7 +17,7 @@ That is the fastest route and needs no account to start.
 - **Vercel**: import the repo, set the output directory to `site`.
 - **GitHub Pages**: in Settings › Pages, choose "Deploy from a branch", branch `main`, folder `/docs`.
   For that, copy `site/index.html` and `site/assets/` into `docs/` (they sit next to the markdown
-  docs) and the page appears at `https://OLLAMA123.github.io/top-frame/`.
+  docs) and the page appears at `https://top-frame.github.io/top-frame/`.
 - **Any static host**: upload the contents of `site/`.
 
 ## Editing

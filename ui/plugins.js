@@ -18,7 +18,7 @@
     const refresh = button("Refresh", load);
     const browse = button("Gallery", loadGallery);
     // The developer guide for wrapping your own app lives on GitHub; open it in the browser.
-    const guide = button("App guide", () => call("open_url", { url: "https://github.com/OLLAMA123/top-frame/blob/main/docs/MAKING-YOUR-APP-COMPATIBLE.md" }));
+    const guide = button("App guide", () => call("open_url", { url: "https://github.com/top-frame/top-frame/blob/main/docs/MAKING-YOUR-APP-COMPATIBLE.md" }));
     const pasteToggle = button("Paste plugin", () => { pasteBox.hidden = !pasteBox.hidden; if (!pasteBox.hidden) pasteArea.focus(); });
     const installRow = el("div", "plugin-install");
     const path = el("input", "input"); path.type = "text"; path.placeholder = "App code (e.g. kiosk), or a folder / plugin JSON"; path.setAttribute("aria-label", "Plugin source");

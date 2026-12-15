@@ -4,6 +4,25 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.6.2
+
+### Changed
+
+- **The project lives at `github.com/top-frame/top-frame`.** The repository moved from OLLAMA123's
+  account to the `top-frame` organisation. Every address the app hands out now names the new home:
+  the update checker, the Homebrew cask, `install.sh`, the `brew tap` lines, the README, the docs
+  and the website. `github.com/OLLAMA123/top-frame` still redirects, so copies already installed
+  keep updating — this release just stops relying on the redirect.
+- **The website moved to `top-frame.github.io/top-frame`.** The first build after the transfer still
+  used the old account's host for every stylesheet, image and link, so the pages rendered
+  unstyled; they are correct again.
+
+### Note
+
+- Homebrew users can rename their tap, though the old name keeps working through the redirect:
+  `brew untap OLLAMA123/top-frame` then
+  `brew tap top-frame/top-frame https://github.com/top-frame/top-frame`.
+
 ## 2.6.1
 
 ### Fixed

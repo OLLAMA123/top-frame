@@ -348,8 +348,8 @@ const ACTIONS = [
   ['FAQ', 'Section', () => go('#faq')],
   ['Screenshots', 'Gallery', () => openGallery(mainShot())],
   ['Switch theme', 'Appearance', () => $('.theme-toggle').click()],
-  ['Source code', 'GitHub', () => { location.href = 'https://github.com/OLLAMA123/top-frame'; }],
-  ['Changelog', 'GitHub', () => { location.href = 'https://github.com/OLLAMA123/top-frame/blob/main/CHANGELOG.md'; }],
+  ['Source code', 'GitHub', () => { location.href = 'https://github.com/top-frame/top-frame'; }],
+  ['Changelog', 'GitHub', () => { location.href = 'https://github.com/top-frame/top-frame/blob/main/CHANGELOG.md'; }],
 ];
 let pItems = ACTIONS, pSel = 0;
 function select(i) {

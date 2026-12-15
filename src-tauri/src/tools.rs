@@ -16,7 +16,7 @@ use std::{
 };
 
 /// GitHub repository the update check looks at.
-pub const REPO: &str = "OLLAMA123/top-frame";
+pub const REPO: &str = "top-frame/top-frame";
 
 /// Runs a command with a hard timeout and returns its stdout. A command that overruns is
 /// killed and whatever it printed so far is returned.
@@ -1048,7 +1048,7 @@ mod tests {
         assert_eq!(sum_for(&sums, "TopFrame-0.6.0-macOS.dmg"), Some(h));
         assert_eq!(sum_for(&sums, "other.zip"), None);
         assert_eq!(sum_for("xyz  TopFrame.zip", "TopFrame.zip"), None, "not a SHA-256");
-        assert!(trusted_download("https://github.com/OLLAMA123/top-frame/releases/download/v1/a-macOS.zip"));
+        assert!(trusted_download("https://github.com/top-frame/top-frame/releases/download/v1/a-macOS.zip"));
         assert!(!trusted_download("https://github.com/someone/top-frame/releases/download/v1/a-macOS.zip"));
     }
 
@@ -1360,12 +1360,12 @@ mod tests {
     }
     #[test]
     fn update_urls_do_not_need_the_rate_limited_api() {
-        assert_eq!(tag_from_tag_url("https://github.com/OLLAMA123/top-frame/releases/tag/v0.19.1").as_deref(), Some("v0.19.1"));
-        assert_eq!(tag_from_tag_url("https://github.com/OLLAMA123/top-frame/releases/latest"), None);
+        assert_eq!(tag_from_tag_url("https://github.com/top-frame/top-frame/releases/tag/v0.19.1").as_deref(), Some("v0.19.1"));
+        assert_eq!(tag_from_tag_url("https://github.com/top-frame/top-frame/releases/latest"), None);
         assert_eq!(tag_from_tag_url("https://github.com/x/releases/tag/"), None);
         assert_eq!(
             release_asset_url("v0.19.1", "Top-Frame-0.19.1-macOS.zip"),
-            "https://github.com/OLLAMA123/top-frame/releases/download/v0.19.1/Top-Frame-0.19.1-macOS.zip"
+            "https://github.com/top-frame/top-frame/releases/download/v0.19.1/Top-Frame-0.19.1-macOS.zip"
         );
     }
 }

@@ -26,7 +26,7 @@ When a call stutters or a page hangs, the first question is whether it is the Wi
 
 ## Compared with PingBar
 
-Top Frame covers PingBar's features: latency and loss in the menu bar, the loss ring, sparkline, resolver list, DNS presets including dnscrypt-proxy, captive portal detection and HTTP probes of a URL. It adds jitter, a quality grade and resolver latency. The full table is in the [comparison document](https://github.com/OLLAMA123/top-frame/blob/main/docs/COMPARISON.md).
+Top Frame covers PingBar's features: latency and loss in the menu bar, the loss ring, sparkline, resolver list, DNS presets including dnscrypt-proxy, captive portal detection and HTTP probes of a URL. It adds jitter, a quality grade and resolver latency. The full table is in the [comparison document](https://github.com/top-frame/top-frame/blob/main/docs/COMPARISON.md).
 
 The difference is scope: Top Frame is also a system monitor, can hide menu bar icons on macOS 27, keeps the Mac awake and caps battery charge, all in one app at about 20 MB of memory at idle.
 

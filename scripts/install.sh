@@ -1,6 +1,6 @@
 #!/bin/bash
 # Installs (or updates) the latest app release on this Mac:
-#   curl -fsSL https://raw.githubusercontent.com/OLLAMA123/top-frame/main/scripts/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/top-frame/top-frame/main/scripts/install.sh | bash
 # Downloads the release zip, checks it against the release's SHA256SUMS.txt, replaces
 # /Applications/Top Frame.app, clears the download quarantine (the build is ad-hoc signed, not
 # notarized) and opens it. TOPFRAME_DEST=<folder> installs elsewhere; TOPFRAME_NO_OPEN=1 skips
@@ -17,9 +17,9 @@ if [ -z "$dest_env" ] && [ ! -d "/Applications/Top Frame.app" ] && [ ! -d /Appli
   { [ -d "$HOME/Applications/Top Frame.app" ] || [ -d "$HOME/Applications/Barwatch.app" ]; }; then
   dest="$HOME/Applications"
 fi
-# The repository was called barwatch before; ask the new name first, then the old one.
-latest() { curl -fsSL -H "Accept: application/vnd.github+json" "https://api.github.com/repos/OLLAMA123/$1/releases/latest"; }
-api=$(latest top-frame 2>/dev/null || latest barwatch)
+# The project lives in the top-frame org now; the old OLLAMA123 paths still redirect here.
+latest() { curl -fsSL -H "Accept: application/vnd.github+json" "https://api.github.com/repos/top-frame/top-frame/releases/latest"; }
+api=$(latest)
 asset() { printf '%s\n' "$api" | grep -o "\"browser_download_url\": *\"[^\"]*$1\"" | head -n 1 | sed 's/.*"\(https[^"]*\)"$/\1/'; }
 zip_url=$(asset 'macOS.zip' || true); sums_url=$(asset 'SHA256SUMS.txt' || true)
 [ -n "$zip_url" ] || { echo "topframe: no release zip found" >&2; exit 1; }

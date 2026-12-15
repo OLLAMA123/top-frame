@@ -9,7 +9,7 @@ You need **Rust (stable)** and the **Xcode command line tools** on macOS. Window
 from the same tree; see [docs/PLATFORMS.md](docs/PLATFORMS.md) for what each one supports.
 
 ```bash
-git clone https://github.com/OLLAMA123/top-frame && cd top-frame
+git clone https://github.com/top-frame/top-frame && cd top-frame
 npm install                      # only pulls the Tauri CLI
 cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol
 cargo run  --manifest-path src-tauri/Cargo.toml --features custom-protocol      # the tray process

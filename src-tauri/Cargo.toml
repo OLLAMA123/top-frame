@@ -1,13 +1,13 @@
 [package]
 name = "topframe"
-version = "2.6.1"
+version = "2.6.2"
 description = "Top Frame — lightweight macOS menu bar monitor and manager. Hide menu bar icons, monitor CPU, GPU, RAM, battery and temps, ping and DNS, keep awake."
 authors = ["Top Frame contributors"]
 license = "GPL-3.0-or-later"
 edition = "2021"
 rust-version = "1.92"
-repository = "https://github.com/OLLAMA123/top-frame"
-homepage = "https://ollama123.github.io/top-frame/"
+repository = "https://github.com/top-frame/top-frame"
+homepage = "https://top-frame.github.io/top-frame/"
 keywords = ["macos", "menu-bar", "system-monitor", "bartender", "ping"]
 categories = ["gui", "os"]
 

@@ -1,257 +1,107 @@
 # Changelog
 
-Every release, newest first. **2.x is the current line**, starting with the first Windows and Linux builds. 1.x
-is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
-one block of 0.x releases.
+Every release, newest first. **3.x is the current line.** 2.x held the first Windows and Linux builds; 1.x
+is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), and everything before it is one
+block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
+features of its own.**
 
-## 2.6.2
+## 3.0.0
+
+**Every build from 2.3 to 2.6, rolled into the one version to install: the VPN, the battery page,
+plugins that describe and place themselves, the hide-icons fixes, the tidied Settings, and a new
+website.** Nothing here is new to anyone already on 2.6.2 — 3.0.0 is the features of 2.3 through
+2.6 grown into a single line, and it adds no features of its own. If you have kept up, this is the
+same app with a fresh number; if you are coming from 2.3 or older, this is the version that carries
+everything at once.
+
+### Added
+
+- **The VPN, from a menu bar stat to a dashboard card.** A `VPN` menu bar module — `ON` with the
+  exit country code while a tunnel carries the default route, `OFF` when none does — and a VPN card
+  in the dashboard Overview, right after Network: the state, the interface, the tunnel address, the
+  exit location, the public IP, the tunnel's MTU and how long it has been connected. All of it comes
+  from data already read, so the card costs no new requests; the Settings › Network › VPN exit
+  location switch (on by default) asks for the approximate city and country every 15 minutes while a
+  tunnel is up.
+- **Settings → Battery is the full account of the pack** — five groups instead of three. **Charge**
+  adds the charger's headroom, the charge or drain rate macOS's minutes imply, how long a top-up to
+  80% or a stretch to empty takes, and the watt-hours still needed to fill. **Health** adds the rated
+  cycles used, the cycles left, and which voltage the wear figures used. **Saved by charging gently**
+  opens out the estimate the Overview only summed up, and **Time on AC** lists the measured hours,
+  the daily average, the average watts, the energy logged and the samples behind them.
+- **Plugins can describe themselves.** Three optional manifest fields — `description`, `guide` and
+  `open` — give a plugin a one-line blurb, a **Guide** button and an **Open** button in
+  Settings › Plugins, all obeying the same rules as the plugin's own dropdown. The same target is
+  reachable from the command line with `topframe plugin open <id>`.
+- **The same plugins can appear on the dashboard.** Two switches at the top of Settings › Plugins,
+  both off by default, add a **Plugins card on the Overview** and **Plugins rows in the Tools tab**,
+  each with Open, Guide and Run now, showing only enabled plugins.
+- **Settings › Hide icons keeps apps that are not running** in the layout editor, dimmed, so a quit
+  app can still be moved between sections; a **×** forgets it. A filter box appears once the editor
+  holds more than eight apps, and `topframe move <app> forget` takes an app out of every section.
+- The build refuses to package an app whose bundle ID, executable or ZIP entry no longer match what
+  installed copies require, and the release workflow checks the finished ZIP.
 
 ### Changed
 
-- **The project lives at `github.com/top-frame/top-frame`.** The repository moved from OLLAMA123's
-  account to the `top-frame` organisation. Every address the app hands out now names the new home:
-  the update checker, the Homebrew cask, `install.sh`, the `brew tap` lines, the README, the docs
-  and the website. `github.com/OLLAMA123/top-frame` still redirects, so copies already installed
-  keep updating — this release just stops relying on the redirect.
-- **The website moved to `top-frame.github.io/top-frame`.** The first build after the transfer still
-  used the old account's host for every stylesheet, image and link, so the pages rendered
-  unstyled; they are correct again.
-- **The website catches up with every release by itself.** Releases are created by the release
-  workflow with `GITHUB_TOKEN`, and GitHub does not let events raised by that token start other
-  workflows — so the `release: published` trigger on the Pages workflow never fired, and the site
-  kept offering the previous version's download. The Pages build now also runs when the Release
-  workflow finishes.
+- **The project lives at `github.com/top-frame/top-frame`** and the site at
+  `top-frame.github.io/top-frame`. The update checker, the Homebrew cask, `install.sh`, the
+  `brew tap` lines, the README, the docs and the website all name the new home;
+  `github.com/OLLAMA123/top-frame` still redirects, so copies already installed keep updating.
+- **The website is new.** It is built from the app's own front end, so the demos on it are the real
+  interface rather than pictures of one, and it now re-reads the latest release by itself, so the
+  download button never goes stale.
+- The VPN is on the dashboard by default, not in the menu bar; the module still exists for anyone who
+  adds it, and the simple view's default numbers include `VPN`.
+- The Settings sidebar is grouped — the everyday sections first, then Power, Monitoring and More —
+  and **Hide icons** is shorter: Hide now / Reveal / Reveal all at the top, the two rarely used click
+  options under **Show advanced settings**.
+- The Network tab's ping badge follows your packet-loss levels.
+
+### Fixed
+
+- **Automatic updates work again.** The ZIP holds `Barwatch.app`, the bundle ID stays
+  `io.github.ollama123.barwatch` and the executable stays `barwatch` — the three names installed
+  copies match on. A failed update now says what actually went wrong instead of blaming the
+  signature for all of it, and `barwatch://` links work again alongside `topframe://`.
+- **The VPN and the dashboard stopped lying.** The VPN module showed `OFF` on every Mac; the card
+  could say `Off` with a tunnel up; and the dashboard could freeze on "Starting…" and the menu bar
+  stop updating behind a lock the reply and the sampler fought over. The MTU row and the uptime row
+  appear now, under Battery Saver, Cooldown and power bank mode too.
+- **The battery numbers add up.** The Charge group called the pack's own flow "System power"; the
+  pack temperature row could go missing when macOS published no sensor; the charge-limit controls
+  repeated the active limit; the dashboard's low-battery level and the Battery page's bar used the
+  wrong level and missed a charge-limited Mac draining while plugged in. All read the real values now.
+- **Plugins could not run the usual shell.** A plugin that shells out to `curl` died loading
+  `openssl.cnf`, because `/private/etc/ssl` was not readable, and `2>/dev/null` failed because only
+  the cache directory was writable. The sandbox reads the system TLS config, `/dev/null` is writable,
+  and the sandbox test proves a plugin without the network permission never reaches a socket.
+- A plugin set to draw in the menu bar drew nothing; menu-bar items are now created the way macOS
+  expects and rebuilt only when what they draw changes. `topframe move` accepts a plugin's id or name.
+- Meeting mode's bare menu bar held to the end of the meeting; moving a non-running app into Visible
+  applied at once; the automatic hide after a reveal no longer closes the menu you opened; the daily
+  data-limit alert fires once each day the limit is crossed.
+- Folder creation, renaming and layout saving use in-app dialogs that work in the macOS webview, and
+  Alerts, quiet hours and Meeting mode settings apply consistently to notifications.
+- The update checker compares padded semantic versions and prereleases correctly; zero-only duration
+  units are gone and uptime and timer formatting are safe for invalid values; sizes just under a unit
+  boundary read `1.0 MB`.
+- The developer guide names the three directories the bridge actually searches
+  (`/usr/local/bin`, `/opt/homebrew/bin`, `~/.local/bin`), not `PATH`.
+
+There are more fixes across this run than fit here — the full list is in the
+[release history](https://github.com/top-frame/top-frame/releases).
 
 ### Note
 
 - Homebrew users can rename their tap, though the old name keeps working through the redirect:
   `brew untap OLLAMA123/top-frame` then
   `brew tap top-frame/top-frame https://github.com/top-frame/top-frame`.
-
-## 2.6.1
-
-### Fixed
-
-- **Automatic updates work again.** 2.6.0 shipped the app under its new internal names, but every
-  installed copy checks the old ones before it replaces itself: the ZIP had to contain
-  `Barwatch.app`, the bundle ID had to stay `io.github.ollama123.barwatch`, and the executable had
-  to stay `Contents/MacOS/barwatch`. A 2.6.0 download failed all three, so 2.5.x reported "the
-  downloaded app failed its signature check" and never updated. 2.6.1 restores the three names; the
-  app is still Top Frame everywhere you see it, and settings, plugins and the login item keep their
-  existing files. **Anyone already on 2.6.0 has to install this one by hand once**: the 2.6.0
-  updater looks for the new names and no later release can carry them.
-- A failed update now says what actually went wrong — no app inside the download, a different app,
-  or the wrong version — instead of blaming the signature for all of them.
-- `barwatch://` links work again alongside `topframe://`: 2.6.0 registered `topframe://` twice and
-  dropped the old scheme.
-
-### Added
-
-- The build refuses to package an app whose bundle ID, executable or ZIP entry name no longer match
-  what installed copies require, and the release workflow checks the finished ZIP, so this cannot
-  ship silently again.
-
-## 2.6.0
-
-### Fixed
-
-- Fixed the update checker’s version comparison for padded semantic versions and prereleases.
-- Fixed Unix privileged helper writes so the base64 decoder works with both macOS BSD and Linux/GNU
-  base64 implementations.
-- Removed zero-only duration units and made uptime and timer formatting safe for invalid values.
-- Meeting mode's bare menu bar was replaced by the normal icon hiding about a second after the
-  meeting started, and any rebuild during it (a settings change, waking the Mac) dropped it. It now
-  holds until the meeting ends.
-- Moving an app that was not running into Visible did not take effect until a later reveal, so the
-  app started hidden and flashed back. Every change to the lists is applied at once now.
-- The automatic hide after a reveal no longer closes the menu you opened from a revealed icon: it
-  waits while a menu is open, for up to a minute.
-- The daily data-limit alert waited 24 hours after the last one, so a limit reached earlier the next
-  day stayed silent. It now fires once each day the limit is crossed.
-- The dashboard's low-battery level fell back to the keep-awake "end at" level when the battery
-  alert was off, and the Battery page's bar used a fixed 20 % and missed a charge-limited Mac
-  draining while plugged in. Both use the alert level and the real on-battery state now.
-- Sizes just under a unit boundary read `1024 KB` instead of `1.0 MB`.
-
-### Added
-
-- Plugins can describe themselves. Three optional manifest fields — `description`, `guide` and
-  `open` — make a plugin friendlier in **Settings › Plugins**: a one-line blurb under its name, a
-  **Guide** button that opens the plugin's own README or guide, and an **Open** button that launches
-  the thing the plugin drives. When `open` is absent, the first dropdown row that carries an `href`
-  is used, so a plugin with a linked menu gets the button for free. All three follow the same rules
-  as the dropdown itself — `http(s)`, or the one scheme the plugin declared in `urlScheme` — so the
-  button can never open anything a click on the row could not. The same target is reachable from the
-  command line with `topframe plugin open <id>`.
-- The same plugins can appear on the dashboard. Two switches at the top of **Settings › Plugins**,
-  both off by default, add a **Plugins card on the Overview** (each enabled plugin with its Open and
-  Guide buttons) and **Plugins rows in the Tools tab** (with Run now beside the other tools). Both
-  show only enabled plugins and reuse the Settings targets, so nothing new can be opened from them.
-  **Manage plugins** on either one opens this page.
-- **Settings › Hide icons** keeps the apps you sorted that are not running in the layout editor,
-  dimmed, so a quit app can still be moved between sections, and a **×** forgets it.
-- A filter box above the layout editor once it holds more than eight apps.
-- `topframe move <app> forget` takes an app out of every section.
-
-### Changed
-
-- The Settings sidebar is grouped: the everyday sections first, then Power, Monitoring and More.
-- **Hide icons** is shorter: Hide now / Reveal / Reveal all sit at the top, the experimental note is
-  one line, and the two rarely used click options moved under **Show advanced settings**.
-- The Input Monitoring hint sits in the Reveal group, next to the options that need it.
-- The Network tab's ping badge follows your packet-loss levels: it no longer says Good while the
-  menu bar warns about loss.
-
-## 2.5.4
-
-### Fixed
-
-- A plugin set to `render: "menu-bar"` (or `"both"`) drew nothing in the menu bar: the status
-  item was created but never placed, so the only sign of the plugin was an empty gap next to Top
-  Frame's own CPU, memory and ping items. The item is now created the way macOS expects — before
-  Top Frame's built-ins, and with icon hiding lifted for the moment it is made — so its first
-  output line shows in both light and dark menu bars, clipped to the item's width, and clicking it
-  opens the plugin's dropdown rows. A plugin title that is only whitespace is treated as empty
-  instead of producing an invisible item.
-- Plugin menu-bar items are only rebuilt when what they draw actually changes. Run timings and
-  other non-visual fields no longer count as a change, so the items are not torn down and
-  re-created on every refresh (which also moved them under the overflow chevron).
-- `topframe move` now accepts a plugin's id or name as well as an application, so
-  `topframe move <plugin> visible` brings a plugin's own menu bar item into the visible section.
-  Only that one item is removed and re-created — Top Frame's built-in items are left alone — and
-  disabling it or pointing it somewhere other than `visible` is reported instead of silently
-  doing nothing.
-
-## 2.5.3
-
-### Fixed
-
-- Restore folder creation, renaming and layout saving with in-app dialogs that work in the macOS webview.
-- Apply Alerts, quiet hours and Meeting mode settings consistently to notifications.
-- Checkpoint daily network totals on graceful quit and avoid redundant daily disk-health checks.
-- Verify the latest published download assets before building the website and check the Homebrew cask checksum in CI.
-- Update plugin, privacy, theme and installation guidance.
-
-## 2.5.2
-
-### Fixed
-
-- The developer guide, as `topframe guide` prints it, still told you to "put its binary on `PATH`" in
-  the reference table and to install it "on PATH" in the checklist. The generated bridge does not
-  search `PATH`: it looks in `/usr/local/bin`, `/opt/homebrew/bin` and `~/.local/bin`, and nowhere
-  else. The table and both checklists name those three now, so a binary in `~/bin` is explained
-  instead of silently not found. `TOP-BAR-COMPATIBLE.md` said the same and is fixed too.
-- The sample data the settings screenshots are taken from showed a 96 W charger with an 18.4 W
-  system draw while the pack took 38.6 W, and 27.1 hours on AC against a 6.6 h/day average over 41
-  days. Neither adds up; the sample now reads 58.4 W in (18.4 + 38.6 + loss) and 266.2 h over 40
-  logged days, so every figure divides out of the others.
-
-## 2.5.1
-
-### Fixed
-
-- The Charge group called the pack's own power flow "System power", so a Mac on the charger holding
-  the charge limit read "System power 0.0 W" next to a 60 W charger and a 60 W "headroom". System
-  power is now the Mac's whole draw from the SMC, the headroom is measured against that, and the
-  pack's flow is labelled for what it is: "Battery charging at" or "Battery draw", and it is left
-  out when the pack is neither charging nor discharging.
-- The pack temperature comes from the battery temperature sensor when macOS does not publish one on
-  the battery itself, instead of the row going missing.
-- Plugins that shell out to `curl` could not run at all: the sandbox's read list left out
-  `/private/etc/ssl`, so curl died loading `openssl.cnf` before it ever reached the network. The
-  system TLS config is readable now, which is what the network permission has been promising.
-- `2>/dev/null` failed with "Operation not permitted" in every plugin, because only the cache
-  directory was writable. `/dev/null` is writable now, so the usual shell idiom works.
-- The sandbox test that was supposed to prove the network permission blocks a plugin only proved
-  that curl had failed to start: it grepped for "Operation not permitted" and got it from the TLS
-  loader, not from the socket. It now runs a loopback server the test owns, asserts a plugin
-  without the permission never reaches it, and a plugin with it gets the server's reply.
-
-## 2.5.0 — the battery
-
-**The battery is the whole of 2.5: one page with the charge, the health, what charging gently saved
-and the time on AC, and the numbers behind each of them.**
-
-### Added
-
-- Settings → Battery is now the full account of the pack — five groups instead of three.
-  **Charge** adds the charger's headroom over what the Mac is drawing, the charge or drain rate
-  macOS's minutes imply, how long a top-up to 80% or a stretch to empty takes at that rate, and the
-  watt-hours still needed to fill the pack. **Health** adds the rated charge cycles used so far with
-  a bar for it, the cycles left of the rated life, and which voltage the wear figures were computed
-  with.
-- **Saved by charging gently** opens out the estimate the Overview only summed up: the band's low
-  and high ends, the wear avoided, the calendar wear a high charge costs, today's saving, and the
-  projected rate per 30 days.
-- **Time on AC** lists the measured hours on AC, the daily average over the days that logged
-  samples, the average watts while on AC, the energy logged, how long it has been tracked, and how
-  many samples and counter resets the figures rest on.
-- The pack now reports the rated voltage it itself holds when macOS exposes it, so the wear model
-  uses the real figure instead of a nominal 11.4 V, and says which one it used.
-- The dashboard's Battery card drops to what a glance needs — charge, status, time, power,
-  temperature — and points at the page for the rest.
-
-The three groups this replaces shipped in 2.4.0; 2.5.0 is that page opened out, and the card that
-duplicated it cut back to the glance.
-
-### Also fixed
-
-- The charge limit controls no longer repeat the active limit twice.
-- Menu bar: running background helpers and Apple app-owned items stay in the allowlist when hiding
-  other apps, so picking one icon no longer hides unrelated ones. Folder members stay hidden even
-  when an older layout listed them as visible. Settings saves are serialized, so an older slow save
-  cannot overwrite a newer change. Explicitly hidden apps appear in command search.
-- A macOS-only interface test is no longer compiled on Windows and Linux.
-
-The macOS 27 hiding backend uses a private allowlist API. Items without identifiable bundle IDs
-may still disappear, newly launched items can briefly disappear before the next scan, and Always
-hidden items can briefly appear when macOS needs to restore other icons. This needs verification
-on macOS 27; the changes do not guarantee behavior for every menu bar item.
-
-## 2.3.0 – 2.4.1 — Full Frame
-
-**The VPN, from a menu bar stat to a dashboard card, with every fix in between.** Six builds — the
-stat, the move to the dashboard, and the fixes each one needed — rolled into the version to install.
-
-### Added
-
-- The `VPN` menu bar module: `ON` with the exit country code while a tunnel carries the default
-  route, `OFF` when none does. The tooltip names the interface, its address and the approximate city.
-- The VPN card in the dashboard Overview, right after Network: the state, the interface, the tunnel
-  address, the exit location, the public IP, the tunnel's MTU and how long it has been connected.
-  All of it comes from data already read — the address and MTU from the interface list, the city and
-  public IP from the lookup that already ran — so the card costs no new requests and no new
-  permissions.
-- Settings › Network › VPN exit location (on by default): while a tunnel is up and the VPN stat or the
-  dashboard is visible, asks ipinfo.io for the approximate city and country every 15 minutes. The
-  value is dropped when the tunnel ends.
-
-### Changed
-
-- The VPN is on the dashboard by default, not in the menu bar. The module still exists for anyone who
-  adds it, and the simple view's default numbers include `VPN`.
-
-### Fixed
-
-- The VPN module showed `OFF` on every Mac: the tunnel list was read only when the VPN alert was on,
-  so the stat had nothing to draw.
-- The card could say `Off` with a tunnel up, because the snapshot only carried the tunnels when the
-  dashboard's heavy sampling ran. They are read on every sample now, so the card, the number and
-  `topframe status` all agree with the system — under Battery Saver, Cooldown and power bank mode
-  too.
-- The dashboard could freeze on "Starting…" and the menu bar stop updating after the card shipped:
-  the reply and the sampler each waited on a lock the other held. Every lock is now read and released
-  before the reply is built, and the sampler uses `try_lock` so it can never be parked.
-- The VPN card's MTU row now actually appears, read once per interface in the host's byte order
-  (`utun4` reads 1420, `en0` 1500).
-- The uptime row tolerates a missing number instead of waiting for one.
-
-There are more fixes in this run than fit here — the exit lookup that only ran while the dashboard
-was open, the card's misleading hint, and the rest. The full list is in the
-[release history](https://github.com/OLLAMA123/top-frame/releases).
-
-2.4.0 was withdrawn (marked prerelease, then superseded by the build after it); nothing else changed.
-The battery page that shipped beside all this grew into 2.5.0, and is told there.
+- Anyone still on 2.6.0 has to install 3.0.0 by hand once: the 2.6.0 updater looked for the new
+  names and no later release can carry them.
+- The macOS 27 hiding backend uses a private allowlist API. Items without identifiable bundle IDs may
+  still disappear, newly launched items can briefly disappear before the next scan, and Always hidden
+  items can briefly appear when macOS restores other icons.
 
 ## 2.2.0
 

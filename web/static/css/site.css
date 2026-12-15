@@ -2462,48 +2462,215 @@ svg {
 }
 @keyframes tick { to { transform: translateX(-100%); } }
 
-/* The app itself, live: the app's own front end (ui/) served at /app, in a macOS window */
+/* The app itself, live: the app's own front end (ui/) served at /app, on a macOS desktop */
 .bar-demo { text-align: center; }
 .bar-demo .section-intro { max-width: 38em; margin-inline: auto; color: var(--muted); }
 .app-demo { margin-top: clamp(2.25rem, 5vw, 3.5rem); }
 
-.mac-win {
-  width: min(68rem, 100%);
-  margin-inline: auto;
-  border-radius: 0.85rem;
-  overflow: hidden;
-  background: #f2f2f7;
-  box-shadow: 0 34px 74px -30px rgb(5 12 36 / 48%), 0 3px 12px -5px rgb(5 12 36 / 22%), 0 0 0 1px var(--line);
-}
-.mac-win-bar {
+/* The desktop. Its chrome follows the visitor's system appearance, as the app itself does. */
+.mac {
+  --mbar-bg: rgb(255 255 255 / 46%);
+  --mbar-fg: #1d1d1f;
+  --glass-bg: rgb(255 255 255 / 62%);
+  --glass-fg: #1d1d1f;
+  --glass-line: rgb(255 255 255 / 60%);
+  --win-bg: #f2f2f7;
+  --win-bar: linear-gradient(#fafafc, #ececee);
+  --win-bar-line: rgb(0 0 0 / 10%);
+  --win-fg: rgb(0 0 0 / 55%);
+  --win-edge: rgb(0 0 0 / 12%);
+  --dock-bg: rgb(255 255 255 / 32%);
+  --dock-line: rgb(0 0 0 / 9%);
   position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  max-width: 68rem;
+  margin-inline: auto;
+  aspect-ratio: 16 / 10;
+  border-radius: 0.9rem;
+  background: #10131f;
+  box-shadow: 0 34px 74px -30px rgb(5 12 36 / 52%), 0 3px 12px -5px rgb(5 12 36 / 26%), 0 0 0 1px var(--line);
+}
+@media (prefers-color-scheme: dark) {
+  .mac {
+    --mbar-bg: rgb(22 24 32 / 44%);
+    --mbar-fg: rgb(255 255 255 / 94%);
+    --glass-bg: rgb(28 30 38 / 50%);
+    --glass-fg: #fff;
+    --glass-line: rgb(255 255 255 / 11%);
+    --win-bg: #1c1c1e;
+    --win-bar: linear-gradient(rgb(58 58 62), rgb(48 48 52));
+    --win-bar-line: rgb(0 0 0 / 42%);
+    --win-fg: rgb(255 255 255 / 74%);
+    --win-edge: rgb(255 255 255 / 12%);
+    --dock-bg: rgb(255 255 255 / 15%);
+    --dock-line: rgb(255 255 255 / 18%);
+  }
+}
+.mac-wall { position: absolute; inset: 0; z-index: 0; }
+.mac-wall img { width: 100%; height: 100%; object-fit: cover; }
+
+/* the menu bar */
+.mac-menubar {
+  position: absolute;
+  z-index: 5;
+  inset: 0 0 auto 0;
   display: flex;
   align-items: center;
-  height: 2.1rem;
-  padding: 0 0.85rem;
-  background: linear-gradient(#fafafc, #ececee);
-  border-bottom: 1px solid rgb(0 0 0 / 9%);
+  justify-content: space-between;
+  gap: 1rem;
+  height: 1.62rem;
+  padding: 0 0.75rem;
+  color: var(--mbar-fg);
+  background: var(--mbar-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
 }
-.mac-lights { display: inline-flex; gap: 0.5rem; }
-.mac-lights i { width: 12px; height: 12px; border-radius: 999px; box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 14%); }
+.mb-left, .mb-right { display: flex; align-items: center; }
+.mb-left { gap: 0.8rem; font-size: 0.72rem; font-weight: 500; }
+.mb-left b { font-weight: 700; }
+.mb-apple { opacity: 0.95; }
+.mb-right { gap: 0.5rem; font-size: 0.72rem; }
+.mb-stat { display: inline-flex; align-items: baseline; gap: 0.26rem; }
+.mb-stat span { font-size: 0.58rem; letter-spacing: 0.05em; opacity: 0.72; }
+.mb-stat b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.mb-chev { display: inline-flex; align-items: center; margin-right: 0.1rem; opacity: 0.9; }
+.mb-chev svg { width: 12px; height: 12px; fill: none; }
+.mb-chev svg + svg { margin-left: -0.34rem; }
+.mb-ico { display: inline-flex; }
+.mb-ico svg { width: 14px; height: 14px; fill: none; }
+.mb-clock { font-variant-numeric: tabular-nums; }
+
+/* the desktop widgets */
+.mac-widgets { position: absolute; z-index: 2; top: 2.6rem; left: 1.5rem; display: flex; gap: 0.85rem; color: var(--glass-fg); }
+.mw {
+  border-radius: 0.95rem;
+  padding: 0.68rem 0.78rem;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: inset 0 0 0 1px var(--glass-line), 0 12px 28px -14px rgb(0 0 0 / 55%);
+}
+.mw-cal { width: 10.4rem; }
+.mw-cal > b { display: block; font-size: 0.56rem; font-weight: 700; letter-spacing: 0.09em; opacity: 0.92; margin-bottom: 0.36rem; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.08rem; text-align: center; font-size: 0.58rem; font-variant-numeric: tabular-nums; }
+.cal span { padding: 0.15rem 0; border-radius: 999px; }
+.cal .d { font-weight: 700; opacity: 0.6; }
+.cal .today { background: #ff453a; color: #fff; font-weight: 700; }
+.cal i { visibility: hidden; }
+.mw-weather { width: 10.4rem; }
+.mw-weather > b { display: block; font-size: 0.82rem; font-weight: 600; }
+.mw-weather .wx { display: block; font-size: 0.66rem; opacity: 0.82; margin: 0.1rem 0 0.5rem; }
+.wx-bars { display: flex; align-items: flex-end; gap: 0.15rem; height: 2rem; padding-top: 0.32rem; border-top: 1px dashed currentColor; }
+.wx-bars i { flex: 1; height: var(--h); background: currentColor; border-radius: 2px 2px 0 0; }
+.wx-foot { display: flex; justify-content: space-between; font-size: 0.54rem; opacity: 0.6; margin-top: 0.25rem; }
+
+/* the app's Settings window, live */
+.mac-win {
+  position: absolute;
+  z-index: 3;
+  top: 12%;
+  left: 36%;
+  width: 58%;
+  height: 70%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  border-radius: 0.6rem;
+  overflow: hidden;
+  background: var(--win-bg);
+  box-shadow: 0 30px 60px -22px rgb(0 0 0 / 62%), 0 3px 10px -3px rgb(0 0 0 / 45%), 0 0 0 1px var(--win-edge);
+}
+.mac-win-bar { position: relative; display: flex; align-items: center; flex: 0 0 auto; height: 1.6rem; padding: 0 0.7rem; background: var(--win-bar); border-bottom: 1px solid var(--win-bar-line); }
+.mac-lights { display: inline-flex; gap: 0.42rem; }
+.mac-lights i { width: 11px; height: 11px; border-radius: 999px; box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 18%); }
 .mac-lights i:nth-child(1) { background: #ff5f57; }
 .mac-lights i:nth-child(2) { background: #febc2e; }
 .mac-lights i:nth-child(3) { background: #28c840; }
-.mac-win-title {
+.mac-win-title { position: absolute; inset-inline: 0; text-align: center; font-size: 0.74rem; font-weight: 600; color: var(--win-fg); pointer-events: none; }
+.mac-app { display: block; width: 100%; border: 0; background: transparent; }
+.mac-win .mac-app { flex: 1 1 auto; min-height: 0; }
+
+/* the menu bar dropdown, live */
+.mac-pop {
   position: absolute;
-  inset-inline: 0;
-  text-align: center;
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: rgb(0 0 0 / 52%);
-  pointer-events: none;
+  z-index: 6;
+  top: 2.02rem;
+  right: 1.35rem;
+  width: 34%;
+  height: 77%;
+  border-radius: 0.82rem;
+  overflow: hidden;
+  background: var(--win-bg);
+  box-shadow: 0 26px 56px -18px rgb(0 0 0 / 66%), 0 2px 8px -2px rgb(0 0 0 / 45%), 0 0 0 1px var(--win-edge);
 }
-.mac-app { display: block; width: 100%; height: 40rem; border: 0; background: #f2f2f7; }
+.mac-pop .mac-app { height: 100%; }
+.mac-pop-bar { display: none; position: relative; align-items: center; flex: 0 0 auto; height: 1.6rem; padding: 0 0.7rem; background: var(--win-bar); border-bottom: 1px solid var(--win-bar-line); }
+
+/* the dock */
+.mac-dock {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  bottom: 0.46rem;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: flex-end;
+  gap: 0.3rem;
+  padding: 0.3rem 0.4rem;
+  border-radius: 0.92rem;
+  background: var(--dock-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  backdrop-filter: blur(20px) saturate(170%);
+  box-shadow: inset 0 0 0 1px var(--dock-line), 0 14px 30px -14px rgb(0 0 0 / 58%);
+}
+.mac-dock i { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 0.45rem; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 22%), 0 3px 6px -2px rgb(0 0 0 / 38%); }
+.mac-dock i svg { width: 1rem; height: 1rem; color: #fff; fill: none; }
+.mac-dock i.d-finder { background: linear-gradient(160deg, #5ab0ff, #0a6ed6); }
+.mac-dock i.d-safari { background: linear-gradient(160deg, #6eccff, #0a84ff); }
+.mac-dock i.d-msg { background: linear-gradient(160deg, #63f06e, #12b93a); }
+.mac-dock i.d-mail { background: linear-gradient(160deg, #7cc4ff, #1c72d6); }
+.mac-dock i.d-photos { background: linear-gradient(160deg, #ffd36b, #ff5f9e 52%, #b06bff); }
+.mac-dock i.d-music { background: linear-gradient(160deg, #ff7a9c, #e5233e); }
+.mac-dock i.d-cal { background: linear-gradient(#fff 0 30%, #eef0f3 30%); }
+.mac-dock i.d-cal svg { color: #ff3b30; }
+.mac-dock i.d-notes { background: linear-gradient(160deg, #ffe066, #f7b500); }
+.mac-dock i.d-vpn { background: linear-gradient(160deg, #8691ff, #3a3fd6); }
+.mac-dock i.d-code { background: linear-gradient(160deg, #4fb0ff, #1c5fd6); }
+.mac-dock i.d-set { background: linear-gradient(160deg, #9aa0aa, #5b616c); }
+.mac-dock i.d-sep { width: 0; height: 2rem; border-radius: 0; background: none; box-shadow: none; border-left: 1px solid var(--dock-line); margin: 0 0.24rem; }
+.mac-dock i.d-trash { background: linear-gradient(160deg, rgb(255 255 255 / 44%), rgb(255 255 255 / 20%)); }
+.mac-dock i.d-trash svg { color: rgb(255 255 255 / 82%); }
 
 .app-note { max-width: 40rem; margin: 1.15rem auto 0; color: var(--muted); font-size: 0.86rem; }
 .app-note b { color: var(--ink); font-weight: 600; }
 
-@media (max-width: 40rem) { .mac-app { height: 32rem; } }
+@media (max-width: 56rem) {
+  .mac-widgets, .mac-pop { display: none; }
+  .mac-win { left: 50%; width: 72%; }
+}
+@media (max-width: 40rem) {
+  .mac { aspect-ratio: 4 / 5; }
+  .mac-menubar { font-size: 0.66rem; }
+  .mb-left span:nth-child(n+4) { display: none; }
+  .mb-stat span, .mb-ico, .mb-clock { display: none; }
+  /* a phone can't fit the 226px Settings sidebar, so the dropdown becomes the window */
+  .mac-win { display: none; }
+  .mac-pop {
+    display: flex;
+    flex-direction: column;
+    top: 10%;
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 90%;
+    height: 79%;
+    border-radius: 0.6rem;
+  }
+  .mac-pop-bar { display: flex; }
+  .mac-pop .mac-app { flex: 1 1 auto; min-height: 0; height: auto; }
+  .mac-dock { display: none; }
+}
 
 /* Stay awake while an AI coding agent works */
 .agents { background: var(--surface); }

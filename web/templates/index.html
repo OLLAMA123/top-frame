@@ -81,6 +81,12 @@
   <symbol id="i-right" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6 6 6-6 6"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M18 6 6 18M6 6l12 12"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15.6 8.4-2 5.2-5.2 2 2-5.2z" fill="currentColor"/></symbol>
+  <symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8.4" cy="10" r="1.6" fill="currentColor"/><path d="m4 17 5.5-5 4 3.5L17 12l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m7.5 10 2.6 2.4-2.6 2.4M12.8 15h3.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.8v2.4M12 18.8v2.4M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M2.8 12h2.4M18.8 12h2.4M4.9 19.1l1.7-1.7M17.4 6.6l1.7-1.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.4" y="5" width="17.2" height="15" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.4 9.5h17.2M8 3.4v3M16 3.4v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M9.6 7V5.2h4.8V7M7.1 7l.8 11.1A2 2 0 0 0 9.9 20h4.2a2 2 0 0 0 2-1.9L17 7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
 </svg>
 <div id="top">
 <a href="#main" class="skip-link">Skip to content</a>
@@ -341,14 +347,76 @@
 <h2 id="bar-title" class="section-title" data-reveal>Clear the bar.</h2>
 <p class="section-intro" data-reveal style="--i:1">Tuck the icons you rarely use behind one chevron. Click it, hover it or press a shortcut to bring them back. Live readings stay where you can see them.</p>
 <div class="app-demo" data-reveal style="--i:2">
+<div class="mac">
+<picture class="mac-wall" aria-hidden="true">
+<source type="image/avif" srcset="images/alpenglow.avif">
+<img src="images/alpenglow.webp" alt="" width="1280" height="800" loading="lazy" decoding="async">
+</picture>
+<div class="mac-menubar" aria-hidden="true">
+<div class="mb-left">
+<svg class="mb-apple" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><use href="images/marks.svg#apple"></use></svg>
+<b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Window</span><span>Help</span>
+</div>
+<div class="mb-right">
+<span class="mb-chev"><svg><use href="#i-chev"></use></svg><svg><use href="#i-chev"></use></svg></span>
+<span class="mb-stat"><span>CPU</span><b>14%</b></span>
+<span class="mb-stat"><span>RAM</span><b>68%</b></span>
+<span class="mb-stat"><span>PING</span><b>21ms</b></span>
+<span class="mb-ico"><svg><use href="#i-wifi"></use></svg></span>
+<span class="mb-ico"><svg><use href="#i-battery"></use></svg></span>
+<span class="mb-clock">Tue Dec 15 11:29 AM</span>
+</div>
+</div>
+<div class="mac-widgets" aria-hidden="true">
+<div class="mw mw-cal">
+<b>DECEMBER</b>
+<div class="cal">
+<span class="d">S</span><span class="d">M</span><span class="d">T</span><span class="d">W</span><span class="d">T</span><span class="d">F</span><span class="d">S</span>
+<i>0</i><i>0</i><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span>
+<span>6</span><span>7</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span>
+<span>13</span><span>14</span><span class="today">15</span><span>16</span><span>17</span><span>18</span><span>19</span>
+<span>20</span><span>21</span><span>22</span><span>23</span><span>24</span><span>25</span><span>26</span>
+<span>27</span><span>28</span><span>29</span><span>30</span><span>31</span>
+</div>
+</div>
+<div class="mw mw-weather">
+<b>New York</b>
+<span class="wx">Expect rain in the next hour</span>
+<div class="wx-bars"><i style="--h:22%"></i><i style="--h:40%"></i><i style="--h:58%"></i><i style="--h:47%"></i><i style="--h:72%"></i><i style="--h:88%"></i><i style="--h:64%"></i><i style="--h:35%"></i></div>
+<div class="wx-foot"><span>Now</span><span>60m</span></div>
+</div>
+</div>
 <div class="mac-win">
 <div class="mac-win-bar" aria-hidden="true">
 <span class="mac-lights"><i></i><i></i><i></i></span>
 <span class="mac-win-title">Top Frame</span>
 </div>
-<iframe class="mac-app" src="app/index.html#mock" title="Top Frame running in your browser, on sample data" width="1000" height="620" loading="lazy"></iframe>
+<iframe class="mac-app" src="app/index.html#mock-settings" title="Top Frame settings, live in your browser, on sample data" height="520" loading="lazy"></iframe>
 </div>
-<p class="app-note"><b>Top Frame, live in your browser.</b> The real interface — the very code the Mac app runs — with sample data. Click the tabs, open a tool, scroll the cards. Nothing leaves your browser.</p>
+<div class="mac-pop">
+<div class="mac-pop-bar" aria-hidden="true">
+<span class="mac-lights"><i></i><i></i><i></i></span>
+<span class="mac-win-title">Top Frame</span>
+</div>
+<iframe class="mac-app" src="app/index.html#mock" title="The Top Frame menu bar dropdown, live in your browser, on sample data" height="560" loading="lazy"></iframe>
+</div>
+<div class="mac-dock" aria-hidden="true">
+<i class="d-finder"><svg><use href="#i-search"></use></svg></i>
+<i class="d-safari"><svg><use href="#i-compass"></use></svg></i>
+<i class="d-msg"><svg><use href="#i-chat"></use></svg></i>
+<i class="d-mail"><svg><use href="#i-clip"></use></svg></i>
+<i class="d-photos"><svg><use href="#i-photo"></use></svg></i>
+<i class="d-music"><svg><use href="#i-music"></use></svg></i>
+<i class="d-cal"><svg><use href="#i-cal"></use></svg></i>
+<i class="d-notes"><svg><use href="#i-clip"></use></svg></i>
+<i class="d-vpn"><svg><use href="#i-vpn"></use></svg></i>
+<i class="d-code"><svg><use href="#i-terminal"></use></svg></i>
+<i class="d-set"><svg><use href="#i-gear"></use></svg></i>
+<i class="d-sep"></i>
+<i class="d-trash"><svg><use href="#i-trash"></use></svg></i>
+</div>
+</div>
+<p class="app-note"><b>Top Frame, live in your browser.</b> The real interface — the very code the Mac app runs — on a sample desktop: the menu bar dropdown and the Settings window, both interactive. Click the tabs, open a tool, switch a pane. Nothing leaves your browser.</p>
 </div>
 </div>
 </section>

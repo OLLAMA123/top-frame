@@ -2462,9 +2462,9 @@ svg {
 }
 @keyframes tick { to { transform: translateX(-100%); } }
 
-/* The menu bar, up close: a real capture, not an illustration */
+/* The menu bar, and the app itself: a real capture plus the live app */
 .bar-demo { text-align: center; }
-.bar-demo .section-intro { max-width: 36em; margin-inline: auto; color: var(--muted); }
+.bar-demo .section-intro { max-width: 38em; margin-inline: auto; color: var(--muted); }
 .mbar-shot { margin-top: clamp(2rem, 4.5vw, 3.25rem); margin-inline: auto; max-width: 62rem; }
 .mbar-shot a { display: block; }
 .mbar-shot > a > img {
@@ -2476,7 +2476,22 @@ svg {
   box-shadow: 0 26px 60px -28px rgb(5 12 36 / 45%);
 }
 .mbar-caption { margin-top: 0.7rem; color: var(--muted); font-size: 0.86rem; }
-.mbar-caption a { white-space: nowrap; }
+
+/* The actual app, embedded and interactive (ui/ served at /app) */
+.app-demo { margin-top: clamp(2.75rem, 6vw, 4.5rem); display: grid; justify-items: center; }
+.app-kicker { margin: 0 0 1.15rem; font-size: 0.78rem; font-weight: 620; letter-spacing: 0.11em; text-transform: uppercase; color: var(--muted); }
+.app-window {
+  width: min(25rem, 100%);
+  aspect-ratio: 400 / 720;
+  max-height: min(78vh, 46rem);
+  border-radius: 1.15rem;
+  overflow: hidden;
+  background: #f2f2f7;
+  box-shadow: 0 0 0 1px var(--tint), 0 44px 90px -34px rgb(5 12 36 / 48%);
+}
+.app-frame { display: block; width: 100%; height: 100%; border: 0; }
+.app-note { max-width: 33rem; margin: 1.2rem auto 0; color: var(--muted); font-size: 0.86rem; }
+.app-note b { color: var(--ink); font-weight: 600; }
 
 /* Stay awake while an AI coding agent works */
 .agents { background: var(--surface); }

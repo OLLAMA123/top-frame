@@ -3,7 +3,7 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: ["web/**", "scripts/pages_release.py", "src-tauri/tauri.conf.json", ".github/workflows/pages.yml"]
+    paths: ["web/**", "ui/**", "scripts/pages_release.py", "src-tauri/tauri.conf.json", ".github/workflows/pages.yml"]
   release:
     types: [published]
   # The release workflow creates its release with GITHUB_TOKEN, and events raised by that token do
@@ -46,6 +46,12 @@ jobs:
           grep '^version' web/config.toml
       - name: Build
         run: zola --root web build
+      - name: Ship the live app demo
+        # The site embeds the app's own front end (ui/) at /app, so the demo on the
+        # page is the real interface rather than a picture of one.
+        run: |
+          mkdir -p web/public/app
+          cp -r ui/. web/public/app/
       - uses: actions/upload-pages-artifact@v5
         with:
           path: web/public

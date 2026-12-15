@@ -2638,7 +2638,9 @@ svg {
 .mac-pop .mac-app { width: 100%; height: 100%; }
 .mac-pop-bar { display: none; position: relative; align-items: center; flex: 0 0 auto; height: 1.6rem; padding: 0 0.7rem; background: var(--win-bar); border-bottom: 1px solid var(--win-bar-line); }
 
-/* the dock is gone: the sample desktop shows only the menu bar, window and dropdown */
+/* the dock: a real screenshot of a macOS dock, sat at the bottom of the desktop */
+.mac-dock { position: absolute; z-index: 5; left: 50%; bottom: 2.2%; width: 75%; translate: -50% 0; pointer-events: none; }
+.mac-dock img { display: block; width: 100%; height: auto; filter: drop-shadow(0 12px 22px rgb(0 0 0 / 38%)); }
 
 .app-note { max-width: 40rem; margin: 1.15rem auto 0; color: var(--muted); font-size: 0.86rem; }
 .app-note b { color: var(--ink); font-weight: 600; }
@@ -2677,6 +2679,7 @@ svg {
   }
   .mac-pop-bar { display: flex; }
   .mac-pop .mac-app { flex: 1 1 auto; min-height: 0; height: auto; }
+  .mac-dock { display: none; }
 }
 
 /* Stay awake while an AI coding agent works */

@@ -2477,21 +2477,148 @@ svg {
 }
 .mbar-caption { margin-top: 0.7rem; color: var(--muted); font-size: 0.86rem; }
 
-/* The actual app, embedded and interactive (ui/ served at /app) */
-.app-demo { margin-top: clamp(2.75rem, 6vw, 4.5rem); display: grid; justify-items: center; }
-.app-kicker { margin: 0 0 1.15rem; font-size: 0.78rem; font-weight: 620; letter-spacing: 0.11em; text-transform: uppercase; color: var(--muted); }
-.app-window {
-  width: min(25rem, 100%);
-  aspect-ratio: 400 / 720;
-  max-height: min(78vh, 46rem);
-  border-radius: 1.15rem;
+/* The app itself, embedded live (ui/ served at /app), on a macOS desktop */
+.app-demo { margin-top: clamp(2.75rem, 6vw, 4.5rem); }
+.app-kicker { margin: 0 0 1.2rem; text-align: center; font-size: 0.78rem; font-weight: 620; letter-spacing: 0.11em; text-transform: uppercase; color: var(--muted); }
+
+.mac-stage {
+  position: relative;
+  max-width: 62rem;
+  margin-inline: auto;
+  border-radius: 1.1rem;
+  overflow: hidden;
+  color: #f5f6fb;
+  background: #10122a;
+  box-shadow: 0 46px 96px -42px rgb(5 12 36 / 62%), 0 0 0 1px rgb(9 12 30 / 55%);
+}
+
+/* the native menu bar */
+.mac-bar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  height: 1.8rem;
+  padding: 0 0.9rem;
+  font-size: 0.78rem;
+  letter-spacing: -0.01em;
+  background: rgb(10 12 24 / 44%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 13%);
+}
+.mac-left, .mac-right { display: flex; align-items: center; min-width: 0; }
+.mac-left { gap: 0.9rem; overflow: hidden; color: rgb(245 246 251 / 82%); }
+.mac-left b { font-weight: 640; color: #fff; }
+.mac-left > *, .mac-right > * { flex: 0 0 auto; white-space: nowrap; }
+.mac-apple { flex: 0 0 auto; opacity: 0.95; }
+.mac-right { gap: 0.62rem; margin-left: auto; }
+.mac-chev { display: inline-flex; align-items: center; color: rgb(245 246 251 / 92%); }
+.mac-chev svg { width: 13px; height: 13px; display: block; }
+.mac-chev svg + svg { margin-left: -5px; }
+.mac-energy { display: inline-grid; justify-items: center; line-height: 1.02; }
+.mac-energy > span { font-size: 0.48rem; font-weight: 560; letter-spacing: 0.1em; text-transform: uppercase; color: rgb(245 246 251 / 60%); }
+.mac-energy > b { font-size: 0.7rem; font-weight: 620; color: #fff; font-variant-numeric: tabular-nums; }
+.mac-icon { display: inline-flex; }
+.mac-icon svg { display: block; width: 15px; height: 15px; color: rgb(245 246 251 / 92%); }
+.mac-clock { font-size: 0.74rem; font-weight: 500; color: rgb(245 246 251 / 92%); }
+
+/* the desktop */
+.mac-desk {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  min-height: clamp(30rem, 44vw, 34rem);
+  padding: clamp(1.2rem, 3vw, 2rem) clamp(1.2rem, 3vw, 2rem) 4.6rem;
+}
+.mac-wall { position: absolute; inset: 0; z-index: 0; display: block; }
+.mac-wall img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 44%; }
+
+/* the app, in a real macOS window */
+.mac-win {
+  position: relative;
+  z-index: 2;
+  width: min(46rem, 100%);
+  border-radius: 0.8rem;
   overflow: hidden;
   background: #f2f2f7;
-  box-shadow: 0 0 0 1px var(--tint), 0 44px 90px -34px rgb(5 12 36 / 48%);
+  box-shadow: 0 44px 76px -26px rgb(0 0 0 / 64%), 0 3px 14px -4px rgb(0 0 0 / 46%), 0 0 0 1px rgb(0 0 0 / 34%);
 }
-.app-frame { display: block; width: 100%; height: 100%; border: 0; }
-.app-note { max-width: 33rem; margin: 1.2rem auto 0; color: var(--muted); font-size: 0.86rem; }
+.mac-win-bar {
+  display: flex;
+  align-items: center;
+  height: 2rem;
+  padding: 0 0.8rem;
+  background: linear-gradient(#fafafc, #ececee);
+  border-bottom: 1px solid rgb(0 0 0 / 9%);
+}
+.mac-lights { display: inline-flex; gap: 0.5rem; }
+.mac-lights i { width: 12px; height: 12px; border-radius: 999px; box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 14%); }
+.mac-lights i:nth-child(1) { background: #ff5f57; }
+.mac-lights i:nth-child(2) { background: #febc2e; }
+.mac-lights i:nth-child(3) { background: #28c840; }
+.mac-win-title {
+  position: absolute;
+  inset-inline: 0;
+  text-align: center;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: rgb(0 0 0 / 52%);
+  pointer-events: none;
+}
+.mac-app { display: block; width: 100%; height: 39rem; border: 0; background: #f2f2f7; }
+
+/* the dock */
+.mac-dock {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: 0.6rem;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: flex-end;
+  gap: 0.42rem;
+  padding: 0.42rem 0.55rem;
+  border-radius: 1.05rem;
+  background: rgb(255 255 255 / 17%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 24%), 0 16px 34px -14px rgb(0 0 0 / 60%);
+}
+.mac-dock i {
+  display: grid;
+  place-items: center;
+  width: 2.05rem;
+  height: 2.05rem;
+  border-radius: 0.55rem;
+  background: linear-gradient(160deg, #6ea8ff, #3a5bd0);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 26%), 0 3px 7px -2px rgb(0 0 0 / 40%);
+}
+.mac-dock i svg { width: 1.15rem; height: 1.15rem; color: #fff; opacity: 0.94; }
+.mac-dock i:nth-child(2) { background: linear-gradient(160deg, #f8a1c4, #d6336c); }
+.mac-dock i:nth-child(3) { background: linear-gradient(160deg, #7ce8b0, #1f9d57); }
+.mac-dock i:nth-child(4) { background: linear-gradient(160deg, #ffc46b, #e07b1f); }
+.mac-dock i:nth-child(5) { background: linear-gradient(160deg, #b7bcc7, #7c828e); }
+.mac-dock i.d-tf { width: 2.35rem; height: 2.35rem; background: #fbfcfe url("../images/top-frame.png") center / 72% no-repeat; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 55%), 0 4px 9px -3px rgb(0 0 0 / 45%); }
+
+.app-note { max-width: 34rem; margin: 1.25rem auto 0; text-align: center; color: var(--muted); font-size: 0.86rem; }
 .app-note b { color: var(--ink); font-weight: 600; }
+
+@media (max-width: 56rem) { .mac-wide { display: none; } }
+@media (max-width: 40rem) {
+  .mac-bar { height: 1.7rem; padding: 0 0.6rem; font-size: 0.72rem; }
+  .mac-left, .mac-clock, .mac-energy { display: none; }
+  .mac-right { gap: 0.45rem; }
+  .mac-desk { min-height: 38rem; padding: 1rem 1rem 4rem; }
+  .mac-app { height: 33rem; }
+  .mac-dock { gap: 0.32rem; }
+  .mac-dock i { width: 1.7rem; height: 1.7rem; }
+  .mac-dock i svg { width: 0.95rem; height: 0.95rem; }
+  .mac-dock i.d-tf { width: 1.95rem; height: 1.95rem; }
+}
 
 /* Stay awake while an AI coding agent works */
 .agents { background: var(--surface); }

@@ -362,10 +362,47 @@
 </figure>
 <div class="app-demo" data-reveal style="--i:3">
 <p class="app-kicker">And this is the app itself</p>
-<div class="app-window">
-<iframe class="app-frame" src="app/index.html#mock" title="Top Frame running in your browser, on sample data" width="400" height="720" loading="lazy"></iframe>
+<div class="mac-stage">
+<div class="mac-bar" aria-hidden="true">
+<div class="mac-left">
+<svg class="mac-apple" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><use href="images/marks.svg#apple"></use></svg>
+<b>Finder</b><span>File</span><span>Edit</span><span>View</span><span class="mac-wide">Go</span><span class="mac-wide">Window</span><span class="mac-wide">Help</span>
 </div>
-<p class="app-note"><b>Top Frame, live in your browser.</b> This is the app's real interface — the very code the Mac app runs — with sample data. Click the tabs, open a tool, scroll the cards. Nothing leaves your browser.</p>
+<div class="mac-right">
+<span class="mac-chev"><svg><use href="#i-chev"></use></svg><svg><use href="#i-chev"></use></svg></span>
+<span class="mac-energy"><span>CPU</span><b>16%</b></span>
+<span class="mac-energy"><span>RAM</span><b>69%</b></span>
+<span class="mac-energy"><span>PING</span><b>12ms</b></span>
+<span class="mac-icon"><svg><use href="#i-wifi"></use></svg></span>
+<span class="mac-icon"><svg><use href="#i-battery"></use></svg></span>
+<span class="mac-clock">Tue Dec 15 9:19 AM</span>
+</div>
+</div>
+<div class="mac-desk">
+<picture class="mac-wall" aria-hidden="true">
+<source media="(max-width: 40rem)" type="image/avif" srcset="images/alpenglow-portrait.avif">
+<source media="(max-width: 40rem)" srcset="images/alpenglow-portrait.webp">
+<source type="image/avif" srcset="images/alpenglow.avif">
+<img src="images/alpenglow.webp" alt="" width="1280" height="800" loading="lazy" decoding="async">
+</picture>
+<div class="mac-win">
+<div class="mac-win-bar" aria-hidden="true">
+<span class="mac-lights"><i></i><i></i><i></i></span>
+<span class="mac-win-title">Top Frame</span>
+</div>
+<iframe class="mac-app" src="app/index.html#mock" title="Top Frame running in your browser, on sample data" width="1000" height="620" loading="lazy"></iframe>
+</div>
+<div class="mac-dock" aria-hidden="true">
+<i><svg><use href="#i-cloud"></use></svg></i>
+<i><svg><use href="#i-music"></use></svg></i>
+<i><svg><use href="#i-chat"></use></svg></i>
+<i><svg><use href="#i-box"></use></svg></i>
+<i><svg><use href="#i-search"></use></svg></i>
+<i class="d-tf"></i>
+</div>
+</div>
+</div>
+<p class="app-note"><b>Top Frame, live in your browser.</b> The real interface — the very code the Mac app runs — on a sample desktop with sample data. Click the tabs, open a tool, scroll the cards. Nothing leaves your browser.</p>
 </div>
 </div>
 </section>

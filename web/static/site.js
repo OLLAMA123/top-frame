@@ -354,7 +354,17 @@ document.addEventListener('keydown', e => {
   const toggle = $('.mb-topframe', stage);
   if (!pop || !win || !popFrame) return;
 
-  const popOpen = v => { pop.classList.toggle('is-open', v); if (toggle) toggle.setAttribute('aria-expanded', String(v)); };
+  // The dropdown stays hidden until it is opened, so its live app is only booted on first open
+  // (and warmed on first hover/focus) instead of booting a third copy of the app on page load.
+  const popLoad = () => {
+    const lazy = popFrame.getAttribute('data-src');
+    if (lazy && !popFrame.getAttribute('src')) popFrame.setAttribute('src', lazy);
+  };
+  const popOpen = v => {
+    pop.classList.toggle('is-open', v);
+    if (toggle) toggle.setAttribute('aria-expanded', String(v));
+    if (v) popLoad();
+  };
   const winOpen = v => win.classList.toggle('is-open', v);
   // The window shows the app's own dashboard (Overview), the same surface the Mac app pins open.
   // The dropdown's Settings entry swaps it to the app's Settings view, exactly as the app does.
@@ -395,7 +405,11 @@ document.addEventListener('keydown', e => {
   if (window.ResizeObserver) new ResizeObserver(fitPop).observe(stage);
 
   // the Top Frame readings in the menu bar drop the dropdown down, like the real item
-  if (toggle) toggle.addEventListener('click', () => popOpen(!pop.classList.contains('is-open')));
+  if (toggle) {
+    toggle.addEventListener('click', () => popOpen(!pop.classList.contains('is-open')));
+    toggle.addEventListener('pointerenter', popLoad, { once: true });
+    toggle.addEventListener('focus', popLoad, { once: true });
+  }
 
   // the window's red dot closes it (and puts the dashboard back)
   const closeDot = $('.mac-close', win);

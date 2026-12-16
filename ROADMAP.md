@@ -119,6 +119,13 @@ right direction.
 
 - **Battery health over time** — [**#266**](https://github.com/top-frame/top-frame/issues/266). Wear as a
   trend over months, not a snapshot of today.
+- **Smart charging** — [**#273**](https://github.com/top-frame/top-frame/issues/273). The charge limit is
+  already there; this is the thinking on top of it — hold at the limit and top up so the pack is full by
+  a time you choose, and pause while it is hot. (macOS only offers 80–100 %, so it can add a top-up but
+  never hold lower.)
+- **Battery calibration — log it, remind when it's due** — [**#274**](https://github.com/top-frame/top-frame/issues/274).
+  A charge limit keeps the pack off 100 %, so record the occasional full cycle and be reminded, with the
+  run tracked for you rather than trusting memory.
 - **A local system DVR — "what happened at 14:32?"** — [**#267**](https://github.com/top-frame/top-frame/issues/267).
   Grow System history into a rolling day you can scrub.
 - **Layout presets — desk / travel / presentation** — [**#268**](https://github.com/top-frame/top-frame/issues/268).

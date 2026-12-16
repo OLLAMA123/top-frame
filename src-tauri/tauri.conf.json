@@ -21,7 +21,7 @@
     "category": "Utility",
     "shortDescription": "Hide menu bar icons, monitor every stat, and watch your network.",
     "longDescription": "Top Frame is one tiny native menu bar app: hide menu bar icons on macOS 27, monitor CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures, ping your hosts, keep the Mac awake, cap battery charge and act on lid close. A Rust plus AppKit menu bar process keeps no web view at idle; the Tauri dashboard is created on demand and freed when closed.",
-    "copyright": "Copyright (c) Top Frame contributors. GPL-3.0-or-later.",
+    "copyright": "Copyright © 2026 OLLAMA123 and Sollama123",
     "license": "GPL-3.0-or-later",
     "licenseFile": "../LICENSE",
     "icon": [

@@ -16,6 +16,8 @@
 	</array>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright © 2026 OLLAMA123 and Sollama123</string>
 	<key>NSLocationUsageDescription</key>
 	<string>macOS only shares the name of your Wi-Fi network with apps that may use Location Services. Top Frame shows the name and uses it for the keep-awake network trigger. It never reads or stores your location.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

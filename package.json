@@ -4,7 +4,11 @@
   "version": "3.0.1",
   "description": "Free open-source Bartender alternative: hide menu bar icons, monitor CPU, GPU, RAM, battery and temps, ping and DNS, keep awake.",
   "license": "GPL-3.0-or-later",
-  "author": "Top Frame contributors",
+  "author": "OLLAMA123 & Sollama123",
+  "contributors": [
+    "OLLAMA123",
+    "Sollama123"
+  ],
   "homepage": "https://github.com/top-frame/top-frame#readme",
   "repository": {
     "type": "git",

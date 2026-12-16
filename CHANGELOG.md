@@ -386,7 +386,7 @@ data Top Frame already had.
 - Process sampling never overlaps, and filtering reuses the last sample (#71).
 - The derived settings are memoised instead of cloned every tick (#125); cheaper temperature summary,
   process top-N and template cloning (#100).
-- Missed ping markers reuse one SVG path (#136, thanks @samckaplan).
+- Missed ping markers reuse one SVG path (#136, thanks @Sollama123).
 
 ### Known limits
 

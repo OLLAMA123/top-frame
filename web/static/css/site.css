@@ -2853,6 +2853,19 @@ svg {
   background: rgb(162 199 255 / 16%);
 }
 
+/* Feedback */
+.feedback { background: var(--surface); }
+.feedback-layout { text-align: center; max-width: 48rem; margin-inline: auto; }
+.feedback-layout .eyebrow { margin-inline: auto; }
+.feedback-lead { max-width: 40rem; margin-inline: auto; color: var(--muted); }
+.feedback-actions { flex-wrap: wrap; justify-content: center; gap: .8rem; margin-top: 2rem; display: flex; }
+.feedback-note { margin-top: 1.6rem; color: var(--muted); font-size: .98rem; }
+.feedback-note .text-link { font-size: inherit; }
+
+@media (max-width: 31rem) {
+  .feedback-actions { flex-direction: column; align-items: stretch; }
+}
+
 /* Closing band (Aurora alpenglow) */
 .closing {
   position: relative;
@@ -2949,7 +2962,7 @@ svg {
 @keyframes zoom { from { transform: scale(1.2); } to { transform: scale(1); } }
 
 /* Keep below-the-fold sections out of rendering until needed */
-.platforms, .downloads, .privacy, .faq, .closing, .site-footer { content-visibility: auto; contain-intrinsic-size: auto 900px; }
+.platforms, .downloads, .privacy, .faq, .feedback, .closing, .site-footer { content-visibility: auto; contain-intrinsic-size: auto 900px; }
 
 @media (max-width: 60rem) {
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.25rem 1.5rem; }

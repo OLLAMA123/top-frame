@@ -129,7 +129,8 @@ right direction.
 - **Battery advice — "should I let it drain?"** — [**#277**](https://github.com/top-frame/top-frame/issues/277).
   The app measures wear but never advises. Say it plainly when the pack is parked hot at 100 % on the
   adapter, and — on Macs too old for a charge limit — fall back to the habit: unplug once full, don't sit
-  at 100 % for days. Advice only; there is no active discharge.
+  at 100 % for days. Advice only; there is no active discharge. First slice: the quiet **let-it-drain
+  nudge** — [**#279**](https://github.com/top-frame/top-frame/issues/279), time at 95 %+ on AC.
 - **A local system DVR — "what happened at 14:32?"** — [**#267**](https://github.com/top-frame/top-frame/issues/267).
   Grow System history into a rolling day you can scrub.
 - **Layout presets — desk / travel / presentation** — [**#268**](https://github.com/top-frame/top-frame/issues/268).

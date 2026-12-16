@@ -426,7 +426,7 @@ Found a visual problem with icon hiding, or a fix? **We want to hear it** — op
 | Doc | What |
 |---|---|
 | [CHANGELOG.md](CHANGELOG.md) | Every release and its notes (the same text as the Releases page) |
-| [ROADMAP.md](ROADMAP.md) | Where the project is going: big ideas and the 1.0 platform and beyond |
+| [ROADMAP.md](ROADMAP.md) | Where the project is going: what's shipped, the last mile, and the ideas on the workbench |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | The two-process design, sampling and status items |
 | [docs/RAM.md](docs/RAM.md) | Memory and CPU numbers, and how to reproduce them |
 | [docs/COMPARISON.md](docs/COMPARISON.md) | Feature-by-feature parity with the apps it replaces |
@@ -437,7 +437,7 @@ Found a visual problem with icon hiding, or a fix? **We want to hear it** — op
 | [docs/COMPATIBLE-APPS.md](docs/COMPATIBLE-APPS.md) | Apps that work with Top Frame, and the one-word code to install each |
 | [docs/TOP-BAR-COMPATIBLE.md](docs/TOP-BAR-COMPATIBLE.md) | The one-page contract for a top-bar-compatible app |
 | [docs/MAKING-YOUR-APP-COMPATIBLE.md](docs/MAKING-YOUR-APP-COMPATIBLE.md) | Developer guide: make your own app show up in the menu bar — a `state` command and a URL scheme (`topframe guide`) |
-| [docs/MODES.md](docs/MODES.md) | The planned runtime modes (Gaming, Work, Battery saver) |
+| [docs/MODES.md](docs/MODES.md) | The runtime modes (Gaming, Work, Meeting, Battery Saver, Cooldown) |
 | [docs/1.0-BRIEF.md](docs/1.0-BRIEF.md) | The platform build brief and prompt: folders, plugins, agent bridge |
 | [docs/KNOWN-BUGS.md](docs/KNOWN-BUGS.md) | The audited bug backlog and what it cost |
 | [docs/LAUNCH.md](docs/LAUNCH.md) | Launch kit: Product Hunt, Show HN, Reddit and X copy |

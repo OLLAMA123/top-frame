@@ -1,9 +1,15 @@
 # Roadmap
 
-Top Frame stays small on purpose: one menu bar process, about 20 MB of memory while idle, no web view
-until the dashboard opens, and no account or telemetry.
+> These are candidates, not commitments. Last updated: 2026-12-16 (3.0.1).
 
-> These are candidates, not commitments. Last updated: 2026-12-15 (3.0.0).
+## The bet
+
+**One calm, tiny app that replaces four.** Bartender's icon hiding, iStat Menus' stats, PingBar's
+network view and Amphetamine's keep-awake — in one menu bar app at about 20 MB instead of ~250 MB
+across four, running entirely on your Mac, with no account and no telemetry.
+
+The constraint is the point: one menu bar process, no web view until the dashboard opens, and every
+new surface has to earn its memory.
 
 ## Principles
 
@@ -11,64 +17,47 @@ until the dashboard opens, and no account or telemetry.
 - Work offline; keep data on the Mac.
 - No new background daemons. The single root power helper stays the only exception (for `pmset`).
 - Prefer one clear switch over a page of knobs.
-- Every new surface has to earn its memory. Nothing needs a browser engine at idle.
+- Nothing needs a browser engine at idle.
 
-## Shipped recently
+## What's shipped
 
-| Release | What |
+| Release | What landed |
 | --- | --- |
-| **3.0.0** | The roll-up: every build from 2.3 to 2.6 in the one version to install — the VPN, the full battery account, plugins that describe and place themselves, the hide-icons fixes, a tidied Settings and a website built from the app's own front end. No new features of its own. |
-| **2.0.0** | Windows and Linux (preview) plus the reliability release: the audit backlog fixed, four community PRs merged, new tiles, one-click DNS. |
-| **1.0.0–1.4.0** | The platform, released at the time as 2.0.0–2.4.0: menu bar folders, plugins + gallery, modes, a local MCP bridge, Simple view, Activity Rings, themes, Christmas lights, power bank, charge limit, speed test, one-word app install. |
-| **Before 1.0** | 0.1–0.20: the one-app start (Dimble + PingBar + Stats), layout editor, AI-agent keep-awake, sensors, the refined dashboard, power bank, themes and the performance pass. |
+| **3.0.1** | Assistive-technology polish: the command palette and the shortcut sheet now behave as real modal dialogs — focus stays inside while open, and returns to the control that opened them. |
+| **3.0.0** | **The roll-up** — every build from 2.3 to 2.6 in the one version to install. No features of its own. |
+| **2.3–2.6** | The VPN (a menu bar stat and a dashboard card), the five-group **Battery** account, **plugins that describe and place themselves** (blurb, Guide/Open buttons, and plugins on the dashboard), keep-quit-apps in the hide-icons editor, a tidied Settings, and the new **website built from the app's own front end**. All folded into 3.0.0. |
+| **2.1–2.2** | Icon hiding that hides **only** what you pick, and brings re-shown icons back. |
+| **2.0.0** | Windows and Linux (preview), plus the reliability release: the audit backlog fixed, four community PRs merged, new tiles and one-click DNS. |
+| **1.0.0–1.4.0** | **The platform** (released at the time as 2.0.0–2.4.0): menu bar folders, plugins + gallery, runtime modes (Gaming / Work / Meeting / Battery Saver / Cooldown), a local MCP bridge, Simple view, Activity Rings, 33 themes, Christmas lights, power bank, charge limit, speed test, one-word app install, System history, display-triggered layout snapshots. |
+| **Before 1.0** | 0.1–0.20: the one-app start (Dimble + PingBar + Stats), the layout editor, AI-agent keep-awake, sensors (incl. Bluetooth peripheral batteries), the refined dashboard, themes and the performance pass. |
 
-## 4.0 — Next: the platform, refined  🚀
+## What's next
 
-The platform shipped in **1.0** (folders, plugins, modes, the MCP bridge). 4.0 is the next major:
-polish, hardening, and the remaining pieces that make Top Frame a first-class surface for other people
-to build on.
+The platform is **done** — folders, plugins, modes and the local MCP bridge all ship today. What is
+left is the last mile that makes a small app feel finished: **trust, accessibility, and the long view.**
 
-The full spec — features, acceptance criteria, phases and the quality bar — is the **build brief**:
-**[docs/1.0-BRIEF.md](docs/1.0-BRIEF.md)** (paste-ready as a prompt for Claude/Cursor).
+### 4.0 — the last mile 🚀
 
-In one screen, the six pillars are:
+- **Signed and notarized.** A Developer ID and an Apple notarization pass would retire the "Top Frame is
+  damaged" dance and the `xattr` line for good. The only blocker is the $99/year Apple Developer
+  account — nothing technical.
+- **`SMAppService` for the power helper.** Swap the legacy launch daemon for the modern, macOS-managed
+  registration, so the one root helper is something the system itself shows and owns.
+- **Finish the accessibility pass** (3.0.1 started it). A real VoiceOver sweep, full keyboard reach,
+  Reduce Motion and Increase Contrast honoured everywhere, and 200 % text that never clips.
+- **Per-display hide / reveal.** Hiding that follows the display you are looking at, not just the Mac.
 
-1. **Menu bar folders** — drag icons into named folders (AI, Work, VPN…), shown as an icon/count/dot,
-   with a shelf, hover peek, a cycle shortcut and the palette finding any item. Per-display where macOS
-   allows.
-2. **Plugin runtime (xbar / SwiftBar compatible)** — run existing community scripts as menu bar items or
-   cards, with a manifest, a sandboxed runner (timeout, no network unless asked, cache-only writes) and
-   a validated gallery.
-3. **Agent bridge (MCP server)** — scoped read tools (`system_snapshot`, `thermal_state`,
-   `battery_history`, `network_summary`, `agent_sessions`), opt-in write actions with confirmation and
-   an audit log, and an agent session timeline. Local only.
-4. **Theme & plugin gallery** — `topframe theme install <url>`, a static index in this repo, CI-validated
-   submissions. No server, no telemetry.
-5. **App-wide overhaul** — a native visual refresh, simpler settings, an accessibility pass
-   (VoiceOver, focus, Reduce Motion, Increase Contrast, 200 % text) and honest onboarding.
-6. **Reliability** — clear the bug backlog in **[docs/KNOWN-BUGS.md](docs/KNOWN-BUGS.md)**.
+### On the workbench 🌱
 
-> 1.0 is not: accounts, cloud sync, telemetry, subscriptions, an iOS/App Store build, a remote
-> dashboard, kernel extensions or extra launch daemons. It stays one menu bar process plus one optional
-> `pmset` helper.
+Ideas, not committed — listed so you can see where the app is heading.
 
-## Big ideas (after 1.0)
-
-Short list; not assigned to a version.
-
-- **Modes** — one switch each for Gaming, Work, Meeting, Battery saver; apply on entry, restore on exit.
-  Design: [`docs/MODES.md`](docs/MODES.md).
-- **Local system DVR** — a rolling 24 h record of CPU/GPU/memory/disk/network/battery/temps, sparklines,
-  and a one-click "what happened at 14:32?" report. SQLite, ~50 MB cap.
-- **Battery health over time** — cycles/health/charge-limit over months.
-- **Menu bar layout snapshots** — desk / travel / presentation.
-- **Bluetooth device batteries** — AirPods and other Apple HID peripherals.
-
-## Beyond 1.0
-
-- Developer ID signing and notarization (removes the "Open Anyway" step).
-- `SMAppService` for the root helper.
-- A full accessibility audit; per-display hide/reveal refinement.
+- **Battery health over time** — cycles, capacity and charge-limit as a trend over months, not just a
+  snapshot of today.
+- **"What happened at 14:32?"** — grow System history into a small local DVR: a rolling day of
+  CPU / GPU / memory / disk / network / battery / temps you can scrub, with a one-click report for any
+  moment. SQLite, ~50 MB cap.
+- **Layout presets** — build on the display-triggered snapshots with one-click **desk / travel /
+  presentation** profiles.
 
 ## Not planned
 
@@ -76,14 +65,21 @@ Fan control (root SMC writes) · accounts, cloud, telemetry, subscriptions · a 
 relay · desktop widgets or an iOS app · kernel extensions or extra daemons · App Store builds (private
 API).
 
-## Known bugs
+## Where the bugs live
 
-Open, reproducible issues to fix in 1.0 — **[docs/KNOWN-BUGS.md](docs/KNOWN-BUGS.md)**.
+- **Open, reproducible issues** — the GitHub [issue tracker](https://github.com/top-frame/top-frame/issues).
+- **The 0.19.0 audit backlog** — [docs/KNOWN-BUGS.md](docs/KNOWN-BUGS.md), the 31 issues audited before
+  1.0, kept as a record of what it cost to make the app reliable.
 
 ## Maintenance
 
-- Close #30 once the reveal fix is confirmed on macOS 27; add a regression note.
+- Confirm the reveal regression on macOS 27, then close it with a note.
 - Add a headless Playwright smoke test for the mock Settings pages to CI.
 - Measure memory after each release; keep zero WebKit processes while the dashboard is closed.
-- Keep the tag/version check and SHA256SUMS verification in the release workflow.
+- Keep the tag/version check and the SHA256SUMS verification in the release workflow.
 - Keep `Casks/top-frame.rb` version and SHA updated by the workflow; run `brew style` before tagging.
+
+## The build brief
+
+The full spec behind the shipped platform — features, acceptance criteria, phases and the quality bar —
+is **[docs/1.0-BRIEF.md](docs/1.0-BRIEF.md)**, the brief the 1.0 line was built from.

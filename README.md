@@ -426,7 +426,7 @@ Found a visual problem with icon hiding, or a fix? **We want to hear it** — op
 | Doc | What |
 |---|---|
 | [CHANGELOG.md](CHANGELOG.md) | Every release and its notes (the same text as the Releases page) |
-| [ROADMAP.md](ROADMAP.md) | Where the project is going: what's shipped, the last mile, and the ideas on the workbench |
+| [ROADMAP.md](ROADMAP.md) | Where the project is going: what's shipped, what's on the bench, and how to suggest a feature |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | The two-process design, sampling and status items |
 | [docs/RAM.md](docs/RAM.md) | Memory and CPU numbers, and how to reproduce them |
 | [docs/COMPARISON.md](docs/COMPARISON.md) | Feature-by-feature parity with the apps it replaces |

@@ -570,7 +570,8 @@
   };
   function palette() {
     const app = $(".app"); if (!app || $(".cmdk", app)) return;
-    const box = tpl(`<div class="cmdk" role="dialog" aria-label="Commands"><div class="cmdk-p"><div class="cmdk-q">${icon("search")}<input type="text" role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-autocomplete="list" placeholder="Search commands" aria-label="Search commands" spellcheck="false"><kbd>esc</kbd></div><div class="cmdk-l" id="cmdk-list" role="listbox" aria-label="Matching commands"></div></div></div>`);
+    const previous = document.activeElement;
+    const box = tpl(`<div class="cmdk" role="dialog" aria-modal="true" aria-label="Commands"><div class="cmdk-p"><div class="cmdk-q">${icon("search")}<input type="text" role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-autocomplete="list" placeholder="Search commands" aria-label="Search commands" spellcheck="false"><kbd>esc</kbd></div><div class="cmdk-l" id="cmdk-list" role="listbox" aria-label="Matching commands"></div></div></div>`);
     // Most used first; a search also matches keywords and aliases, and use breaks ties.
     const freq = cmdFreq(); const portable = document.documentElement.classList.contains("portable");
     let all = COMMANDS().filter((c) => !portable || !MAC_ACTIONS.some(([, label]) => label === c[2]) && !/^(Hide menu bar|Reveal hidden|Show every icon|Settings › Lid action)/.test(c[2])).map((c, i) => [c, i]).sort((a, b) => (freq[b[0][2]] || 0) - (freq[a[0][2]] || 0) || a[1] - b[1]).map(([c]) => c);
@@ -596,11 +597,19 @@
     // The focused input names the highlighted option, so arrow keys are announced.
     const aim = () => { const on = list.children[sel]; if (on?.id) q.setAttribute("aria-activedescendant", on.id); else q.removeAttribute("aria-activedescendant"); };
     const mark = () => { $$(".cmdk-i", list).forEach((b, i) => { b.classList.toggle("on", i === sel); b.setAttribute("aria-selected", String(i === sel)); if (i === sel) b.scrollIntoView({ block: "nearest" }); }); aim(); };
-    const close = () => { box.classList.add("out"); setTimeout(() => box.remove(), 160); };
-    const run = (i) => { const c = shown[i]; if (!c) return; close(); cmdUsed(c[2]); c[4](); };
+    const focusLauncher = () => { if (previous instanceof HTMLElement && previous !== document.body && previous.isConnected) previous.focus(); };
+    const close = (shouldRestoreFocus = true) => {
+      box.classList.add("out");
+      setTimeout(() => {
+        box.remove();
+        if (shouldRestoreFocus) focusLauncher();
+      }, 160);
+    };
+    const run = (i) => { const c = shown[i]; if (!c) return; close(false); focusLauncher(); cmdUsed(c[2]); c[4](); };
     q.addEventListener("input", () => { sel = 0; draw(); });
     q.addEventListener("keydown", (e) => {
-      if (["ArrowDown", "ArrowUp", "j", "k"].includes(e.key) && (e.key.startsWith("Arrow") || !q.value)) { e.preventDefault(); sel = (sel + (["ArrowDown", "j"].includes(e.key) ? 1 : shown.length - 1)) % Math.max(1, shown.length); mark(); }
+      if (e.key === "Tab") { e.preventDefault(); q.focus(); }
+      else if (["ArrowDown", "ArrowUp", "j", "k"].includes(e.key) && (e.key.startsWith("Arrow") || !q.value)) { e.preventDefault(); sel = (sel + (["ArrowDown", "j"].includes(e.key) ? 1 : shown.length - 1)) % Math.max(1, shown.length); mark(); }
       else if (e.key === "Enter") { e.preventDefault(); run(sel); }
       else if (e.key === "Escape" || (e.metaKey && e.key.toLowerCase() === "k")) { e.preventDefault(); e.stopPropagation(); close(); }
     });
@@ -630,15 +639,27 @@
   /** The keyboard shortcut cheat sheet (? in the dashboard). */
   async function cheats() {
     const app = $(".app"); if (!app || $(".cmdk", app)) return;
-    const box = tpl(`<div class="cmdk" role="dialog" aria-label="Keyboard shortcuts"><div class="cmdk-p"><div class="cmdk-q"><b class="grow">Keyboard shortcuts</b><kbd>esc</kbd></div><div class="cmdk-l"></div></div></div>`);
+    const previous = document.activeElement;
+    const box = tpl(`<div class="cmdk" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" tabindex="-1"><div class="cmdk-p"><div class="cmdk-q"><b class="grow">Keyboard shortcuts</b><kbd>esc</kbd></div><div class="cmdk-l"></div></div></div>`);
     const grid = el("div", "keys"), add = (k, what) => grid.append(el("kbd", "", k), el("span", "", what));
     [["⌘1 – ⌘4", "Overview, Network, Processes, Tools"], ["⌘K", "Commands"], ["⌘P", "Keep the dashboard open"], ["⌘,", "Settings"], ["?", "This list"], ["esc  ⌘W", "Close"]].forEach(([k, w]) => add(k, w));
     $(".cmdk-l", box).append(grid);
-    const close = () => { box.classList.add("out"); setTimeout(() => box.remove(), 160); document.removeEventListener("keydown", onKey, true); };
-    const onKey = (e) => { if (e.key === "Escape" || e.key === "?") { e.preventDefault(); e.stopPropagation(); close(); } };
+    const close = () => {
+      box.classList.add("out");
+      setTimeout(() => {
+        box.remove();
+        if (previous instanceof HTMLElement && previous !== document.body && previous.isConnected) previous.focus();
+      }, 160);
+      document.removeEventListener("keydown", onKey, true);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape" || e.key === "?") { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === "Tab") { e.preventDefault(); box.focus(); }
+    };
     document.addEventListener("keydown", onKey, true);
     box.addEventListener("pointerdown", (e) => { if (e.target === box) close(); });
     app.append(box);
+    box.focus();
     const [s, defs] = await Promise.all([call("settings_get"), call("hotkeys_default")]);
     if (!ok(defs)) return;
     const head = el("div", "sub", "Anywhere on the Mac (change them in Settings › Shortcuts)"); head.style.cssText = "grid-column:1/-1;margin-top:8px";

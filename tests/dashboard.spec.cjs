@@ -302,6 +302,36 @@ test("command palette announces the highlighted command with arrow keys", async 
   await expect(input).not.toHaveAttribute("aria-activedescendant", /.+/);
 });
 
+test("command palette contains keyboard focus and restores its launcher", async ({ page }) => {
+  await page.goto("/index.html#mock");
+  const launcher = page.getByRole("button", { name: "Commands" });
+  await launcher.click();
+  const dialog = page.getByRole("dialog", { name: "Commands" });
+  const input = page.getByRole("combobox", { name: "Search commands" });
+  await expect(dialog).toHaveAttribute("aria-modal", "true");
+  await expect(input).toBeFocused();
+  await input.press("Tab");
+  await expect(input).toBeFocused();
+  await input.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(launcher).toBeFocused();
+});
+
+test("shortcut sheet contains keyboard focus and restores its opener", async ({ page }) => {
+  await page.goto("/index.html#mock");
+  const opener = page.getByRole("tab", { name: "Overview" });
+  await opener.focus();
+  await page.keyboard.press("?");
+  const dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(dialog).toHaveAttribute("aria-modal", "true");
+  await expect(dialog).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(dialog).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+});
+
 test("shortcut buttons name the action and the current keys", async ({ page }) => {
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Shortcuts", exact: true }).click();

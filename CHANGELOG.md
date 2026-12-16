@@ -5,6 +5,18 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## 3.0.1
+
+### Improved
+
+- The command palette and keyboard shortcut sheet now behave as modal dialogs for assistive
+  technology, keep keyboard focus inside while open, and return focus to the control that opened
+  them when dismissed.
+
+### Fixed
+
+- Tab no longer moves keyboard focus behind the open command palette or shortcut sheet.
+
 ## 3.0.0
 
 **Every build from 2.3 to 2.6, rolled into the one version to install: the VPN, the battery page,

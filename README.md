@@ -9,7 +9,8 @@
 
 <p align="center">
   <b>A lightweight macOS menu bar monitor &amp; manager.</b><br>
-  Hide menu bar icons, watch every stat, and see your network — free, open source, and about 19–22 MB idle.
+  Hide menu bar icons, watch every stat, and see your network — free, open source, and about 19–22 MB idle.<br>
+  Built and maintained by <a href="https://github.com/OLLAMA123">@OLLAMA123</a> and <a href="https://github.com/Sollama123">@Sollama123</a>.
 </p>
 
 <p align="center">
@@ -446,4 +447,4 @@ Found a visual problem with icon hiding, or a fix? **We want to hear it** — op
 
 ## License & credits
 
-GPL-3.0-or-later — see [LICENSE](LICENSE). Top Frame contains no code from Dimble (GPL-3.0), PingBar (MIT) or Stats (MIT); it reimplements their ideas in Rust. Thanks to their authors.
+GPL-3.0-or-later — see [LICENSE](LICENSE). Copyright © 2026 OLLAMA123 and Sollama123. Top Frame contains no code from Dimble (GPL-3.0), PingBar (MIT) or Stats (MIT); it reimplements their ideas in Rust. Thanks to their authors.

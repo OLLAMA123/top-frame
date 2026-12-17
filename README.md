@@ -441,7 +441,7 @@ Found a visual problem with icon hiding, or a fix? **We want to hear it** — op
 | [docs/MODES.md](docs/MODES.md) | The runtime modes (Gaming, Work, Meeting, Battery Saver, Cooldown) |
 | [docs/1.0-BRIEF.md](docs/1.0-BRIEF.md) | The platform build brief and prompt: folders, plugins, agent bridge |
 | [docs/KNOWN-BUGS.md](docs/KNOWN-BUGS.md) | The audited bug backlog and what it cost |
-| [docs/LAUNCH.md](docs/LAUNCH.md) | Launch kit: Product Hunt, Show HN, Reddit and X copy |
+| [docs/LAUNCH.md](docs/LAUNCH.md) | Launch kit: verified facts, channel rules, ready-to-paste copy and owner-only steps |
 
 ---
 

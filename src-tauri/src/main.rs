@@ -98,6 +98,10 @@ Usage: topframe [COMMAND]
   helper install      (re)install the root power helper (one password); needed to pick up
                       Low Power Mode support after an update
   timer <minutes>     start a timer; `timer stop` cancels it
+  pomodoro [work [break [rounds]]] | off
+                      focus rounds with breaks in minutes (default 25 / 5 / 4)
+  search <text>       open the dashboard's menu bar app finder with the text typed in
+  separator add|remove  add or remove a menu bar separator
   lid [on|off|min]    arm the lid action (power off on lid close), for <min> minutes,
                       or: lid skip | cancel | status | preview | report | test [seconds]
   schedule [HH:MM|on|off|cancel|skip|status]
@@ -151,6 +155,11 @@ const COMMANDS: &[&str] = &[
     "powerbank",
     "helper",
     "timer",
+    "pomodoro",
+    "search",
+    "separator",
+    "add-separator",
+    "remove-separator",
     "lid",
     "schedule",
     "charge",
@@ -174,6 +183,11 @@ const COMMANDS: &[&str] = &[
 ];
 
 use serde_json::Value;
+
+/// True for the commands answered by the tray process, rather than starting a fresh app.
+fn is_cli_command(cmd: &str) -> bool {
+    COMMANDS.contains(&cmd)
+}
 
 fn cli(cmd: &str, arg: Option<&str>) -> i32 {
     match cmd {
@@ -234,7 +248,7 @@ fn main() {
         Some("--keep-awake") => platform::power::run_keep_awake(&args[2..]),
         Some("--help" | "-h") => print!("{HELP}"),
         Some("--version" | "-V") => println!("topframe {}", env!("CARGO_PKG_VERSION")),
-        Some(cmd) if COMMANDS.contains(&cmd) => {
+        Some(cmd) if is_cli_command(cmd) => {
             #[cfg(windows)]
             platform::proc::attach_console();
             std::process::exit(cli(cmd, (args.len() > 2).then(|| args[2..].join(" ")).as_deref()))
@@ -245,6 +259,27 @@ fn main() {
                 tools::restore_interrupted_update(&bundle);
             }
             app::run()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn documented_automation_commands_run_in_cli_mode() {
+        for cmd in ["pomodoro", "search", "separator", "add-separator", "remove-separator"] {
+            assert!(is_cli_command(cmd), "{cmd} must not fall through to the menu bar app");
+        }
+        assert!(!is_cli_command("not-a-command"));
+        assert!(!is_cli_command("mcp"), "mcp is handled by its own mode before the command table");
+    }
+
+    #[test]
+    fn help_lists_the_documented_commands() {
+        for cmd in ["pomodoro", "search", "separator"] {
+            assert!(HELP.contains(cmd), "help is missing {cmd}");
         }
     }
 }

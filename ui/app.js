@@ -476,12 +476,12 @@
     document.documentElement.dataset.m = window.__MATERIAL || ""; // native backdrop: glass | frosted | solid
     root.innerHTML = `<div class="app">
       <header class="hd">${brandLogo}<div class="ttl"><b>Top Frame</b><span id="sub">Starting…</span></div><button class="status off" id="status" title="Network details (2)"><i></i><span id="status-txt">…</span></button><button class="pinb" id="b-pin" title="Keep the dashboard open (⌘P)" aria-label="Keep the dashboard open" aria-pressed="false">${icon("pin")}</button><button class="pinb" id="b-cmd" title="Commands (⌘K)" aria-label="Commands">${icon("search")}</button></header>
-      <nav class="seg" id="tabs" role="tablist" aria-label="Dashboard"><i class="thumb"></i>
-        <button role="tab" data-t="ov" class="on">${icon("gauge")}Overview</button>
-        <button role="tab" data-t="net">${icon("globe")}Network</button>
-        <button role="tab" data-t="proc">${icon("list")}Processes</button>
-        <button role="tab" data-t="tools">${icon("sliders")}Tools</button></nav>
-      <main><section class="pane on" id="p-ov"></section><section class="pane" id="p-net"></section><section class="pane" id="p-proc"></section><section class="pane" id="p-tools"></section></main>
+      <nav class="seg" id="tabs" role="tablist" aria-label="Dashboard"><i class="thumb" aria-hidden="true"></i>
+        <button id="tab-ov" role="tab" data-t="ov" class="on" aria-controls="p-ov" aria-selected="true" tabindex="0">${icon("gauge")}Overview</button>
+        <button id="tab-net" role="tab" data-t="net" aria-controls="p-net" aria-selected="false" tabindex="-1">${icon("globe")}Network</button>
+        <button id="tab-proc" role="tab" data-t="proc" aria-controls="p-proc" aria-selected="false" tabindex="-1">${icon("list")}Processes</button>
+        <button id="tab-tools" role="tab" data-t="tools" aria-controls="p-tools" aria-selected="false" tabindex="-1">${icon("sliders")}Tools</button></nav>
+      <main><section id="p-ov" role="tabpanel" aria-labelledby="tab-ov" class="pane on"></section><section id="p-net" role="tabpanel" aria-labelledby="tab-net" class="pane"></section><section id="p-proc" role="tabpanel" aria-labelledby="tab-proc" class="pane"></section><section id="p-tools" role="tabpanel" aria-labelledby="tab-tools" class="pane"></section></main>
       <footer class="ft"><button class="btn" id="b-set">${icon("gear")}Settings</button><button class="btn" id="b-pause"></button><span class="sp"></span><button class="btn" id="b-quit">${icon("power")}Quit</button></footer><div class="toast" id="toast"></div></div>`;
     $("#tabs").style.setProperty("--tabs", TABS.length);
     $$("#tabs button").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.t)));
@@ -504,8 +504,12 @@
       if (e.metaKey && e.key.toLowerCase() === "p") { e.preventDefault(); $("#b-pin").click(); }
       if (e.metaKey && e.key.toLowerCase() === "k") { e.preventDefault(); palette(); }
       if (e.key === "?" && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "")) { e.preventDefault(); cheats(); }
-      if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && document.activeElement && document.activeElement.closest("#tabs")) {
-        const i = (TABS.indexOf(tab) + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length;
+      // Roving tab stop: arrows, Home and End move focus (and selection) between the tabs.
+      const onTab = document.activeElement && document.activeElement.closest("#tabs button[data-t]");
+      if (onTab && ["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) {
+        e.preventDefault();
+        const at = TABS.indexOf(onTab.dataset.t);
+        const i = e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : (at + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length;
         selectTab(TABS[i]); $(`#tabs button[data-t=${TABS[i]}]`).focus();
       }
     });
@@ -673,7 +677,7 @@
     tab = t;
     if (t === "tools" && tools.loadApps) { tools.loadApps(); tools.macRefresh(); tools.npRefresh(); loadMode(); loadAgentAudit(); }
     const i = TABS.indexOf(t);
-    $$("#tabs button").forEach((b) => { const on = b.dataset.t === t; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
+    $$("#tabs button").forEach((b) => { const on = b.dataset.t === t; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
     const thumb = $("#tabs .thumb");
     if (instant) thumb.style.transition = "none";
     thumb.style.transform = `translateX(${i * 100}%)`;

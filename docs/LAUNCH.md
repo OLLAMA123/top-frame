@@ -1,125 +1,213 @@
 # Launch kit
 
-Copy for the places that can actually make Top Frame grow. Plain language, no em dashes, no
-marketing-speak. Always say you are the developer.
+Top Frame is free and open source, so a launch post is a project update, not an ad. This file
+holds the facts, the channel rules we could verify, and copy that is ready to paste.
 
-**Positioning line (use everywhere):**
-> Top Frame is a free, open-source macOS menu bar app: hide icons, see every stat, ping and DNS,
-> keep the Mac awake. About 20 MB, no account, no telemetry.
+**Who may post.** Only an account the project owns and has authorized. If a channel has no
+official account, the draft stays here and the owner posts it. Never post from a personal
+account, a newly created duplicate, or an agency account. Some channels only have individual
+accounts; in that case the owner decides and posts, and an agent does not.
 
-**Links:** https://github.com/top-frame/top-frame
+**Affiliation.** Every post says who is posting. Use this line or a close variant:
 
----
+> Disclosure: I maintain Top Frame. It is free and open source (GPL-3.0), with no account and no telemetry.
 
-## 0. Before you post anything
-
-- [ ] **Install paths have no "damaged" dialog.** Homebrew and the one-line script clear the quarantine.
-      Put those first everywhere; the DMG is secondary.
-- [ ] **Repo settings:** description + topics (`macos`, `menubar`, `productivity`, `opensource`, `rust`,
-      `tauri`), social preview image, and a README that loads fast.
-- [ ] **Ask every early user to star the repo.** Stars are social proof and unlock r/macapps' Trust rule
-      at 100.
-- [ ] **Have the assets ready:** `Top-Frame-0.19-discord.mp4` / `Top-Frame-xcool-short.mp4`, the
-      thumbnails, and 4-5 screenshots.
-- [ ] **Pin a "Start here" issue** with install help and a screenshots section.
+**Last verified:** 2026-12-16, against `v3.0.1` (`package.json`, the GitHub release and the
+README at that tag). Re-check the facts before every launch; the numbers and OS requirements move.
 
 ---
 
-## 1. Product Hunt
+## 1. Verified facts
 
-**Tagline:** `The free, open-source macOS menu bar app`
+| Fact | Value | Source |
+| --- | --- | --- |
+| What it is | A free, open-source macOS menu bar app: hide menu bar icons, monitor CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures, ping and DNS, keep the Mac awake, cap the charge and act on lid close | README |
+| License | GPL-3.0-or-later | `LICENSE`, README badge |
+| Current version | 3.0.1 | `package.json`, release `v3.0.1` |
+| Memory | 19 to 22 MB idle footprint with the dashboard closed; 5.3 MB binary in the published measurement | `docs/RAM.md` |
+| CPU | About 2% of one core with three live graph items; about 0.3% with one text item. The idle run used 0.30 CPU seconds over 33 seconds | README, `docs/RAM.md` |
+| macOS | Monitoring on macOS 12 and later; icon hiding on macOS 27, experimental, uses a private API | README, FAQ |
+| Build | Universal (arm64 and x86_64); release builds tested on arm64 only | README FAQ |
+| Signing | Ad-hoc signed, not notarized. Homebrew and the install script clear the quarantine; a raw DMG needs one `xattr` command | README, Install |
+| Privacy | No account, no telemetry. Outbound requests are listed in the README | README |
+| Platforms | macOS first; Windows and Linux preview builds with a smaller feature set | `docs/PLATFORMS.md` |
+| Links | Repo: https://github.com/top-frame/top-frame · Site: https://top-frame.github.io/top-frame/ · Releases: https://github.com/top-frame/top-frame/releases | README |
 
-**Description:**
-> Hide menu bar icons, see CPU, memory, disk, network, battery and temperatures at a glance, ping and
-> DNS, keep the Mac awake, cap the charge and act on lid close. One tiny native app instead of four.
-> About 20 MB, GPL-3.0, no account, no telemetry.
+**What is new in 3.0.** 3.0.0 rolled the 2.3 to 2.6 builds into one version and added no features
+of its own. 3.0.1 is an accessibility fix for the command palette and shortcut sheet. Do not
+describe 3.0 as a feature launch; describe the app.
 
-**First comment (post immediately after launch):**
-> Hi PH. I built Top Frame because I was paying for four menu bar apps that each did one thing, and none
-> of them was light. Top Frame does the lot in one Rust app at about 20 MB, with no web view until you
-> open the dashboard.
->
-> It is free and open source (GPL-3.0). No account, no telemetry, no subscription. If it is useful,
-> a star on GitHub helps more than you know. Happy to answer anything.
+**Positioning line, short:**
 
-**Setup:** Free, topics Mac / Productivity / Developer Tools / Open Source. Launch Tuesday or Wednesday,
-12:01am PT. Do not ask anyone to upvote: Product Hunt, Hacker News and AlternativeTo all penalise it. Reply to every comment.
+> Top Frame is a free, open-source macOS menu bar app: hide icons (macOS 27), see every stat, ping
+> and DNS, keep the Mac awake. 19 to 22 MB idle, no account, no telemetry.
+
+**Positioning line, long:**
+
+> Top Frame is a free, open-source macOS menu bar app that hides menu bar icons on macOS 27
+> (experimental), monitors CPU, GPU, memory, disk, network, Wi-Fi, battery and temperatures, pings
+> hosts and measures DNS, keeps the Mac awake, caps the charge and can act on lid close. It is
+> GPL-3.0, uses 19 to 22 MB idle with the dashboard closed, and needs no account or telemetry.
 
 ---
 
-## 2. Show HN
+## 2. Channel rules and requirements
 
+| Channel | Posting URL | Rule status | What we know | Account | Who posts |
+| --- | --- | --- | --- | --- | --- |
+| Hacker News, Show HN | https://news.ycombinator.com/submit | Verified 2026-12-16 | "Show HN is for something you've made that other people can play with." The project must be yours, you must be around to discuss it, it must be tryable without signups, and you must not ask for upvotes or comments. | HN account | Owner |
+| Product Hunt | https://www.producthunt.com/launch | Not verified here | Read the current launch rules and maker guidance before scheduling. Scheduling, hunter and gallery rules change. | Product Hunt account | Owner |
+| Reddit | The subreddit's own submit page | Not verified here | Rules vary by subreddit and change. Read the sidebar, wiki and pinned thread first. If the sub requires account age, karma, flair or a monthly thread, meet it or skip the sub. Some subs ban app promotion entirely. | Reddit account that meets the sub's rules | Owner |
+| X | https://x.com/compose/post | Platform rules apply | One post from the project account. No automated cross-posting, no tagging media accounts to borrow reach. | Project X account | Owner |
+| Bluesky | https://bsky.app/ | Platform rules apply | Same as X: one post, no tag spam. | Project Bluesky account | Owner |
+| Newsletters | The publication's published tips address | Publication-specific | Only where the publication publishes a tips address and says it accepts pitches. One email, no list, no follow-up unless they reply. | Project email | Owner |
+
+**Start with Show HN.** It is the only community in this table whose rules expressly welcome a
+project launch, and the audience fits a Rust and Tauri developer tool. The other channels are
+useful only after the owner has confirmed the account and the current rules.
+
+If a channel has no official project account, stop. Do not create one to get around a limit, and
+do not hand the copy to a personal account. The owner-only steps are in section 7.
+
+---
+
+## 3. Before you post
+
+- [ ] Confirm the version, memory numbers and macOS requirements against the latest release. Update the copy if they moved.
+- [ ] Check the repo description, topics, homepage and social preview are current before you send traffic to it.
+- [ ] Have current screenshots ready: overview, network, settings and command palette. Use the images in `docs/screenshots`, not old exports.
+- [ ] Run the install path on a clean Mac: Homebrew first, then the curl script. Check the DMG note only if you link the DMG.
+- [ ] Read the channel's current rules and pinned thread. Note the date you checked.
+- [ ] Use the official account. Do not create a new account to get around age or karma limits.
+- [ ] One post per channel, one link to GitHub, no tracking parameters or shorteners.
+- [ ] Do not ask for stars, upvotes or comments. Do not tag media accounts, influencers or large accounts.
+- [ ] Be present for at least three hours after posting. Answer questions with numbers and links.
+- [ ] If a moderator removes the post, ask once why. Do not repost it.
+
+---
+
+## 4. Ready-to-paste copy
+
+### Show HN
+
+**Where:** https://news.ycombinator.com/submit
 **Title:**
+
 ```
-Show HN: Top Frame, a free open-source macOS menu bar app in Rust (20 MB)
+Show HN: Top Frame, a free open-source macOS menu bar app in Rust
 ```
 
-**Body:**
+**URL:** `https://github.com/top-frame/top-frame`
+
+**Text, optional:**
+
 ```
-I wanted one small app that hides menu bar icons, shows system stats, pings my hosts, keeps the Mac
-awake and caps the battery, without paying for four separate apps or running a web view all day.
+I maintain Top Frame, a free and open-source macOS menu bar app written in Rust with native
+AppKit status items. It hides menu bar icons on macOS 27 (experimental, private API), shows CPU,
+GPU, memory, disk, network, Wi-Fi, battery and temperatures, pings hosts, measures DNS and packet
+loss, keeps the Mac awake, caps the charge and can act on lid close.
 
-Top Frame is Rust plus native AppKit status items. The menu bar process never creates a web view;
-the dashboard is a short-lived second process that exits when you close it. About 20 MB idle.
+The menu bar process never creates a web view. The dashboard is a short-lived second process that
+exits when you close it. The published measurement is 19 to 22 MB idle with the dashboard closed.
 
-It is GPL-3.0, no account and no telemetry. macOS 12+ for monitoring, macOS 27 for icon hiding
-(that part is experimental and uses a private API).
+It is GPL-3.0, no account, no telemetry. Monitoring works on macOS 12 and later; icon hiding needs
+macOS 27. Install with Homebrew or the one-command script, both clear the quarantine.
 
 https://github.com/top-frame/top-frame
 
-I would like feedback on the memory claims, the icon hiding on macOS 27, and anything that feels
-off on your Mac.
+I would like feedback on the memory numbers, the macOS 27 icon hiding, and anything that feels
+wrong on your Mac.
 ```
 
-Post 8-10am ET on a weekday. Answer every comment for at least three hours. Do not argue with critics,
-just give the data.
+**Notes:** Use the repo URL, not the website. Show HN asks for something people can try, and the
+guidelines rule out landing pages. Post when you can stay in the thread for at least three hours.
+Do not ask anyone to upvote. Do not mention this file.
 
----
+### Product Hunt
 
-## 3. Reddit (different text per sub, never copy-paste)
+**Where:** https://www.producthunt.com/launch
+**Tagline:**
+
+```
+The free, open-source macOS menu bar app
+```
+
+**Description:**
+
+```
+Hide menu bar icons (macOS 27, experimental), see CPU, GPU, memory, disk, network, battery and
+temperatures at a glance, ping and DNS, keep the Mac awake, cap the charge and act on lid close.
+One small native app instead of four. 19 to 22 MB idle, GPL-3.0, no account, no telemetry.
+```
+
+**Maker comment, post immediately:**
+
+```
+Hi Product Hunt. I maintain Top Frame. I built it because I was paying for several menu bar apps
+that each did one thing, and none of them was light. Top Frame does the lot in one Rust app at 19
+to 22 MB idle, with no web view until you open the dashboard.
+
+It is free and open source (GPL-3.0). No account, no telemetry, no subscription. If it is useful,
+tell me what is missing. I am here for questions.
+```
+
+**Notes:** Read the current launch rules before booking a date. Do not run Product Hunt and Show
+HN on the same day; you cannot answer both threads well. Do not ask for upvotes. Reply to every
+comment.
+
+### Reddit
+
+Rules vary by subreddit. Read the current rules and pinned thread before posting. Use one sub at
+a time, one post per sub, and do not copy the same text across subs. If a sub's rules do not
+expressly allow app promotion, do not post there.
 
 **r/SideProject**
+
 ```
-Title: I built a free, open-source macOS menu bar app that replaces 4 paid apps
+Title: I built a free, open-source macOS menu bar app instead of four paid ones
 
 Body:
-I kept paying for Bartender, iStat Menus, Amphetamine and AlDente. I wanted one small app instead.
+I maintain Top Frame. I kept paying for Bartender, iStat Menus, Amphetamine and AlDente, and I
+wanted one small app instead.
 
-Top Frame hides menu bar icons, shows CPU/GPU/memory/disk/network/battery/temps, pings and does DNS,
-keeps the Mac awake, and caps the charge. Rust + native AppKit, about 20 MB idle, no web view until
-you open the dashboard.
+Top Frame hides menu bar icons on macOS 27 (experimental), shows CPU/GPU/memory/disk/network/
+battery/temperatures, pings and does DNS, keeps the Mac awake, caps the charge and can act on lid
+close. Rust plus native AppKit, 19 to 22 MB idle, no web view until you open the dashboard.
 
 GPL-3.0, no account, no telemetry.
 
-Install: https://github.com/top-frame/top-frame (Homebrew or the one-line script, both avoid the
-Gatekeeper "damaged" dialog).
+Install: https://github.com/top-frame/top-frame (Homebrew or the one-command script, both clear
+the quarantine).
 
-Feedback welcome, especially on memory and on the experimental icon hiding.
+Feedback welcome, especially on memory and the experimental icon hiding.
 ```
 
-**r/macOS** and **r/apple**
+**r/macOS**
+
 ```
-Title: Free, open-source menu bar app: hide icons, stats, ping, keep awake (about 20 MB)
+Title: Free, open-source menu bar app: hide icons, stats, ping, keep awake (19 to 22 MB idle)
 
 Body:
-Sharing a free alternative for people who do not want to pay for Bartender or iStat. Top Frame does
-icon hiding, a full system monitor, ping and DNS, keep awake, charge limit and a lid action in one
-native app.
+I maintain Top Frame, a free and open-source macOS menu bar app. It does icon hiding on macOS 27
+(experimental), a system monitor (CPU, GPU, memory, disk, network, Wi-Fi, battery, temperatures),
+ping and DNS, keep awake, charge limit and a lid action in one native app.
 
-It is open source (GPL-3.0), no account and no telemetry. Homebrew or the one-line installer, so you
-do not hit the "damaged" dialog.
+GPL-3.0, no account, no telemetry. Homebrew or the one-command installer, so you do not hit the
+"damaged" dialog.
 
 https://github.com/top-frame/top-frame
 ```
 
 **r/rust**
+
 ```
-Title: Top Frame: a 20 MB macOS menu bar app in Rust and Tauri
+Title: Top Frame: a 19 to 22 MB macOS menu bar app in Rust and Tauri
 
 Body:
-Two processes: a tray process in Rust with native AppKit status items and no web view, and a
-short-lived Tauri dashboard that exits when you close it. 21 MB idle, about 2 percent of one core
-with three live graphs. opt-level=s, fat LTO, panic=abort, stripped.
+I maintain Top Frame. Two processes: a tray process in Rust with native AppKit status items and
+no web view, and a short-lived Tauri dashboard that exits when you close it. The published
+measurement is 19 to 22 MB idle, about 2% of one core with three live graph items and about 0.3%
+with one text item.
 
 It also does icon hiding through a private macOS 27 API, ping over UDP and TCP, and SMC sensors.
 
@@ -128,90 +216,167 @@ Feedback on the architecture welcome.
 ```
 
 **r/opensource**
+
 ```
 Title: Top Frame, a GPL-3.0 macOS menu bar app (hide icons, stats, ping, keep awake)
 
 Body:
-A free and open replacement for several paid menu bar apps. Rust + Tauri, about 20 MB idle.
-No account, no telemetry.
+I maintain Top Frame, a free and open replacement for several paid menu bar apps. Rust and Tauri,
+19 to 22 MB idle. No account, no telemetry.
 
 https://github.com/top-frame/top-frame
 ```
 
-**r/macapps** - read this first. It needs a 60+ day account, 200+ karma and a pricing flair for the
-main feed, or **post as a PCP comment in the monthly "App List" thread** with an attached screenshot.
-The monthly thread is the safe place for a new account: one entry per dev per month, PCP format
-(Problem in 30 words, name 1-3 competitors and what is better/worse, pricing, a website link, no
-direct .dmg). It also warns that a link in your first comment can be auto-removed if the email is not
-verified, so verify first and get 10 karma.
+**r/macapps, only if the current rules allow it**
 
-PCP comment (ready):
+Read the subreddit rules and the pinned monthly thread first. If the sub requires account age,
+karma, a pricing flair or a monthly thread, meet it or skip the sub. Do not create an account to
+get around a limit. If there is a monthly "App List" thread, use the PCP shape below and attach a
+current screenshot.
+
 ```
 Top Frame
 
 [screenshot attached]
 
-Problem: A crowded Mac menu bar means running several apps just to see stats, ping, stay awake and limit charging.
+Problem: A crowded Mac menu bar means running several apps just to see stats, ping, stay awake
+and limit charging.
 
-Comparison: Versus Bartender and Ice for hiding icons, Top Frame is free and open source, but its hiding is experimental on macOS 27 and has no animations. Versus iStat Menus and Stats for monitoring, it runs around 21 MB with no web view at idle, but has fewer chart types and no fan control.
+Comparison: Versus Bartender and Ice for hiding icons, Top Frame is free and open source, but its
+hiding is experimental on macOS 27 and uses macOS's own animation rather than configurable styles.
+Versus iStat Menus and Stats for monitoring, it runs at 19 to 22 MB idle with no web view, but has
+no fan control and no remote dashboard or desktop widgets.
 
 Pricing: Free. No paid tier, no account, no telemetry. GPL-3.0.
 
 Link: https://github.com/top-frame/top-frame
 ```
 
+### X and Bluesky
+
+**Where:** https://x.com/compose/post or https://bsky.app/
+**Post, 280 characters or fewer:**
+
+```
+Top Frame 3.0.1: a free, open-source macOS menu bar app in Rust. Hide icons (macOS 27,
+experimental), watch CPU/GPU/RAM/battery/temps, ping and DNS, keep awake. 19-22 MB idle, no
+account, no telemetry. GPL-3.0. https://github.com/top-frame/top-frame I maintain it.
+```
+
+**Notes:** One post. No thread unless you have a specific technical point to add. Do not tag media
+accounts, influencers or large accounts. Do not cross-post the same text automatically.
+
+### Newsletters and creators
+
+Only send to publications that publish a tips address and say they accept pitches. One email per
+publication. No list, no bcc, no follow-up unless they reply. Examples that have covered Mac apps
+include MacStories, One Thing Well, Dense Discovery and macOS Weekly; check each site's current
+submission page before sending.
+
+```
+Subject: Top Frame, a free open-source macOS menu bar app
+
+Hi [name],
+
+I maintain Top Frame, a free and open-source macOS menu bar app in Rust. It hides menu bar icons
+on macOS 27 (experimental), shows CPU, GPU, memory, disk, network, battery and temperatures,
+pings and does DNS, keeps the Mac awake and caps the charge. 19 to 22 MB idle, GPL-3.0, no account,
+no telemetry.
+
+Repo: https://github.com/top-frame/top-frame
+Site: https://top-frame.github.io/top-frame/
+
+If it fits a piece you are working on, I can send screenshots or a short demo. No obligation.
+
+[Your name]
+Maintainer, Top Frame
+```
+
 ---
 
-## 4. X / Twitter thread
+## 5. Evergreen listings
 
-1. Your menu bar is a mess. I built a free, open-source app to fix it. 20 MB, no account, no telemetry.
-2. Hide menu bar icons on macOS 27. Visible, Hidden and Always hidden sections, hotkeys, hover reveal.
-3. Every stat at a glance: CPU, GPU, memory, disk, network, Wi-Fi, battery, temperatures.
-4. Ping and DNS with packet loss, jitter, captive portals, a speed test and per-app data.
-5. Keep awake, charge limit and a lid action, without four other apps.
-6. Free and open source (GPL-3.0). Homebrew or one line. macOS 12+.
-7. Link: https://github.com/top-frame/top-frame
+These are slower than a launch post and must follow each site's own rules. One entry per site, no
+duplicate submissions, no paid placement.
 
-Attach the 20-second cut to tweet 1. Tag @macstories, @9to5mac and @MacRumors when you post, not before.
-
----
-
-## 5. Newsletters and creators
-
-- **MacStories** (tips@macstories.net)
-- **One Thing Well**
-- **Dense Discovery**
-- **macOS Weekly**
-- **Hacker News** (the Show HN above)
-- **Indie Hackers**
-
-Pitch, short:
-> Top Frame is a free, open-source macOS menu bar app that replaces Bartender, iStat Menus, Amphetamine
-> and AlDente in about 20 MB, with no account or telemetry. Happy to send screenshots or a key.
+- **Awesome lists** (`awesome-mac`, `awesome-macOS`, `awesome-rust`, `awesome-open-source`): open a
+  pull request that follows the list's contribution guide. One line, factual description, no
+  marketing paragraph.
+- **AlternativeTo**: create the product page only if the site's rules allow it. List it as a free
+  alternative to Bartender and iStat Menus, with the license and platform in the description.
+- **MacUpdate**: same rules as AlternativeTo. Do not pay for a featured slot.
+- **The website**: keep the existing pages current. Do not create duplicate landing pages for
+  launch keywords.
 
 ---
 
-## 6. Evergreen traffic
+## 6. Do not
 
-- PR into **awesome-mac**, **awesome-macOS**, **awesome-rust**, **awesome-open-source**.
-- Add the app to **MacUpdate** and **AlternativeTo** (as a free alternative to Bartender / iStat Menus).
-- Write one SEO page: "Free Bartender alternative for macOS" with real screenshots.
+- Do not post from a personal account or create a duplicate account.
+- Do not ask for upvotes, stars or comments.
+- Do not tag media accounts, influencers or large accounts to borrow reach.
+- Do not post the same text to several subreddits on the same day.
+- Do not send DMs to strangers.
+- Do not buy ads or engagement.
+- Do not use link shorteners or tracking parameters.
+- Do not launch before the install path works on a clean Mac.
+- Do not argue with critics. Give the number and the link.
 
 ---
 
-## 7. Measure
+## 7. Owner-only steps
 
-- Downloads: the snapshot script tracks GitHub asset counts every 6 hours
-  (`~/AgentWorkspace/scratch/top-frame-downloads.json`).
-- Stars, issues and referrers: GitHub Insights.
-- After each launch, note which channel moved the number and double down next time.
+These need the owner's login, identity or judgement. An agent can prepare the copy and the URL;
+it cannot complete these.
+
+| Step | Why it is owner-only | Where |
+| --- | --- | --- |
+| Sign in to the authorized HN account and submit the Show HN | HN account, captcha and account standing | https://news.ycombinator.com/submit |
+| Sign in to the authorized Reddit account and post | Account age, karma, flair and subreddit rules | The subreddit's submit page |
+| Schedule a Product Hunt launch | Product Hunt account and launch date | https://www.producthunt.com/launch |
+| Post from X or Bluesky | Project account and 2FA | https://x.com/compose/post, https://bsky.app/ |
+| Send newsletter pitches | Project email address and the decision to pitch | The publication's tips address |
+
+**Status, 2026-12-16:** no authorized project account has been confirmed for Show HN, Reddit,
+Product Hunt, X or Bluesky. Nothing has been posted from this kit. The owner completes the steps
+above, then updates this line.
+
+Record the date, channel, URL and the version you posted. Do not put account details, tokens or
+private analytics in this repo.
+
+---
+
+## 8. Measure
+
+- Downloads: `curl -s https://api.github.com/repos/top-frame/top-frame/releases/latest` and read
+  each asset's `download_count`.
+- Stars, forks and watchers: the same API, or GitHub Insights.
+- Referrers: GitHub Insights, Traffic. Owner-only.
+- Keep a private log: date, channel, URL, version, downloads before and after, what you would do
+  again. Do not commit the log.
+
+---
+
+## 9. Re-verify
+
+Facts checked on 2026-12-16 against `v3.0.1`. Before the next launch, check:
+
+1. The latest release tag and `package.json` version.
+2. `docs/RAM.md` for the current memory and CPU numbers.
+3. The README install section for the current Homebrew and curl commands.
+4. The macOS requirement for icon hiding and the private API note.
+5. The channel's current rules and pinned thread.
+
+If a number changed, change the copy before you post. If a channel's rules no longer allow the
+post, skip the channel.
 
 ---
 
 ## Style rules
 
-- No em dashes. They read as machine-written, and r/macapps explicitly flags them.
-- Disclose that you are the developer, every time.
+- No em dashes. The project style avoids them.
+- Disclose that you maintain the project, every time.
 - One link per post, to GitHub.
-- Answer questions with facts (memory, macOS versions, the private API).
+- Answer questions with facts: memory, macOS versions, the private API.
 - Never spam the same text into several subs on the same day.
+- Never ask for upvotes, stars or comments.

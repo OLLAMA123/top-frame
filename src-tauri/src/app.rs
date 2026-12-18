@@ -3703,6 +3703,24 @@ async fn charge_json(args: &[&str]) -> Result<Value, String> {
     to_json(blocking(move || charge::run(&args.iter().map(String::as_str).collect::<Vec<_>>())).await??)
 }
 
+#[derive(Debug, PartialEq)]
+enum TimerCommand {
+    Start(u64),
+    Stop,
+    Status,
+}
+
+fn parse_timer_command(arg: &str) -> Result<TimerCommand, &'static str> {
+    match arg {
+        "" | "stop" => Ok(TimerCommand::Stop),
+        "status" => Ok(TimerCommand::Status),
+        _ => match arg.parse::<u64>() {
+            Ok(minutes @ 1..=1440) => Ok(TimerCommand::Start(minutes)),
+            _ => Err("use: topframe timer [minutes 1-1440] | stop | status"),
+        },
+    }
+}
+
 fn parse_mode(s: &str) -> Result<hide::Mode, String> {
     match s {
         "hidden" => Ok(hide::Mode::Hidden),
@@ -3981,9 +3999,10 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         "helper" => {
             blocking(tools::helper_install).await??;
         }
-        "timer" => match arg.parse::<u64>() {
-            Ok(min) if (1..=1440).contains(&min) => timer_start(app, min * 60),
-            _ => timer_stop(&st),
+        "timer" => match parse_timer_command(arg)? {
+            TimerCommand::Start(minutes) => timer_start(app, minutes * 60),
+            TimerCommand::Stop => timer_stop(&st),
+            TimerCommand::Status => {} // The common reply already includes `timer_left` in seconds.
         },
         // `pomodoro [work [break [rounds]]]` in minutes; 25 / 5 / 4 by default.
         "pomodoro" => {
@@ -5219,6 +5238,20 @@ mod tests {
             ("layout", "set {\"visible\":[]}"),
         ] {
             assert!(url_allowed(action, arg), "{action} {arg}");
+        }
+    }
+
+    #[test]
+    fn timer_status_and_invalid_arguments_do_not_request_a_stop() {
+        assert_eq!(parse_timer_command("status"), Ok(TimerCommand::Status));
+        for arg in ["0", "1441", "-1", "25m", "25 stop", "off"] {
+            assert!(parse_timer_command(arg).is_err(), "{arg}");
+        }
+        for arg in ["", "stop"] {
+            assert_eq!(parse_timer_command(arg), Ok(TimerCommand::Stop));
+        }
+        for minutes in [1, 25, 1440] {
+            assert_eq!(parse_timer_command(&minutes.to_string()), Ok(TimerCommand::Start(minutes)));
         }
     }
 

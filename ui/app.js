@@ -2408,7 +2408,7 @@
       const a = pref("accent", ""); if (a) pick.value = a;
       sw.replaceChildren(...["", ...ACCENTS].map((c) => {
         const b = el("button", c ? "" : "auto"); b.style.setProperty("--c", c || "transparent"); b.title = c ? c : "The theme's own accent"; b.setAttribute("aria-label", c ? "Accent " + c : "Theme accent");
-        b.classList.toggle("on", a === c); b.addEventListener("click", () => { setPref("accent", c); applyTheme(); drawSw(); flash("Saved"); }); return b;
+        b.classList.toggle("on", a === c); b.setAttribute("aria-pressed", a === c); b.addEventListener("click", () => { setPref("accent", c); applyTheme(); drawSw(); flash("Saved"); }); return b;
       }), pick);
     };
     pick.addEventListener("input", () => { setPref("accent", pick.value); applyTheme(); });

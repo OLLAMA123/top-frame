@@ -639,7 +639,7 @@ fn set_awake_lid(app: &AppHandle, agents: bool, on: bool) -> Result<bool, String
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (app, agents, on);
-        return Err(crate::platform::unsupported("keeping awake with the lid closed"));
+        Err(crate::platform::unsupported("keeping awake with the lid closed"))
     }
 
     #[cfg(target_os = "macos")]

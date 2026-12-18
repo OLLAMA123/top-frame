@@ -5,6 +5,14 @@ is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered), a
 block of 0.x releases. **3.0.0 rolls every build from 2.3 to 2.6 into the one version to install, and adds no
 features of its own.**
 
+## 3.0.2
+
+### Improved
+
+- Keep-awake sessions with the lid closed now use macOS's process-scoped clamshell-mode assertion
+  instead of installing the privileged power helper. macOS requires AC power, an external display
+  and input devices for clamshell mode; the assertion ends when the session ends or its timer expires.
+
 ## 3.0.1
 
 ### Improved

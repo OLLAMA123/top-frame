@@ -1393,15 +1393,15 @@
     };
     aMin.addEventListener("keydown", (e) => { if (e.key === "Enter") startCustom(); });
     aCustom.append(aMin, btn("Start", startCustom));
-    // With the lid closed: the first switch-on installs a small helper (one password dialog).
+    // macOS clamshell mode: process-scoped assertion, no helper or administrator prompt.
     const lidSw = checkbox("sw sm"); lidSw.setAttribute("aria-label", "Also with the lid closed");
     lidSw.addEventListener("change", async () => {
-      const on = lidSw.checked; lidSw.disabled = true; if (on) toast("Asking for your password once…");
+      const on = lidSw.checked; lidSw.disabled = true;
       const r = await call("awake_lid_set", { on }); lidSw.disabled = false;
-      if (ok(r)) { lidSw.checked = r; toast(r ? "Stays awake with the lid closed" : "Sleeps when the lid closes"); } else { lidSw.checked = !on; toast(errText(r)); }
+      if (ok(r)) { lidSw.checked = r; toast(r ? "Clamshell mode enabled (AC + external display + input devices required)" : "Normal lid sleep restored"); } else { lidSw.checked = !on; toast(errText(r)); }
     });
     call("settings_get").then((s) => { if (ok(s)) lidSw.checked = !!s.awake.lid; });
-    const aLid = el("div", "row small"); aLid.style.marginTop = "10px"; aLid.append(el("span", "mut", "Also with the lid closed"), lidSw);
+    const aLid = el("div", "row small"); aLid.style.marginTop = "10px"; aLid.append(el("span", "mut", "Also with the lid closed (AC + external display + input devices)"), lidSw);
     const pbRow = el("div", "pill"); pbRow.style.marginTop = "10px";
     tools.powerbankBtn = btn("Power bank mode", async () => {
       const on = !tools.powerbankOn;
@@ -2153,20 +2153,20 @@
   function awakeGroups() {
     const A = S.awake, list = (get, setv, ph) => text(() => (get() || []).join(", "), (v) => setv(v.split(",")), ph);
     const num = (title, sub, key, max, suffix) => row(title, sub, amount(A, key, 0, max, suffix));
-    // Switching one on installs the power helper first (one password dialog, right then).
+    // Lid-closed keep-awake uses a process-scoped macOS assertion, not the privileged helper.
     const lidToggle = (agents) => {
       const i = checkbox("sw", agents ? A.agent_lid : A.lid);
       i.addEventListener("change", async () => {
-        const on = i.checked; i.disabled = true; if (on) flash("Asking for your password once…");
+        const on = i.checked; i.disabled = true;
         const r = await call("awake_lid_set", { on, agents }); i.disabled = false;
-        if (ok(r)) { if (agents) A.agent_lid = r; else A.lid = r; i.checked = r; flash("Saved"); } else { i.checked = !on; flash(errText(r)); }
+        if (ok(r)) { if (agents) A.agent_lid = r; else A.lid = r; i.checked = r; flash(r ? "Saved; AC + external display required" : "Saved"); } else { i.checked = !on; flash(errText(r)); }
       });
       return i;
     };
     return [
       group("Sessions",
         row("Keep the display on", "Off lets the screen sleep while the Mac stays awake", onoff(A, "display")),
-        row("Also with the lid closed", "For sessions you start. Switching it on asks for your password once (a small helper); normal sleep comes back when the session ends", lidToggle(false)),
+        row("Also with the lid closed", "Uses macOS clamshell mode; requires AC power, an external display and input devices. No administrator access; its assertion ends with the session timer.", lidToggle(false)),
         row("Default session length", "Used by the menu switch, topframe awake and the launch option", choose([[0, "Until stopped"], [30, "30 min"], [60, "1 h"], [120, "2 h"], [240, "4 h"], [480, "8 h"]], A, "default_minutes", 0)),
         row("When a timed session ends", null, choose([["none", "Do nothing"], ["display", "Sleep the display"], ["sleep", "Sleep the Mac"]], A, "end_action", "none")),
         row("Start a session when Top Frame starts", null, onoff(A, "start_at_launch")),
@@ -2192,7 +2192,7 @@
         row("While an AI agent works", null, onoff(A, "agents")),
         row("Done after it is quiet for", null, choose([[1, "1 min"], [2, "2 min"], [5, "5 min"], [10, "10 min"], [30, "30 min"]], A, "agent_idle_min", 2)),
         row("When the agents are done", "Only when nothing else keeps the Mac awake", choose([["none", "Notify only"], ["display", "Sleep the display"], ["sleep", "Sleep the Mac"]], A, "agent_end_action", "none")),
-        row("Keep agents working with the lid closed", "Uses the same helper (password once); normal sleep returns when they are done", lidToggle(true)),
+        row("Keep agents working with the lid closed", "Uses macOS clamshell mode; requires AC power, an external display and input devices. No administrator access; the assertion ends when the agents are done.", lidToggle(true)),
         adv(row("Agent commands", "Process names, exact case (the Claude app is not the claude command)", list(() => A.agent_names, (v) => (A.agent_names = v), "claude, opencode, kilo")))),
       adv(group("Shortcuts", note("⌥⌘A starts or stops a session · Menu bar: Keep awake for…, or add the Keep awake module (a cup you click) · Terminal: topframe awake 30 · URL: topframe://awake?minutes=30"))),
     ];

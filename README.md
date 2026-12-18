@@ -313,7 +313,7 @@ Everything is scriptable for Shortcuts, Raycast or BetterTouchTool:
 
 ```bash
 topframe toggle | hide | reveal | reveal-all | open | settings
-topframe awake on | off          topframe timer 25 | stop
+topframe awake on | off          topframe timer 25 | stop | status
 topframe charge 80 | off | full  (battery charge limit)
 topframe pause | resume | status | stats | quit
 topframe pomodoro [work [break [rounds]]] | off

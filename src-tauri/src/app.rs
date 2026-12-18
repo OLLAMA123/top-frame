@@ -536,7 +536,7 @@ fn sync_closed_lid_awake(st: &AppState) {
                 }
             }
             Err(e) => {
-                if let Some(mut child) = state.child.take() {
+                if let Some((mut child, _)) = state.child.take() {
                     let _ = child.kill();
                     let _ = child.wait();
                 }

@@ -92,6 +92,9 @@ fn run_child(cmd: &str, args: &[&str], secs: u64, speed: bool) -> Option<Ran> {
                 nap = (nap * 2).min(50);
             }
             Err(_) => {
+                // Reap it anyway: a live child keeps its pipes, and so the reader threads, open.
+                let _ = child.kill();
+                let _ = child.wait();
                 failed = true;
                 break;
             }

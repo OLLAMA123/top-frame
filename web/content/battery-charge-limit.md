@@ -1,8 +1,11 @@
 +++
 title = "Mac battery charge limit: free menu bar app, an AlDente-style option"
 description = "Stop your MacBook charging at 80, 85, 90 or 95 percent with Top Frame, a free open-source menu bar app. Uses macOS's own limit on macOS 26.4 and later."
+updated = 2026-12-15
 template = "page.html"
 [extra]
+short = "Mac battery charge limit"
+blurb = "Hold the charge at 80 to 95 percent on macOS 26.4 and later."
 h1 = "Set a battery charge limit on your Mac for free"
 +++
 

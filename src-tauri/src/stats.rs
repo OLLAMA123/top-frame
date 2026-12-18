@@ -253,6 +253,7 @@ pub struct Sampler {
     /// Latest in-memory totals for a synchronous graceful-shutdown checkpoint.
     usage_checkpoint: Option<Arc<Mutex<history::Usage>>>,
     usage_saved: Instant,
+    usage_published: Instant,
     batt: Option<iokit::Battery>,
     cycles: cycles::Tracker,
     temps: Vec<Temp>,
@@ -356,12 +357,13 @@ pub fn ifaces() -> Vec<Iface> {
             // `ifa_data` is only a `struct if_data` for AF_LINK entries. Read the typed MTU
             // field only after checking the address family; the IPv4/IPv6 entries may carry
             // unrelated data pointers (or none at all).
-            let iname = std::ffi::CStr::from_ptr(a.ifa_name).to_string_lossy().into_owned();
             if family == libc::AF_LINK && !a.ifa_data.is_null() {
                 let data = &*a.ifa_data.cast::<libc::if_data>();
                 let mtu = data.ifi_mtu;
-                if mtu > 0 && mtu <= 65_535 && !mtus.iter().any(|(n, _)| n == &iname) {
-                    mtus.push((iname, mtu));
+                // Borrowed until kept: this loop runs every tick over every address entry.
+                let iname = std::ffi::CStr::from_ptr(a.ifa_name).to_string_lossy();
+                if mtu > 0 && mtu <= 65_535 && !mtus.iter().any(|(n, _)| n.as_str() == iname.as_ref()) {
+                    mtus.push((iname.into_owned(), mtu));
                 }
             }
             let ip = match family {
@@ -498,6 +500,7 @@ impl Sampler {
             usage_path: usage_path.to_path_buf(),
             usage_checkpoint,
             usage_saved: Instant::now(),
+            usage_published: Instant::now(),
             batt: None,
             cycles: cycles::Tracker::new(usage_path.parent().unwrap_or(Path::new("."))),
             temps: vec![],
@@ -601,8 +604,11 @@ impl Sampler {
                 self.net_apps = crate::netapps::Tracker::default();
             }
         }
-        if usage_changed {
+        // The checkpoint is only read when the app quits, so a deep copy every 15 s (not every tick
+        // with traffic) is enough: at most 15 s of byte counts are missing from that final save.
+        if usage_changed && (new_day || self.usage_published.elapsed().as_secs() >= 15) {
             self.publish_usage_checkpoint();
+            self.usage_published = Instant::now();
         }
         if new_day || self.usage_saved.elapsed().as_secs() >= 300 {
             let _ = self.usage.save(&self.usage_path);

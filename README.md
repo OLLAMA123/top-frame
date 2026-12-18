@@ -424,6 +424,18 @@ Found a visual problem with icon hiding, or a fix? **We want to hear it** — op
 
 ## Documentation
 
+Step-by-step guides live on the website: [hide menu bar icons](https://top-frame.github.io/top-frame/bartender-alternative/) ·
+[system monitor](https://top-frame.github.io/top-frame/istat-menus-alternative/) ·
+[temperatures](https://top-frame.github.io/top-frame/mac-temperature-monitor/) ·
+[network](https://top-frame.github.io/top-frame/network-monitor/) ·
+[Wi-Fi and VPN](https://top-frame.github.io/top-frame/wifi-vpn-menu-bar/) ·
+[keep awake](https://top-frame.github.io/top-frame/keep-mac-awake/) ·
+[AI agents](https://top-frame.github.io/top-frame/keep-mac-awake-ai-agents/) ·
+[charge limit](https://top-frame.github.io/top-frame/battery-charge-limit/) ·
+[pomodoro](https://top-frame.github.io/top-frame/pomodoro-timer-menu-bar/) ·
+[all guides](https://top-frame.github.io/top-frame/guides/) ·
+[press kit](https://top-frame.github.io/top-frame/press/).
+
 | Doc | What |
 |---|---|
 | [CHANGELOG.md](CHANGELOG.md) | Every release and its notes (the same text as the Releases page) |

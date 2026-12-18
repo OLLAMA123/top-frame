@@ -406,6 +406,12 @@ pub struct AlertSettings {
     /// A break reminder after this many minutes at the Mac; 0 is off.
     pub break_min: u32,
     pub bluetooth_low: bool,
+    /// Suggest a stretch on battery after this many days on the adapter at 95 % or more; 0 is off.
+    pub drain_days: u32,
+    /// Remind to calibrate the battery this many months after `calibrated_on`; 0 is off.
+    pub calibrate_months: u32,
+    /// The last calibration the user logged on the Battery page, `YYYY-MM-DD`; empty when none.
+    pub calibrated_on: String,
 }
 
 impl Default for AlertSettings {
@@ -435,6 +441,9 @@ impl Default for AlertSettings {
             thermal: true,
             break_min: 0,
             bluetooth_low: false,
+            drain_days: 0,
+            calibrate_months: 0,
+            calibrated_on: String::new(),
         }
     }
 }
@@ -757,6 +766,11 @@ impl Settings {
         a.loss_pct = a.loss_pct.min(100);
         a.cooldown_min = a.cooldown_min.clamp(1, 1440);
         a.restart_days = a.restart_days.min(365);
+        a.drain_days = a.drain_days.min(30);
+        a.calibrate_months = a.calibrate_months.min(12);
+        if chrono::NaiveDate::parse_from_str(&a.calibrated_on, "%Y-%m-%d").is_err() {
+            a.calibrated_on.clear();
+        }
         a.quiet_from = a.quiet_from.min(23);
         a.quiet_to = a.quiet_to.min(24);
         a.data_gb = a.data_gb.min(10_000);

@@ -34,6 +34,11 @@ pub struct Engine {
     /// When the current stretch at the Mac began (break reminder).
     work_since: Option<u64>,
     bluetooth_low: HashSet<String>,
+    /// The let-it-drain nudge: `None` until the first look after launch, then whether this
+    /// high-charge streak was already mentioned (or already over the threshold at launch).
+    drain_said: Option<bool>,
+    /// The calibration reminder, with the same once-per-due-date rule as `drain_said`.
+    calib_said: Option<bool>,
 }
 
 /// Quiet hours from `from` to `to` (local hours, wrapping past midnight); equal = never quiet.
@@ -242,6 +247,49 @@ impl Engine {
             self.work_since = None;
         }
         out.extend(own);
+        // Let it drain: once per streak at 95 %+ on the adapter, never at launch, never repeated.
+        if let Some(c) = &s.cycles {
+            let over = cfg.drain_days > 0 && c.parked_hours >= f64::from(cfg.drain_days) * 24.0;
+            let said = self.drain_said.get_or_insert(over);
+            if c.parked_hours == 0.0 {
+                *said = false;
+            } else if over && !*said {
+                *said = true;
+                let days = c.parked_hours / 24.0;
+                let pct = s.battery.as_ref().map_or(String::new(), |b| format!(" at {:.0}%", b.percent));
+                out.push(Alert {
+                    key: "drain",
+                    title: "Time for a stretch on battery".into(),
+                    body: format!(
+                        "Plugged in{pct} for the last {}. A stretch on battery helps the pack more than sitting at full.",
+                        if days >= 2.0 { format!("{days:.1} days") } else { format!("{:.0} hours", c.parked_hours) }
+                    ),
+                });
+            }
+        }
+        // Calibration: once when the logged date plus the cadence passes, never at launch.
+        let last = chrono::NaiveDate::parse_from_str(&cfg.calibrated_on, "%Y-%m-%d").ok();
+        let today = chrono::DateTime::from_timestamp(now as i64, 0).map(|t| t.date_naive());
+        let due = match (last, today) {
+            (Some(last), Some(today)) if cfg.calibrate_months > 0 && s.battery.is_some() => {
+                last.checked_add_months(chrono::Months::new(cfg.calibrate_months)).is_some_and(|d| today >= d)
+            }
+            _ => false,
+        };
+        let said = self.calib_said.get_or_insert(due);
+        if !due {
+            *said = false;
+        } else if !*said {
+            *said = true;
+            out.push(Alert {
+                key: "calibrate",
+                title: "Battery calibration due".into(),
+                body: format!(
+                    "Last logged {}. Optional: run the battery down and charge it to 100% in one go, then log it on the Battery page.",
+                    cfg.calibrated_on
+                ),
+            });
+        }
         // Long uptimes: a gentle reminder, once a day at most.
         let days = u64::from(cfg.restart_days);
         if days > 0 && s.uptime >= days * 86_400 && self.cooled("restart", now, 86_400) {
@@ -339,6 +387,50 @@ mod tests {
         assert_eq!(e_keys(&mut e, 10, &cfg, &s, &v), ["restart"]);
         assert!(e_keys(&mut e, 70, &cfg, &s, &v).is_empty());
         assert_eq!(e_keys(&mut e, 10 + 86_400, &cfg, &s, &v), ["restart"]);
+    }
+
+    #[test]
+    fn drain_nudge_once_per_streak_and_never_at_launch() {
+        let mut cfg = on();
+        cfg.drain_days = 2;
+        let v = ping::View::default();
+        let parked = |h: f64| Snapshot {
+            battery: Some(Battery { percent: 97.0, plugged: true, on_ac: true, ..Default::default() }),
+            cycles: Some(crate::cycles::Report { parked_hours: h, ..Default::default() }),
+            ..Default::default()
+        };
+        let mut e = Engine::default();
+        assert!(e_keys(&mut e, 10, &cfg, &parked(47.0), &v).is_empty());
+        assert_eq!(e_keys(&mut e, 20, &cfg, &parked(48.0), &v), ["drain"]);
+        assert!(e_keys(&mut e, 30, &cfg, &parked(200.0), &v).is_empty(), "it must never nag");
+        assert!(e_keys(&mut e, 40, &cfg, &parked(0.0), &v).is_empty());
+        assert_eq!(e_keys(&mut e, 50, &cfg, &parked(49.0), &v), ["drain"], "a new streak after a real drop");
+        let mut relaunched = Engine::default();
+        assert!(e_keys(&mut relaunched, 60, &cfg, &parked(60.0), &v).is_empty(), "already over at launch: no repeat");
+        cfg.drain_days = 0;
+        assert!(e_keys(&mut Engine::default(), 70, &cfg, &parked(500.0), &v).is_empty(), "off by default");
+    }
+
+    #[test]
+    fn calibration_reminder_once_when_due() {
+        let mut cfg = on();
+        cfg.calibrate_months = 3;
+        cfg.calibrated_on = "2026-01-10".into();
+        let v = ping::View::default();
+        let s = Snapshot { battery: Some(Battery { percent: 80.0, ..Default::default() }), ..Default::default() };
+        let day =
+            |d: &str| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").unwrap().and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp() as u64;
+        let mut e = Engine::default();
+        assert!(e_keys(&mut e, day("2026-04-09"), &cfg, &s, &v).is_empty());
+        assert_eq!(e_keys(&mut e, day("2026-04-10"), &cfg, &s, &v), ["calibrate"]);
+        assert!(e_keys(&mut e, day("2026-05-01"), &cfg, &s, &v).is_empty(), "it must not nag");
+        cfg.calibrated_on = "2026-05-01".into();
+        assert!(e_keys(&mut e, day("2026-05-02"), &cfg, &s, &v).is_empty());
+        assert_eq!(e_keys(&mut e, day("2026-08-01"), &cfg, &s, &v), ["calibrate"], "due again after the next stretch");
+        assert!(e_keys(&mut Engine::default(), day("2026-09-01"), &cfg, &s, &v).is_empty(), "already due at launch: quiet");
+        let no_batt = Snapshot::default();
+        assert!(e_keys(&mut Engine::default(), day("2026-04-09"), &cfg, &no_batt, &v).is_empty());
+        assert!(e_keys(&mut Engine::default(), day("2027-01-01"), &AlertSettings { calibrate_months: 0, ..cfg }, &s, &v).is_empty());
     }
 
     fn e_keys(e: &mut Engine, now: u64, cfg: &AlertSettings, s: &Snapshot, v: &ping::View) -> Vec<&'static str> {

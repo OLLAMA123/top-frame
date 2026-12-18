@@ -41,6 +41,8 @@ const MAX_GAP_S: u64 = 24 * 3600;
 /// Battery readings arrive every few seconds while the dashboard is open; accumulate at most
 /// this often. The controller updates its counters in batches of about a minute anyway.
 const MIN_INTERVAL_S: u64 = 20;
+/// "Parked" for the let-it-drain nudge: on the adapter at or above this charge.
+pub const PARK_PCT: f32 = 95.0;
 /// Write the totals at most this often (plus immediately on a power-source or day change).
 const SAVE_EVERY: Duration = Duration::from_secs(120);
 /// Days of per-day history kept in the file (about 40 KB at the cap).
@@ -81,6 +83,9 @@ pub struct State {
     /// Σ over AC time of `2^((T−25)/9) × share of SoC above 50 %` × seconds: the calendar-wear
     /// stress the pack took beyond what a 50 % reference would have. Streamed; O(1) memory.
     pub high_soc_s: f64,
+    /// Seconds on AC at or above `PARK_PCT` since the charge last fell below it. Survives restarts;
+    /// only a real drop below the level starts it over.
+    pub parked_s: f64,
     pub days: BTreeMap<String, Day>,
 }
 
@@ -120,6 +125,8 @@ pub struct Report {
     pub since: String,
     pub samples: u64,
     pub reset_gaps: u32,
+    /// Hours parked on the adapter at 95 % or more since the charge last fell below it.
+    pub parked_hours: f64,
 }
 
 /// Calendar-stress weight of one AC interval: time × 2^((T−25)/9) × the share of the SoC range
@@ -198,6 +205,10 @@ impl Tracker {
         }
         let on_ac = b.on_ac;
         let day = crate::history::local_date(now);
+        if b.percent < PARK_PCT && self.state.parked_s > 0.0 {
+            self.state.parked_s = 0.0;
+            self.dirty = true;
+        }
 
         if self.state.last_seen == 0 || self.fresh {
             self.fresh = false;
@@ -226,6 +237,9 @@ impl Tracker {
             (energy, covered) = self.interval_energy(b, dt);
         }
 
+        if dt <= MAX_GAP_S as f64 && on_ac && b.percent >= PARK_PCT {
+            self.state.parked_s += dt;
+        }
         if dt <= MAX_GAP_S as f64 && !reset {
             let bucket = self.state.days.entry(day.clone()).or_default();
             if on_ac {
@@ -385,6 +399,7 @@ impl Tracker {
             since: crate::history::local_date(self.state.first_seen),
             samples: self.state.samples,
             reset_gaps: self.state.reset_gaps,
+            parked_hours: self.state.parked_s / 3600.0,
         })
     }
 }
@@ -556,6 +571,25 @@ mod tests {
         let r = t.report(T0 + 1).unwrap();
         assert_eq!(r.voltage_source, "pack");
         assert!((r.design_voltage_v - 11.4).abs() < 1e-12);
+    }
+
+    #[test]
+    fn parked_time_counts_on_ac_at_95_and_restarts_only_after_a_real_drop() {
+        let mut t = tracker("parked");
+        let at = |pct: f32, ac: bool| Battery { percent: pct, ..batt(Some(10_000_000), Some(150_000_000), Some(1000), ac) };
+        t.observe(&at(97.0, true), T0);
+        t.observe(&at(97.0, true), T0 + 600);
+        t.observe(&at(98.0, true), T0 + 1200);
+        assert!((t.state.parked_s - 1200.0).abs() < 1e-9, "{}", t.state.parked_s);
+        // Unplugged but still near full: the streak pauses, it does not reset.
+        t.observe(&at(96.0, false), T0 + 1800);
+        assert!((t.state.parked_s - 1200.0).abs() < 1e-9);
+        // A restart keeps it: only a drop below 95 % starts over.
+        drop(t);
+        let mut t = Tracker::new(&std::env::temp_dir().join(format!("topframe-cycles-{}-parked", std::process::id())));
+        assert!((t.report(T0 + 1800).unwrap().parked_hours - 1200.0 / 3600.0).abs() < 1e-9);
+        t.observe(&at(90.0, false), T0 + 2400);
+        assert_eq!(t.state.parked_s, 0.0);
     }
 
     #[test]

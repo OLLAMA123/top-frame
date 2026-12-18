@@ -1,8 +1,11 @@
 +++
 title = "Ping and network monitor in the Mac menu bar: free and open source"
 description = "See ping latency, packet loss, jitter and DNS speed in your Mac menu bar with Top Frame. Free, open source, no root needed. A PingBar-style network monitor."
+updated = 2026-12-15
 template = "page.html"
 [extra]
+short = "Ping and network monitor"
+blurb = "Latency, packet loss, DNS speed and a speed test."
 h1 = "A free ping and network monitor for the Mac menu bar"
 +++
 

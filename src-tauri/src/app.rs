@@ -112,7 +112,8 @@ pub struct AppState {
     /// Bumped on every manual hide/reveal so a stale auto-rehide timer can tell it was overtaken.
     hide_gen: AtomicU64,
     hover_gen: AtomicU64,
-    timer: Mutex<Option<(Instant, u64)>>,
+    // Wall-clock deadline: `Instant` stops while the Mac sleeps, so a timer would end late after a nap.
+    timer: Mutex<Option<(SystemTime, u64)>>,
     awake: Mutex<Option<Child>>,
     awake_rt: Mutex<AwakeRt>,
     /// Power bank mode: keep the Mac awake with the lid shut while it charges a phone in a bag.
@@ -306,9 +307,9 @@ fn timer_left(st: &AppState) -> Option<(u64, u64)> {
     timer_left_of(&st.timer)
 }
 
-fn timer_left_of(timer: &Mutex<Option<(Instant, u64)>>) -> Option<(u64, u64)> {
+fn timer_left_of(timer: &Mutex<Option<(SystemTime, u64)>>) -> Option<(u64, u64)> {
     let (end, total) = (*lock(timer))?;
-    let left = secs_until(end);
+    let left = end.duration_since(SystemTime::now()).map_or(0, |d| d.as_secs_f64().ceil() as u64);
     Some((left, total))
 }
 
@@ -339,12 +340,19 @@ fn pomo_next(p: &mut Pomo) -> Option<(u64, String, String)> {
 
 fn timer_run(app: &AppHandle, secs: u64) {
     let st = app.state::<AppState>();
-    let end = Instant::now() + Duration::from_secs(secs);
+    let end = SystemTime::now() + Duration::from_secs(secs);
     *lock(&st.timer) = Some((end, secs));
     st.wake();
     let a = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(secs)).await;
+        // Short steps against the wall clock, so a timer that ran out during sleep ends within
+        // seconds of waking instead of resuming where the paused monotonic clock left off.
+        while let Ok(left) = end.duration_since(SystemTime::now()) {
+            if left.is_zero() {
+                break;
+            }
+            tokio::time::sleep(left.min(Duration::from_secs(5))).await;
+        }
         let st = a.state::<AppState>();
         let still_ours = {
             let mut timer = lock(&st.timer);
@@ -2414,8 +2422,13 @@ fn spawn_sampler(app: AppHandle) {
                             if processes_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(period)) {
                                 processes_at = Some(Instant::now());
                                 if let Some(procs) = recorded_procs.as_mut() {
-                                    let top = procs.top(12);
+                                    // Every process feeds the leak trend, not just the top 12: one that slips out of
+                                    // the top for a sample would otherwise lose its history and never be flagged.
+                                    let mut top = procs.top(usize::MAX);
                                     let leaks = recorder.leak_tracker.observe(now, cfg.leak_hours, &top.mem);
+                                    for list in [&mut top.cpu, &mut top.mem, &mut top.disk] {
+                                        list.truncate(12);
+                                    }
                                     if cfg.alerts.enabled {
                                         pending_leaks.extend(leaks);
                                     }
@@ -5224,10 +5237,10 @@ mod tests {
 
     #[test]
     fn reading_an_ended_timer_keeps_it_for_the_finishing_task() {
-        let ended = Mutex::new(Instant::now().checked_sub(Duration::from_secs(1)).map(|end| (end, 60)));
+        let ended = Mutex::new(SystemTime::now().checked_sub(Duration::from_secs(1)).map(|end| (end, 60)));
         assert_eq!(timer_left_of(&ended), Some((0, 60)));
         assert!(lock(&ended).is_some(), "a sampler tick between the end and the wake-up must not swallow the alert");
-        let running = Mutex::new(Some((Instant::now() + Duration::from_secs(90), 120)));
+        let running = Mutex::new(Some((SystemTime::now() + Duration::from_secs(90), 120)));
         assert!(matches!(timer_left_of(&running), Some((89..=90, 120))));
     }
 

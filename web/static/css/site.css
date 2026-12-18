@@ -2426,12 +2426,21 @@ svg {
   height: 0.55rem;
   border-radius: 50%;
   background: #22b26b;
-  box-shadow: 0 0 0 0 rgb(34 178 107 / 50%);
+  position: relative;
+}
+/* The pulse scales a copy of the dot (transform + opacity) so it runs on the compositor, not as a repaint per frame. */
+.hero-chip i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+  opacity: 0;
   animation: ping 2.4s 2s ease-out infinite;
 }
-.hero:not(.inview) .hero-chip i { animation-play-state: paused; }
+.hero:not(.inview) .hero-chip i::after { animation-play-state: paused; }
 @keyframes chip-in { from { opacity: 0; transform: translateY(14px) scale(0.85); } }
-@keyframes ping { 0% { box-shadow: 0 0 0 0 rgb(34 178 107 / 50%); } 70%, 100% { box-shadow: 0 0 0 0.6rem rgb(34 178 107 / 0); } }
+@keyframes ping { 0% { opacity: 0.5; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(3.2); } }
 
 /* Module ticker */
 .ticker {

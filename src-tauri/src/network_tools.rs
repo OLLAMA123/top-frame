@@ -146,7 +146,11 @@ const PUBLIC: &[(&str, &str, &str)] = &[
 fn resolver_targets(system: &[IpAddr]) -> Vec<(String, String, IpAddr)> {
     let mut out: Vec<(String, String, IpAddr)> =
         PUBLIC.iter().filter_map(|(key, label, ip)| Some((key.to_string(), label.to_string(), ip.parse().ok()?))).collect();
-    for ip in system.iter().filter(|ip| !ip.is_loopback()).take(3) {
+    for ip in system
+        .iter()
+        .filter(|ip| !ip.is_loopback() && !PUBLIC.iter().any(|(_, _, public)| public.parse::<IpAddr>().is_ok_and(|public| public == **ip)))
+        .take(3)
+    {
         if !out.iter().any(|(_, _, listed)| listed == ip) {
             out.push(("default".into(), "System".into(), *ip));
         }
@@ -360,7 +364,7 @@ mod tests {
         let system = [ip("127.0.0.1"), ip("1.1.1.1"), ip("192.168.1.1"), ip("10.0.0.1"), ip("10.0.0.2")];
         let targets = resolver_targets(&system);
         let keys: Vec<&str> = targets.iter().map(|t| t.0.as_str()).collect();
-        assert_eq!(keys, ["cloudflare", "google", "quad9", "adguard", "nextdns", "default", "default"]);
+        assert_eq!(keys, ["cloudflare", "google", "quad9", "adguard", "nextdns", "default", "default", "default"]);
         assert_eq!(targets.iter().filter(|t| t.2 == ip("1.1.1.1")).count(), 1);
         assert!(targets.iter().all(|t| !t.2.is_loopback()));
         // At most three system resolvers are ranked, however many the VPN pushes.
@@ -371,6 +375,15 @@ mod tests {
             let preset = crate::dns::PRESETS.iter().find(|(n, _)| n == key).expect("preset exists");
             assert!(preset.1.contains(addr), "{key} must set {addr}");
         }
+    }
+
+    #[test]
+    fn benchmark_targets_do_not_count_public_resolvers_toward_the_system_limit() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        let system = [ip("1.1.1.1"), ip("8.8.8.8"), ip("10.0.0.1"), ip("10.0.0.2"), ip("10.0.0.3")];
+        let targets = resolver_targets(&system);
+        let defaults: Vec<IpAddr> = targets.iter().filter(|t| t.0 == "default").map(|t| t.2).collect();
+        assert_eq!(defaults, [ip("10.0.0.1"), ip("10.0.0.2"), ip("10.0.0.3")]);
     }
 
     #[test]
